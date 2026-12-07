@@ -12,7 +12,7 @@ func _init() -> void:
 		"test_cockpit_half_pitch", "test_cockpit_half_roll", "test_cockpit_extremes",
 		"test_recenter", "test_examples_install", "test_tracks_closed", "test_track_heights", "test_track_mesh",
 		"test_lap_tracker", "test_recovery", "test_bridge", "test_fallen_on_bridge", "test_below_road", "test_damage", "test_league", "test_super_league_division_1",
-		"test_league_roundtrip", "test_input_norm", "test_ai_profile",
+		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
 		"test_net_golden", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
@@ -389,6 +389,42 @@ func test_input_norm() -> void:
 	check(near(InputMath.axis_norm(-0.8, -0.8, 0.8), -1.0), "steer left")
 	check(near(InputMath.axis_norm(0.8, 0.8, -0.8), -1.0), "inverted steer left")
 	check(near(InputMath.axis_norm(0.0, -0.8, 0.8), 0.0), "steer centre")
+	# calibration stopped short on one side (seen on a G923): centre stays 0
+	check(near(InputMath.axis_norm(0.0, -0.797, 0.924), 0.0), "asymmetric calibration: centre 0")
+	check(near(InputMath.axis_norm(0.924, -0.797, 0.924), 1.0), "asymmetric: right stop full")
+	check(near(InputMath.axis_norm(-0.924, -0.797, 0.924), -1.0), "asymmetric: left mirrored")
+	check(near(InputMath.axis_norm(0.1, 0.9, -0.7, 0.1), 0.0), "inverted with offset centre")
+	check(near(InputMath.axis_norm(0.5, 0.9, -0.7, 0.1), -0.5), "inverted half left")
+
+
+func test_ffb_model() -> void:
+	var base := {"speed": 25.0, "grounded": 4, "side_force": 4000.0, "ref_force": 6600.0, "grip_use": 0.5,
+		"susp_speed": 0.0, "off_road": false, "active": true}
+	var f := FfbMath.drive(base)
+	check(float(f["constant"]) < -0.2, "right turn: wheel pulled back left (%.2f)" % f["constant"])
+	var slide := base.duplicate()
+	slide["grip_use"] = 1.5
+	check(absf(float(FfbMath.drive(slide)["constant"])) < absf(float(f["constant"])) * 0.5, "front sliding: wheel goes light")
+	var left := base.duplicate()
+	left["side_force"] = -4000.0
+	check(near(float(FfbMath.drive(left)["constant"]), -float(f["constant"])), "left turn mirrored")
+	var air := base.duplicate()
+	air["grounded"] = 0
+	var fa := FfbMath.drive(air)
+	check(near(float(fa["constant"]), 0.0) and near(float(fa["spring"]), 0.0), "in the air: no force")
+	var still := base.duplicate()
+	still["speed"] = 0.0
+	var fs := FfbMath.drive(still)
+	check(near(float(fs["constant"]), 0.0) and float(fs["damper"]) > float(f["damper"]), "standing: no pull, heavier")
+	var bumpy := base.duplicate()
+	bumpy["susp_speed"] = 1.5
+	check(float(FfbMath.drive(bumpy)["rumble"]) > 0.1 and near(float(f["rumble"]), 0.0), "bumps rumble, smooth road not")
+	check(FfbMath.kick(0.0, 0.5) > 0.0 and FfbMath.kick(FfbMath.KICK_PERIOD * 1.5, 0.5) < 0.0, "kick alternates")
+	check(near(FfbMath.kick(FfbMath.KICK_TIME, 0.5), 0.0) and near(FfbMath.kick(-0.1, 0.5), 0.0), "kick ends")
+	var off := FfbMath.scaled(f, 0.0)
+	check(near(float(off["constant"]), 0.0) and near(float(off["spring"]), 0.0) and near(float(off["damper"]), 0.0), "strength 0 = off")
+	var crash := FfbMath.scaled({"constant": 3.0, "spring": 2.0, "damper": -1.0, "rumble": 0.5, "rumble_hz": 20.0}, 1.0)
+	check(near(float(crash["constant"]), 1.0) and near(float(crash["spring"]), 1.0) and near(float(crash["damper"]), 0.0), "clamped")
 
 
 func test_ai_profile() -> void:

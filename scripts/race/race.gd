@@ -187,6 +187,9 @@ func _ready() -> void:
 	car.add_child(squeal)
 	car.landed.connect(_on_landed)
 	car.impacted.connect(_on_impact)
+	Ffb.car = car
+	car.landed.connect(Ffb.kick)
+	car.impacted.connect(Ffb.kick)
 	car.landed.connect(func(_v: float) -> void: _stall_on_ground(car, ptrack))
 	car.impacted.connect(func(_v: float) -> void: _stall_on_ground(car, ptrack))
 	car.damage.wrecked.connect(_on_wrecked)
@@ -278,6 +281,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	get_tree().paused = false
+	Ffb.car = null
 	Sfx.set_tunnel_echo(0.0)
 	if online:
 		Net.leave()

@@ -21,6 +21,7 @@ XrManager="*res://scripts/autoload/xr_manager.gd"
 GameState="*res://scripts/autoload/game_state.gd"
 Sfx="*res://scripts/autoload/sfx.gd"
 Net="*res://scripts/net/net_client.gd"
+Ffb="*res://scripts/autoload/ffb.gd"
 
 [display]
 

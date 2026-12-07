@@ -4,3 +4,4 @@ server/*.exe
 start.cfg
 build/
 .tmp_dbg/
+bin/

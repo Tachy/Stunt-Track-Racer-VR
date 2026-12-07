@@ -1,5 +1,5 @@
 extends Node
-## Steering wheel (Thrustmaster T150/TMX via USB, read through Godot's joypad
+## Steering wheel (Thrustmaster T80/T150/TMX, Logitech G923/G29... via USB, read through Godot's joypad
 ## API) plus keyboard fallback. Axis assignment comes from the in-game
 ## calibration and is stored in user://input.cfg.
 
@@ -13,7 +13,8 @@ const PATH := "user://input.cfg"
 const AXES := 10
 const BUTTONS := 64
 ## Name hints in priority order; flight devices are skipped.
-const WHEEL_HINTS := ["t150", "tmx", "t80", "t300", "t248", "t128", "wheel", "racing", "thrustmaster"]
+const WHEEL_HINTS := ["t150", "tmx", "t80", "t300", "t248", "t128", "g923", "g29", "g920", "g27", "g25",
+	"wheel", "racing", "thrustmaster", "logitech"]
 const NOT_WHEEL := ["rudder", "t16000", "twcs", "throttle", "hotas", "stick"]
 const NAV_ANGLE := 35.0
 const NAV_REPEAT := 0.32
@@ -25,6 +26,8 @@ var calibrated := false
 var steer_axis := 0
 var steer_min := -1.0
 var steer_max := 1.0
+## Raw value of the straight wheel (rest value at calibration).
+var steer_center := 0.0
 var gas_axis := -1
 var gas_rest := -1.0
 var gas_full := 1.0
@@ -153,7 +156,7 @@ func button(b: int) -> bool:
 func wheel_norm() -> float:
 	if device < 0 or not calibrated:
 		return 0.0
-	return InputMath.axis_norm(raw_axis(steer_axis), steer_min, steer_max)
+	return InputMath.axis_norm(raw_axis(steer_axis), steer_min, steer_max, steer_center)
 
 
 ## Physical wheel angle in degrees (for the animated in-car steering wheel).
@@ -309,7 +312,7 @@ func save_mapping() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("device", "name", Input.get_joy_name(device) if device >= 0 else "")
 	cfg.set_value("device", "calibrated", calibrated)
-	for key in ["steer_axis", "steer_min", "steer_max", "gas_axis", "gas_rest", "gas_full",
+	for key in ["steer_axis", "steer_min", "steer_max", "steer_center", "gas_axis", "gas_rest", "gas_full",
 			"brake_axis", "brake_rest", "brake_full", "btn_boost", "btn_align", "btn_chute", "btn_accept", "btn_back", "btn_recenter"]:
 		cfg.set_value("map", key, get(key))
 	cfg.save(PATH)

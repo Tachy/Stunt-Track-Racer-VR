@@ -10,6 +10,8 @@ var wheel_range_deg := 900.0
 ## Maximum road-wheel steering angle. The steering wheel at its end stop
 ## (wheel_range_deg / 2) gives exactly this angle - linear 1:1 mapping.
 var max_wheel_angle_deg := 32.0
+## Force feedback strength 0..1 (0 = off), wheels with a motor only.
+var ffb_strength := 0.7
 var speed_kmh := false
 ## Flight pitch assist (the nose follows the flight path in the air): part of
 ## the difficulty; online the one who offers the race decides.
@@ -46,6 +48,7 @@ func load_settings() -> void:
 	recenter_offset = cfg.get_value("view", "recenter_offset", Transform3D.IDENTITY)
 	wheel_range_deg = cfg.get_value("wheel", "range_deg", wheel_range_deg)
 	max_wheel_angle_deg = cfg.get_value("wheel", "max_wheel_angle_deg", max_wheel_angle_deg)
+	ffb_strength = cfg.get_value("wheel", "ffb_strength", ffb_strength)
 	speed_kmh = cfg.get_value("game", "speed_kmh", speed_kmh)
 	pitch_assist = cfg.get_value("game", "pitch_assist", pitch_assist)
 	volume = cfg.get_value("game", "volume", volume)
@@ -68,6 +71,7 @@ func save_settings() -> void:
 	cfg.set_value("view", "recenter_offset", recenter_offset)
 	cfg.set_value("wheel", "range_deg", wheel_range_deg)
 	cfg.set_value("wheel", "max_wheel_angle_deg", max_wheel_angle_deg)
+	cfg.set_value("wheel", "ffb_strength", ffb_strength)
 	cfg.set_value("game", "speed_kmh", speed_kmh)
 	cfg.set_value("game", "pitch_assist", pitch_assist)
 	cfg.set_value("game", "volume", volume)

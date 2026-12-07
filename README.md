@@ -8,7 +8,7 @@
 
 VR stunt racing on elevated tracks without guard rails, built with **Godot 4.7.2** (GDScript, OpenXR, Forward+).
 Inspired by *Stunt Car Racer* (Geoff Crammond, MicroStyle, 1989). An independent fan project that contains no data, graphics or code from the original and is not affiliated with its rights holders.
-Played with a Thrustmaster steering wheel and pedals (detected as "Thrustmaster T80 (USB)" during development); the keyboard works as a fallback.
+Played with a steering wheel and pedals (tested: "Thrustmaster T80 (USB)" and "Logitech G923", with force feedback on wheels that have a motor); the keyboard works as a fallback.
 
 ## Starting
 
@@ -42,7 +42,11 @@ You can also open the project in the Godot editor and press F5, which starts in 
 | Screenshot | | F9 |
 | FPS display (in front of your eyes) | | F10 |
 
-Notes: F12 only arrives while the Godot window has focus. Without force feedback the Thrustmaster has no centering force, so enable *Auto-Center: by the wheel* in the Thrustmaster control panel. Enter the rotation range set there under *Settings → Wheel range* (default 900°). Steering is **linear 1:1**: wheel at its stop (±450° at 900°) means road wheels at their stop (*Max. steering angle*, default 32°, a ratio of about 14:1 as in a real car). With a wheel, steering is not reduced at high speed; that only applies to the keyboard.
+Notes: F12 only arrives while the Godot window has focus.
+
+**Force feedback** (wheels with a motor, e.g. Logitech G923): the game drives the wheel through the small helper `ffb_helper.exe` next to the game (DirectInput). You feel the tyres' aligning torque (the wheel goes light when the front slides), a heavier wheel at low speed, no force in the air, kicks on landings and impacts, and road bumps; in menus a soft spring centres the wheel. Strength: *Settings → Force feedback* (0 = off). In Logitech G HUB, switch *Centering Spring in Force Feedback Games* off. Wheels without a motor (e.g. Thrustmaster T80) have no centering force from the game: enable *Auto-Center: by the wheel* in the Thrustmaster control panel.
+
+ Enter the rotation range set there under *Settings → Wheel range* (default 900°). Steering is **linear 1:1**: wheel at its stop (±450° at 900°) means road wheels at their stop (*Max. steering angle*, default 32°, a ratio of about 14:1 as in a real car). With a wheel, steering is not reduced at high speed; that only applies to the keyboard.
 
 ## View in VR
 

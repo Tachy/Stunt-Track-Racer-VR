@@ -340,6 +340,7 @@ func _screen_settings(sc: PixelScreen) -> void:
 		{"label": Lang.t("VIEW TILT: %d%%") % int(round(Settings.tilt_follow * 100.0)), "side": _side_tilt},
 		{"label": Lang.t("WHEEL RANGE: %d DEG") % int(Settings.wheel_range_deg), "side": _side_range},
 		{"label": Lang.t("MAX. STEERING ANGLE: %d DEG") % int(Settings.max_wheel_angle_deg), "side": _side_lock},
+		{"label": _ffb_label(), "side": _side_ffb},
 		{"label": Lang.t("SEAT HEIGHT: %+.2f M") % Settings.seat_height, "side": _side_seat},
 		{"label": Lang.t("SPEEDO: ") + ("KMH" if Settings.speed_kmh else "MPH"), "side": _side_units},
 		{"label": Lang.t("PITCH ASSIST: ") + (Lang.t("ON") if Settings.pitch_assist else Lang.t("OFF")), "side": _side_pitch_assist},
@@ -573,17 +574,33 @@ func _calibration_step(dt: float) -> void:
 				_cal["base"] = now
 				_cal_next()
 		"left":
-			var a := im.moved_axis(_cal["base"], [], 0.4)
-			if _held(a >= 0, dt):
+			# the end stop: furthest value reached, done once the wheel rests there
+			var base: PackedFloat32Array = _cal["base"]
+			var a := im.moved_axis(base, [], 0.4)
+			if a >= 0 and a != int(_cal.get("steer_cand", -1)):
+				_cal["steer_cand"] = a
+				_cal["ext"] = im.raw_axis(a)
+			var at_stop := false
+			if a >= 0:
+				var v := im.raw_axis(a)
+				if absf(v - base[a]) > absf(float(_cal["ext"]) - base[a]):
+					_cal["ext"] = v
+				at_stop = absf(v - float(_cal["ext"])) < 0.03
+			if _held(at_stop, dt):
 				im.steer_axis = a
-				im.steer_min = im.raw_axis(a)
+				im.steer_center = base[a]
+				im.steer_min = float(_cal["ext"])
+				_cal.erase("ext")
 				_cal_next()
 		"right":
 			var base: PackedFloat32Array = _cal["base"]
 			var v := im.raw_axis(im.steer_axis)
-			var opposite := signf(v - base[im.steer_axis]) != signf(im.steer_min - base[im.steer_axis]) and absf(v - base[im.steer_axis]) > 0.4
-			if _held(opposite, dt):
-				im.steer_max = v
+			var c := base[im.steer_axis]
+			var opposite := signf(v - c) != signf(im.steer_min - c) and absf(v - c) > 0.4
+			if opposite and (not _cal.has("ext") or absf(v - c) > absf(float(_cal["ext"]) - c)):
+				_cal["ext"] = v
+			if _held(opposite and absf(v - float(_cal["ext"])) < 0.03, dt):
+				im.steer_max = float(_cal["ext"])
 				_cal["steer_done"] = true
 				_cal_next()
 		"center":
@@ -954,6 +971,16 @@ func _side_range(d: int) -> void:
 
 func _side_lock(d: int) -> void:
 	Settings.max_wheel_angle_deg = clampf(Settings.max_wheel_angle_deg + 2.0 * d, 10.0, 45.0)
+
+
+func _ffb_label() -> String:
+	if Settings.ffb_strength < 0.05:
+		return Lang.t("FORCE FEEDBACK: OFF")
+	return Lang.t("FORCE FEEDBACK: %d%%") % int(round(Settings.ffb_strength * 100.0))
+
+
+func _side_ffb(d: int) -> void:
+	Settings.ffb_strength = clampf(snappedf(Settings.ffb_strength + 0.1 * d, 0.1), 0.0, 1.0)
 
 
 func _side_seat(d: int) -> void:

@@ -75,6 +75,12 @@ var slip_speed := 0.0
 ## what drives its squeal.
 var wheel_slide := PackedFloat32Array([0, 0, 0, 0])
 var wheel_load := PackedFloat32Array([0, 0, 0, 0])
+## For force feedback: side force of the front tyres (N, + = towards the car's
+## right), how much of their grip it uses (1 = at the limit, more = sliding)
+## and how fast their suspension moves (m/s, road bumps).
+var front_side_force := 0.0
+var front_grip_use := 0.0
+var front_susp_speed := 0.0
 
 var _boost_timer := 0.0
 var _prev_vel := Vector3.ZERO
@@ -255,6 +261,9 @@ func _physics_process(dt: float) -> void:
 	var max_load := tuning.mass * 9.81 * 1.6
 	var new_grounded := 0
 	var slip_sum := 0.0
+	var front_fy := 0.0
+	var front_use := 0.0
+	var front_susp := 0.0
 	on_ground_plane = false
 	var rear_contacts := 0
 	var hits := []
@@ -344,8 +353,13 @@ func _physics_process(dt: float) -> void:
 			var avail := limit * sqrt(1.0 - TC_LATERAL_RESERVE * lat_share * lat_share)
 			f_long = clampf(f_long, -avail, avail)
 		var f := Vector2(f_long, f_lat)
+		if w < 2 and limit > 0.0:
+			front_use = maxf(front_use, f.length() / limit)
 		if f.length() > limit:
 			f = f * (limit / f.length())
+		if w < 2:
+			front_fy += f.y
+			front_susp += absf(comp_vel) * 0.5
 		var f_tyre := wf * f.x + wr * f.y
 		var force := f_susp + f_tyre
 		apply_force(force, p - global_position)
@@ -368,6 +382,9 @@ func _physics_process(dt: float) -> void:
 		_touchdown()
 	grounded = new_grounded
 	slip_speed = slip_sum / 4.0
+	front_side_force = front_fy
+	front_grip_use = front_use
+	front_susp_speed = front_susp
 	if grounded == 0:
 		airtime += dt
 		if pitch_assist and not off_road and not crane_drop and not chute_attached:

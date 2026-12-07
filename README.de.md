@@ -8,7 +8,7 @@
 
 VR-Stuntrennen auf erhöhten Strecken ohne Leitplanken für **Godot 4.7.2** (GDScript, OpenXR, Forward+).
 Inspiriert von *Stunt Car Racer* (Geoff Crammond, MicroStyle, 1989). Ein eigenständiges Fanprojekt ohne Daten, Grafiken oder Code des Originals; nicht verbunden mit den Rechteinhabern.
-Gesteuert wird mit einem Thrustmaster-Lenkrad samt Pedalen (getestet wird die Erkennung „Thrustmaster T80 (USB)“), Fallback ist die Tastatur.
+Gesteuert wird mit einem Lenkrad samt Pedalen (getestet: „Thrustmaster T80 (USB)“ und „Logitech G923“, mit Force Feedback bei Lenkrädern mit Motor), Fallback ist die Tastatur.
 
 ## Starten
 
@@ -42,7 +42,11 @@ Alternativ: Projekt im Godot-Editor öffnen und F5 drücken. Das startet in VR. 
 | Screenshot | | F9 |
 | FPS-Anzeige (vor dem Auge) | | F10 |
 
-Hinweis: F12 kommt nur an, wenn das Godot-Fenster den Fokus hat. Ohne Force Feedback hat der Thrustmaster keine Rückstellkraft. In der Thrustmaster-Systemsteuerung sollte deshalb *Auto-Center: by the wheel* aktiv sein. Den dort eingestellten Lenkwinkel trägst du in den Einstellungen unter *Lenkradbereich* ein (Standard 900°). Die Lenkung ist **linear 1:1**: Lenkrad am Anschlag (bei 900° also ±450°) bedeutet Räder am Anschlag (*Max. Radeinschlag*, Standard 32°, ergibt eine Übersetzung von etwa 14:1 wie im echten Auto). Mit dem Lenkrad wird der Einschlag bei hohem Tempo nicht künstlich reduziert, das gilt nur für die Tastatur.
+Hinweis: F12 kommt nur an, wenn das Godot-Fenster den Fokus hat.
+
+**Force Feedback** (Lenkräder mit Motor, z. B. Logitech G923): Das Spiel steuert das Lenkrad über das kleine Hilfsprogramm `ffb_helper.exe` neben dem Spiel (DirectInput). Zu spüren sind das Rückstellmoment der Reifen (das Lenkrad wird leicht, wenn die Vorderachse rutscht), ein schwereres Lenkrad bei wenig Tempo, keine Kraft in der Luft, Stöße bei Landungen und Aufprallen sowie Fahrbahnunebenheiten. Im Menü zentriert eine sanfte Feder das Lenkrad. Stärke: *Einstellungen → Force Feedback* (0 = aus). In Logitech G HUB sollte *Zentrierfeder in Force-Feedback-Spielen* aus sein. Lenkräder ohne Motor (z. B. Thrustmaster T80) bekommen vom Spiel keine Rückstellkraft: In der Thrustmaster-Systemsteuerung sollte *Auto-Center: by the wheel* aktiv sein.
+
+ Den dort eingestellten Lenkwinkel trägst du in den Einstellungen unter *Lenkradbereich* ein (Standard 900°). Die Lenkung ist **linear 1:1**: Lenkrad am Anschlag (bei 900° also ±450°) bedeutet Räder am Anschlag (*Max. Radeinschlag*, Standard 32°, ergibt eine Übersetzung von etwa 14:1 wie im echten Auto). Mit dem Lenkrad wird der Einschlag bei hohem Tempo nicht künstlich reduziert, das gilt nur für die Tastatur.
 
 ## Blickführung in VR
 

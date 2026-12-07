@@ -1,8 +1,9 @@
 # Release build of Stunt Track Racer VR (Windows):
 #   1. Godot export templates (installed once if missing)
 #   2. the headless tests (stop on a failure)
-#   3. the exe (PCK embedded) with the version stamped in
-#   4. build/StuntTrackRacerVR-<version>-windows.zip  (exe, start scripts, README, LICENSE)
+#   3. the exe (PCK embedded) with the version stamped in, and the force
+#      feedback helper ffb_helper.exe (tools/build_ffb.ps1, MSVC)
+#   4. build/StuntTrackRacerVR-<version>-windows.zip  (exe, ffb_helper, start scripts, README, LICENSE)
 #   5. build/StuntTrackRacerVR-<version>-setup.exe    (Inno Setup; installed once if missing)
 #   6. build/stunt-racer-server-linux-amd64           (online server: go vet + go test, then the build)
 #
@@ -117,6 +118,8 @@ try {
     [IO.File]::WriteAllText($presets, $presetsText)
 }
 Write-Host ("exe: {0} ({1:N1} MB)" -f $exe, ((Get-Item $exe).Length / 1MB))
+& (Join-Path $PSScriptRoot "build_ffb.ps1")
+$ffb = Join-Path $Root "bin\ffb_helper.exe"
 
 # --- 4. zip ----------------------------------------------------------------------------------
 Step "ZIP"
@@ -124,6 +127,7 @@ $package = Join-Path $Build "package"
 if (Test-Path $package) { Remove-Item $package -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $package | Out-Null
 Copy-Item $exe $package
+Copy-Item $ffb $package
 Copy-Item (Join-Path $PSScriptRoot "release\*.cmd") $package
 Copy-Item (Join-Path $Root "README.md"), (Join-Path $Root "README.de.md"), (Join-Path $Root "LICENSE") $package
 $zip = Join-Path $Build "StuntTrackRacerVR-$Version-windows.zip"
