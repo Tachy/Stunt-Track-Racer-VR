@@ -589,7 +589,7 @@ func _calibration_step(dt: float) -> void:
 			if _held(at_stop, dt):
 				im.steer_axis = a
 				im.steer_center = base[a]
-				im.steer_min = float(_cal["ext"])
+				im.steer_min = InputMath.steer_stop(float(_cal["ext"]), base[a])
 				_cal.erase("ext")
 				_cal_next()
 		"right":
@@ -600,7 +600,7 @@ func _calibration_step(dt: float) -> void:
 			if opposite and (not _cal.has("ext") or absf(v - c) > absf(float(_cal["ext"]) - c)):
 				_cal["ext"] = v
 			if _held(opposite and absf(v - float(_cal["ext"])) < 0.03, dt):
-				im.steer_max = float(_cal["ext"])
+				im.steer_max = InputMath.steer_stop(float(_cal["ext"]), c)
 				_cal["steer_done"] = true
 				_cal_next()
 		"center":

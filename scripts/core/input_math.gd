@@ -9,6 +9,13 @@ static func pedal_norm(v: float, rest: float, full: float) -> float:
 	return clampf((v - rest) / (full - rest), 0.0, 1.0)
 
 
+## Raw end-stop value of a steering axis. A wheel reports the full axis value
+## (-1 / +1) at its end stop, so the calibration only decides the direction:
+## the value where the wheel was held there is often short of the stop.
+static func steer_stop(ext: float, center: float) -> float:
+	return 1.0 if ext > center else -1.0
+
+
 ## Steering: -1 at full left, +1 at full right. vmin / vmax are the raw
 ## values reached at the left / right stop (vmin may be the larger one on an
 ## inverted axis), center is the raw value of the straight wheel. Each side is

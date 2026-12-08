@@ -327,3 +327,6 @@ func load_mapping() -> void:
 	calibrated = cfg.get_value("device", "calibrated", false)
 	for key in cfg.get_section_keys("map"):
 		set(key, cfg.get_value("map", key))
+	# older calibrations stored where the wheel was held, not the end stop
+	steer_min = InputMath.steer_stop(steer_min, steer_center)
+	steer_max = InputMath.steer_stop(steer_max, steer_center)

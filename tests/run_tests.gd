@@ -399,6 +399,15 @@ func test_input_norm() -> void:
 	check(near(InputMath.axis_norm(0.5, 0.9, -0.7, 0.1), -0.5), "inverted half left")
 	check(near(InputMath.axis_norm(0.9, 0.9, -0.7, 0.1), -1.0), "inverted left stop full")
 	check(near(InputMath.axis_norm(-0.7, 0.9, -0.7, 0.1), 1.0), "inverted right stop full")
+	# end stop is the axis limit: a calibration held short of it (G923: -0.784 / +0.918) still maps 1:1
+	var c := 0.008
+	var lo := InputMath.steer_stop(-0.784, c)
+	var hi := InputMath.steer_stop(0.918, c)
+	check(near(lo, -1.0) and near(hi, 1.0), "steer stops are the axis limits")
+	check(near(InputMath.steer_stop(0.8, 0.0), 1.0) and near(InputMath.steer_stop(-0.8, 0.0), -1.0), "inverted axis keeps its direction")
+	check(near(InputMath.axis_norm(-0.784, lo, hi, c), -0.784, 0.01), "held point short of the stop is not full lock")
+	check(near(InputMath.axis_norm(-1.0, lo, hi, c), -1.0) and near(InputMath.axis_norm(1.0, lo, hi, c), 1.0), "axis limits = full lock")
+	check(near(InputMath.axis_norm(0.5, lo, hi, c), -InputMath.axis_norm(-0.5, lo, hi, c), 0.02), "both sides (nearly) equal")
 
 
 func test_ffb_model() -> void:
