@@ -389,12 +389,16 @@ func test_input_norm() -> void:
 	check(near(InputMath.axis_norm(-0.8, -0.8, 0.8), -1.0), "steer left")
 	check(near(InputMath.axis_norm(0.8, 0.8, -0.8), -1.0), "inverted steer left")
 	check(near(InputMath.axis_norm(0.0, -0.8, 0.8), 0.0), "steer centre")
-	# calibration stopped short on one side (seen on a G923): centre stays 0
+	# centre not halfway between the end stops (seen on a G923): centre 0, both stops full lock
 	check(near(InputMath.axis_norm(0.0, -0.797, 0.924), 0.0), "asymmetric calibration: centre 0")
 	check(near(InputMath.axis_norm(0.924, -0.797, 0.924), 1.0), "asymmetric: right stop full")
-	check(near(InputMath.axis_norm(-0.924, -0.797, 0.924), -1.0), "asymmetric: left mirrored")
+	check(near(InputMath.axis_norm(-0.797, -0.797, 0.924), -1.0), "asymmetric: left stop full")
+	check(near(InputMath.axis_norm(-0.3985, -0.797, 0.924), -0.5), "asymmetric: left half")
+	check(near(InputMath.axis_norm(0.462, -0.797, 0.924), 0.5), "asymmetric: right half")
 	check(near(InputMath.axis_norm(0.1, 0.9, -0.7, 0.1), 0.0), "inverted with offset centre")
 	check(near(InputMath.axis_norm(0.5, 0.9, -0.7, 0.1), -0.5), "inverted half left")
+	check(near(InputMath.axis_norm(0.9, 0.9, -0.7, 0.1), -1.0), "inverted left stop full")
+	check(near(InputMath.axis_norm(-0.7, 0.9, -0.7, 0.1), 1.0), "inverted right stop full")
 
 
 func test_ffb_model() -> void:
