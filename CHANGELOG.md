@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://github.com/Tachy/Stunt-Track-Racer-VR/compare/v0.3.0...v0.3.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* steering end stops give full lock on both sides ([3e4a404](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/3e4a404783dc7c8132fe09cb2c20298236973073))
+* steering wheel end stop is the axis limit, not where calibration held it ([0fcce1e](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/0fcce1e4a8b943d89e16fd17b763515765d77b19))
+
 ## [0.3.0](https://github.com/Tachy/Stunt-Track-Racer-VR/compare/v0.2.0...v0.3.0) (2026-12-07)
 
 
