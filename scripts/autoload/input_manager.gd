@@ -48,6 +48,13 @@ var clutch_device := ""
 var clutch_axis := -1
 var clutch_rest := -1.0
 var clutch_full := 1.0
+## Shift lever: an axis of any connected device (a joystick), pushed one way
+## to shift up, the other way to shift down; works besides the paddles.
+var lever_device := ""
+var lever_axis := -1
+var lever_rest := 0.0
+var lever_up := -1.0
+var lever_down := 1.0
 
 ## True while menus are shown: pedals/wheel also navigate.
 var menu_mode := true
@@ -67,6 +74,8 @@ var _btn_state := {}
 ## gas() and brake() read it as released.
 var _live_axes := {}
 var _clutch_live := false
+var _lever_live := false
+var _lever_dir := 0
 
 
 func _ready() -> void:
@@ -185,6 +194,8 @@ func _input(event: InputEvent) -> void:
 			_live_axes[event.axis] = true
 		if event.axis == clutch_axis and event.device == clutch_id():
 			_clutch_live = true
+		if event.axis == lever_axis and event.device == lever_id():
+			_lever_live = true
 
 
 func gas() -> float:
@@ -205,14 +216,33 @@ func brake() -> float:
 
 ## The device the clutch axis belongs to, -1 if not connected.
 func clutch_id() -> int:
-	if clutch_axis < 0:
-		return -1
-	if device >= 0 and Input.get_joy_name(device) == clutch_device:
+	return _device_called(clutch_device) if clutch_axis >= 0 else -1
+
+
+## The same for the shift lever.
+func lever_id() -> int:
+	return _device_called(lever_device) if lever_axis >= 0 else -1
+
+
+func _device_called(joy_name: String) -> int:
+	if device >= 0 and Input.get_joy_name(device) == joy_name:
 		return device
 	for id in Input.get_connected_joypads():
-		if Input.get_joy_name(id) == clutch_device:
+		if Input.get_joy_name(id) == joy_name:
 			return id
 	return -1
+
+
+## Shift lever: 1 up, -1 down, 0 in the middle (or none).
+func lever() -> int:
+	var id := lever_id()
+	_lever_dir = 0 if id < 0 or not _lever_live else InputMath.lever_dir(
+		Input.get_joy_axis(id, lever_axis as JoyAxis), lever_rest, lever_up, lever_down, _lever_dir)
+	return _lever_dir
+
+
+func has_paddles() -> bool:
+	return btn_shift_up >= 0 and btn_shift_down >= 0
 
 
 func clutch() -> float:
@@ -226,7 +256,7 @@ func clutch() -> float:
 ## the controls for it are assigned. The keyboard has keys for all.
 func shift_mode() -> int:
 	return InputMath.usable_shift_mode(Settings.shift_mode, device < 0 or not calibrated,
-		btn_shift_up >= 0 and btn_shift_down >= 0, clutch_id() >= 0)
+		has_paddles() or lever_id() >= 0, clutch_id() >= 0)
 
 
 ## Axis of any device that moved furthest from baseline ({id: axes}), as
@@ -261,9 +291,23 @@ func set_clutch(id: int, axis: int, rest: float, full: float) -> void:
 	clutch_rest = rest
 	clutch_full = full
 	_clutch_live = true
+	if lever_device == clutch_device and lever_axis == axis:
+		lever_axis = -1
+
+
+func set_lever(id: int, axis: int, rest: float, up: float, down: float) -> void:
+	lever_device = Input.get_joy_name(id)
+	lever_axis = axis
+	lever_rest = rest
+	lever_up = up
+	lever_down = down
+	_lever_live = true
+	if clutch_device == lever_device and clutch_axis == axis:
+		clutch_axis = -1
 
 
 func get_drive() -> Dictionary:
+	var lev := lever()
 	var direct := false
 	var steer := _kb_steer
 	if device >= 0 and calibrated and absf(_kb_steer) < 0.01:
@@ -277,8 +321,8 @@ func get_drive() -> Dictionary:
 	var chute := button(btn_chute) or Input.is_key_pressed(KEY_F)
 	return {"steer": steer, "throttle": throttle, "brake": brk, "boost": boost, "direct": direct, "align": align,
 		"chute": chute,
-		"shift_up": button(btn_shift_up) or Input.is_key_pressed(KEY_R),
-		"shift_down": button(btn_shift_down) or Input.is_key_pressed(KEY_Q),
+		"shift_up": button(btn_shift_up) or lev > 0 or Input.is_key_pressed(KEY_R),
+		"shift_down": button(btn_shift_down) or lev < 0 or Input.is_key_pressed(KEY_Q),
 		"clutch": maxf(clutch(), 1.0 if Input.is_key_pressed(KEY_C) else 0.0)}
 
 
@@ -389,7 +433,8 @@ func save_mapping() -> void:
 	cfg.set_value("device", "calibrated", calibrated)
 	for key in ["steer_axis", "steer_min", "steer_max", "steer_center", "gas_axis", "gas_rest", "gas_full",
 			"brake_axis", "brake_rest", "brake_full", "btn_boost", "btn_align", "btn_chute", "btn_accept", "btn_back", "btn_recenter",
-			"btn_shift_up", "btn_shift_down", "clutch_device", "clutch_axis", "clutch_rest", "clutch_full"]:
+			"btn_shift_up", "btn_shift_down", "clutch_device", "clutch_axis", "clutch_rest", "clutch_full",
+			"lever_device", "lever_axis", "lever_rest", "lever_up", "lever_down"]:
 		cfg.set_value("map", key, get(key))
 	cfg.save(PATH)
 	device_name = Input.get_joy_name(device) if device >= 0 else ""

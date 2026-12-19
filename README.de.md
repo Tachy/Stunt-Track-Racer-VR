@@ -36,7 +36,7 @@ Alternativ: Projekt im Godot-Editor öffnen und F5 drücken. Das startet in VR. 
 | Gas / Menü OK | Gaspedal | Pfeil hoch, Enter |
 | Bremse, Rückwärts (im Stand) / Menü zurück | Bremspedal | Pfeil runter, Esc |
 | Boost | belegte Taste | Leertaste |
-| Hoch-/Runterschalten (manuell) | belegte Schaltwippen | R / Q |
+| Hoch-/Runterschalten (manuell) | belegte Schaltwippen oder Schalthebel | R / Q |
 | Kupplung (manuell + Kupplung) | belegte Achse | C |
 | Pause | belegte Zurück-Taste | Esc |
 | Kran: Auto absetzen | Gas | Pfeil hoch / Enter |
@@ -46,7 +46,7 @@ Alternativ: Projekt im Godot-Editor öffnen und F5 drücken. Das startet in VR. 
 
 Hinweis: F12 kommt nur an, wenn das Godot-Fenster den Fokus hat.
 
-**Schaltung** (*Einstellungen → Schaltung*): *Automatik*, *Manuell* (Schaltwippen, die Kupplung arbeitet von selbst) oder *Manuell + Kupplung* (ein Gang geht nur mit getretener Kupplung hinein; die Kupplung schleift, der Motor geht nie aus). Schaltwippen und Kupplungsachse werden dort belegt; die Kupplung kann eine Achse jedes angeschlossenen Geräts sein, z. B. das dritte Pedal oder ein T16000M-Joystick. Lag auf einer Wippe schon etwas anderes, fragt das Spiel dafür nach einer neuen Taste. Solange etwas nicht belegt ist, fährt das Auto mit dem nächsteinfacheren Modus. Die Instrumententafel zeigt den Gang, rot, wenn es Zeit zum Hochschalten ist, und rechts daneben die Drehzahl als roten Balken. KI-Autos fahren immer mit Automatik, ebenso die Kopie deines Autos, die ein Online-Gegner sieht und hört.
+**Schaltung** (*Einstellungen → Schaltung*): *Automatik*, *Manuell* (Schaltwippen oder Schalthebel, die Kupplung arbeitet von selbst) oder *Manuell + Kupplung* (ein Gang geht nur mit getretener Kupplung hinein; die Kupplung schleift, der Motor geht nie aus). Schaltwippen, Schalthebel und Kupplungsachse werden dort belegt; der Schalthebel ist eine Achse eines beliebigen Geräts, z. B. ein T16000M-Joystick: in eine Richtung gedrückt schaltet er hoch, in die andere runter; die Kupplung kann eine Achse jedes angeschlossenen Geräts sein, z. B. das dritte Pedal oder ein T16000M-Joystick. Lag auf einer Wippe schon etwas anderes, fragt das Spiel dafür nach einer neuen Taste. Solange etwas nicht belegt ist, fährt das Auto mit dem nächsteinfacheren Modus. Die Instrumententafel zeigt den Gang, rot, wenn es Zeit zum Hochschalten ist, und rechts daneben die Drehzahl als roten Balken. KI-Autos fahren immer mit Automatik, ebenso die Kopie deines Autos, die ein Online-Gegner sieht und hört.
 
 **Force Feedback** (Lenkräder mit Motor, z. B. Logitech G923): Das Spiel steuert das Lenkrad über das kleine Hilfsprogramm `ffb_helper.exe` neben dem Spiel (DirectInput). Zu spüren sind das Rückstellmoment der Reifen (das Lenkrad wird leicht, wenn die Vorderachse rutscht), ein schwereres Lenkrad bei wenig Tempo, keine Kraft in der Luft, Stöße bei Landungen und Aufprallen sowie Fahrbahnunebenheiten. Im Menü zentriert eine sanfte Feder das Lenkrad. Stärke: *Einstellungen → Force Feedback* (0 = aus). In Logitech G HUB sollte *Zentrierfeder in Force-Feedback-Spielen* aus sein. Lenkräder ohne Motor (z. B. Thrustmaster T80) bekommen vom Spiel keine Rückstellkraft: In der Thrustmaster-Systemsteuerung sollte *Auto-Center: by the wheel* aktiv sein.
 

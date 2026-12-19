@@ -36,7 +36,7 @@ You can also open the project in the Godot editor and press F5, which starts in 
 | Throttle / menu OK | gas pedal | arrow up, Enter |
 | Brake, reverse (when stopped) / menu back | brake pedal | arrow down, Esc |
 | Boost | assigned button | Space |
-| Shift up / down (manual) | assigned shift paddles | R / Q |
+| Shift up / down (manual) | assigned shift paddles or lever | R / Q |
 | Clutch (manual + clutch) | assigned axis | C |
 | Pause | assigned back button | Esc |
 | Crane: drop the car | gas | arrow up / Enter |
@@ -44,7 +44,7 @@ You can also open the project in the Godot editor and press F5, which starts in 
 | Screenshot | | F9 |
 | FPS display (in front of your eyes) | | F10 |
 
-**Gearbox** (*Settings → Gearbox*): *Automatic*, *Manual* (shift paddles, the clutch works by itself) or *Manual + clutch* (a gear only goes in with the clutch down; the clutch slips, the engine never stalls). The paddles and the clutch axis are assigned there; the clutch can be an axis of any connected device, e.g. the third pedal or a T16000M joystick. If a paddle was used for something else, the game asks for a new button. As long as something is not assigned, the car drives with the next simpler mode. The instrument panel shows the gear, red when it is time to shift up, and next to it the revs as a red bar. AI cars always use the automatic, and so does the copy of your car that an online opponent sees and hears.
+**Gearbox** (*Settings → Gearbox*): *Automatic*, *Manual* (shift paddles or a shift lever, the clutch works by itself) or *Manual + clutch* (a gear only goes in with the clutch down; the clutch slips, the engine never stalls). The paddles, the shift lever and the clutch axis are assigned there; the lever is an axis of any device, e.g. a T16000M joystick pushed one way to shift up and the other way to shift down; the clutch can be an axis of any connected device, e.g. the third pedal or a T16000M joystick. If a paddle was used for something else, the game asks for a new button. As long as something is not assigned, the car drives with the next simpler mode. The instrument panel shows the gear, red when it is time to shift up, and next to it the revs as a red bar. AI cars always use the automatic, and so does the copy of your car that an online opponent sees and hears.
 
 Notes: F12 only arrives while the Godot window has focus.
 

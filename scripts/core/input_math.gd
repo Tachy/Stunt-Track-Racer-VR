@@ -33,11 +33,22 @@ static func axis_norm(v: float, vmin: float, vmax: float, center := 0.0) -> floa
 	return clampf(d / side, -1.0, 1.0)
 
 
-## Gearbox mode (Drivetrain.Mode) that can be driven: without assigned paddles
-## a wheel stays on automatic, without a clutch on paddles only.
-static func usable_shift_mode(wanted: int, keyboard: bool, paddles: bool, clutch: bool) -> int:
+## Shift lever on an axis: +1 pushed to the side for shifting up, -1 to the
+## other, 0 between. It lets go later than it takes (was: the last result),
+## so a lever held near the threshold shifts only once.
+static func lever_dir(v: float, rest: float, up: float, down: float, was: int) -> int:
+	if pedal_norm(v, rest, up) > (0.35 if was == 1 else 0.6):
+		return 1
+	if pedal_norm(v, rest, down) > (0.35 if was == -1 else 0.6):
+		return -1
+	return 0
+
+
+## Gearbox mode (Drivetrain.Mode) that can be driven: without paddles or
+## a shift lever a wheel stays on automatic, without a clutch on manual.
+static func usable_shift_mode(wanted: int, keyboard: bool, shifter: bool, clutch: bool) -> int:
 	if keyboard or wanted == 0:
 		return wanted
-	if not paddles:
+	if not shifter:
 		return 0
 	return wanted if clutch else 1

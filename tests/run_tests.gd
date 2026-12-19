@@ -400,6 +400,9 @@ func test_input_norm() -> void:
 	check(near(InputMath.axis_norm(0.9, 0.9, -0.7, 0.1), -1.0), "inverted left stop full")
 	check(near(InputMath.axis_norm(-0.7, 0.9, -0.7, 0.1), 1.0), "inverted right stop full")
 	# gearbox: only what the assigned controls allow
+	var lever := func(v: float, was: int) -> int: return InputMath.lever_dir(v, 0.02, -1.0, 1.0, was)
+	check(lever.call(0.0, 0) == 0 and lever.call(-0.9, 0) == 1 and lever.call(0.9, 0) == -1, "shift lever: up, middle, down")
+	check(lever.call(-0.5, 0) == 0 and lever.call(-0.5, 1) == 1 and lever.call(-0.2, 1) == 0, "it lets go later than it takes")
 	check(InputMath.usable_shift_mode(2, false, true, true) == 2 and InputMath.usable_shift_mode(2, false, true, false) == 1, "clutch mode needs a clutch")
 	check(InputMath.usable_shift_mode(1, false, false, true) == 0 and InputMath.usable_shift_mode(2, true, false, false) == 2, "wheel needs paddles, the keyboard has keys")
 	# end stop is the axis limit: a calibration held short of it (G923: -0.784 / +0.918) still maps 1:1

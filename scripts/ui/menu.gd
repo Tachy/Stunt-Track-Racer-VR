@@ -489,25 +489,36 @@ static func _shift_mode_name(m: int) -> String:
 func _screen_gears(sc: PixelScreen) -> void:
 	var im := InputManager
 	sc.text_centered(90, Lang.t("GEARBOX"), Palette.LIGHT_BLUE, 4.0)
-	var paddles := im.btn_shift_up >= 0 and im.btn_shift_down >= 0
-	sc.text(90, 170, Lang.t("PADDLES: ") + (Lang.t("UP %d, DOWN %d") % [im.btn_shift_up, im.btn_shift_down] if paddles else Lang.t("NOT ASSIGNED")),
+	var paddles := im.has_paddles()
+	sc.text(90, 150, Lang.t("PADDLES: ") + (Lang.t("UP %d, DOWN %d") % [im.btn_shift_up, im.btn_shift_down] if paddles else Lang.t("NOT ASSIGNED")),
 		Palette.WHITE if paddles else Palette.ROAD_DARK, 3.0)
+	var lid := im.lever_id()
+	var lever := Lang.t("NOT ASSIGNED")
+	if im.lever_axis >= 0:
+		lever = (Lang.t("AXIS %d") % im.lever_axis) + ", " + (im.lever_device.left(24) if lid >= 0 else Lang.t("NOT CONNECTED"))
+	sc.text(90, 190, Lang.t("SHIFT LEVER: ") + lever, Palette.WHITE if lid >= 0 else Palette.ROAD_DARK, 3.0)
+	if lid >= 0:
+		# lights up at the side it is pushed to: down, up
+		var dir := im.lever()
+		sc.rect(Rect2(90, 222, 205, 14), Palette.YELLOW if dir < 0 else Palette.BLACK)
+		sc.rect(Rect2(305, 222, 205, 14), Palette.YELLOW if dir > 0 else Palette.BLACK)
 	var id := im.clutch_id()
 	var clutch := Lang.t("NOT ASSIGNED")
 	if im.clutch_axis >= 0:
 		clutch = (Lang.t("AXIS %d") % im.clutch_axis) + ", " + (im.clutch_device.left(30) if id >= 0 else Lang.t("NOT CONNECTED"))
-	sc.text(90, 215, Lang.t("CLUTCH: ") + clutch, Palette.WHITE if id >= 0 else Palette.ROAD_DARK, 3.0)
+	sc.text(90, 250, Lang.t("CLUTCH: ") + clutch, Palette.WHITE if id >= 0 else Palette.ROAD_DARK, 3.0)
 	if id >= 0:
-		sc.rect(Rect2(90, 255, 420, 20), Palette.BLACK)
-		sc.rect(Rect2(92, 257, 416.0 * im.clutch(), 16), Palette.GREEN)
-	sc.text(90, 310, Lang.t("KEYBOARD: R = UP, Q = DOWN, C = CLUTCH"), Palette.ROAD_DARK, 2.4)
-	sc.text(90, 340, Lang.t("CLUTCH: PRESS IT, SHIFT, RELEASE IT."), Palette.ROAD_DARK, 2.4)
-	sc.text(90, 370, Lang.t("THE ENGINE NEVER STALLS."), Palette.ROAD_DARK, 2.4)
+		sc.rect(Rect2(90, 282, 420, 20), Palette.BLACK)
+		sc.rect(Rect2(92, 284, 416.0 * im.clutch(), 16), Palette.GREEN)
+	sc.text(90, 325, Lang.t("KEYBOARD: R = UP, Q = DOWN, C = CLUTCH"), Palette.ROAD_DARK, 2.4)
+	sc.text(90, 352, Lang.t("CLUTCH: PRESS IT, SHIFT, RELEASE IT."), Palette.ROAD_DARK, 2.4)
+	sc.text(90, 379, Lang.t("THE ENGINE NEVER STALLS."), Palette.ROAD_DARK, 2.4)
 	if im.shift_mode() != Settings.shift_mode:
-		sc.text(90, 400, Lang.t("NOT ALL ASSIGNED YET - DRIVING WITH: ") + _shift_mode_name(im.shift_mode()), Palette.YELLOW, 2.6)
+		sc.text(90, 409, Lang.t("NOT ALL ASSIGNED YET - DRIVING WITH: ") + _shift_mode_name(im.shift_mode()), Palette.YELLOW, 2.6)
 	items = [
 		{"label": Lang.t("GEARBOX: ") + _shift_mode_name(Settings.shift_mode), "side": _side_shift_mode},
 		{"label": Lang.t("ASSIGN SHIFT PADDLES"), "do": _act_bind_paddles},
+		{"label": Lang.t("ASSIGN SHIFT LEVER AXIS"), "do": _act_bind_lever},
 		{"label": Lang.t("ASSIGN CLUTCH AXIS"), "do": _act_bind_clutch},
 		{"label": Lang.t("BACK"), "do": _act_gears_back},
 	]
@@ -531,7 +542,15 @@ func _act_bind_paddles() -> void:
 
 
 func _act_bind_clutch() -> void:
-	_bind = {"queue": ["clutch_wake", "clutch_press", "clutch_release"], "hold": 0.0,
+	_bind_axis(["clutch_wake", "clutch_press", "clutch_release"])
+
+
+func _act_bind_lever() -> void:
+	_bind_axis(["lever_wake", "lever_up", "lever_middle", "lever_down"])
+
+
+func _bind_axis(steps: Array) -> void:
+	_bind = {"queue": steps, "hold": 0.0,
 		"first": InputManager.snapshot_all(), "last": InputManager.snapshot_all(), "moved": false}
 	open("bind")
 
@@ -542,6 +561,10 @@ const BIND_TEXT := {
 	"clutch_wake": "MOVE THE CLUTCH (PEDAL OR STICK) ONCE, THEN LET GO",
 	"clutch_press": "PRESS THE CLUTCH FULLY AND HOLD",
 	"clutch_release": "RELEASE THE CLUTCH",
+	"lever_wake": "MOVE THE SHIFT LEVER ONCE, THEN LET GO",
+	"lever_up": "PUSH THE LEVER FOR SHIFTING UP AND HOLD",
+	"lever_middle": "LET THE LEVER GO",
+	"lever_down": "PUSH THE LEVER FOR SHIFTING DOWN AND HOLD",
 }
 ## Buttons a paddle may have been used for until now.
 const OTHER_BUTTONS := ["btn_boost", "btn_align", "btn_chute", "btn_accept", "btn_back", "btn_recenter"]
@@ -557,7 +580,7 @@ func _screen_bind(sc: PixelScreen) -> void:
 	if step in OTHER_BUTTONS:
 		sc.text_centered(180, Lang.t("ITS BUTTON IS A SHIFT PADDLE NOW:"), Palette.WHITE, 2.4)
 	var y := 280
-	if step.begins_with("clutch"):
+	if not step.begins_with("btn_"):
 		# what moves, on every device
 		var now := InputManager.snapshot_all()
 		for id: int in now:
@@ -614,7 +637,7 @@ func _bind_step(dt: float) -> void:
 			_bind_next()
 		return
 	match step:
-		"clutch_wake":
+		"clutch_wake", "lever_wake":
 			# axes report 0 until first moved: their rest is known only then
 			var now := im.snapshot_all()
 			var change := 0.0
@@ -630,13 +653,27 @@ func _bind_step(dt: float) -> void:
 			if _bind_held(_bind["moved"] and change < 0.02, dt, 1.2):
 				_bind["base"] = now
 				_bind_next()
-		"clutch_press":
+		"clutch_press", "lever_up":
 			var m := im.moved_any_axis(_bind["base"], 0.4)
 			if _bind_held(not m.is_empty() and m == _bind.get("cand", []), dt, 0.8):
 				_bind["found"] = m
 				_bind["full"] = Input.get_joy_axis(m[0], m[1])
 				_bind_next()
 			_bind["cand"] = m
+		"lever_middle":
+			var m: Array = _bind["found"]
+			var v := Input.get_joy_axis(m[0], m[1])
+			if _bind_held(absf(v - float(_bind["full"])) > 0.4, dt, 0.8):
+				_bind["rest"] = v
+				_bind_next()
+		"lever_down":
+			# the same axis, to the other side
+			var m: Array = _bind["found"]
+			var v := Input.get_joy_axis(m[0], m[1])
+			var rest: float = _bind["rest"]
+			if _bind_held((v - rest) * signf(rest - float(_bind["full"])) > 0.4, dt, 0.8):
+				im.set_lever(m[0], m[1], rest, _bind["full"], v)
+				_bind_next()
 		"clutch_release":
 			var m: Array = _bind["found"]
 			var v := Input.get_joy_axis(m[0], m[1])
