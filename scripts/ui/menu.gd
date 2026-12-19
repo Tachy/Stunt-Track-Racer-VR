@@ -7,7 +7,7 @@ extends Node3D
 signal start_race(request: Dictionary)
 signal open_editor
 
-const PX := Vector2i(1024, 896)     # room for the eleven settings
+const PX := Vector2i(1024, 896)     # room for the twelve settings
 const WORLD := Vector2(2.0, 1.75)   # 512 pixels a metre
 const DIST := 2.2
 const PANEL_Y := 0.2625           # panel centre above the eye ...
@@ -27,6 +27,7 @@ var _practice_opponent := true
 var _showcase: Node3D
 var _preview: TrackPreview3D
 var _cal: Dictionary = {}
+var _bind := {}                 # assigning paddles / clutch: {step, queue, hold, ...}
 var _time := 0.0
 # online screen: the open races of the others (a window of OFFER_ROWS rows),
 # then our own offer
@@ -115,6 +116,11 @@ func _process(delta: float) -> void:
 	if screen_name == "calibrate":
 		_calibration_step(delta)
 		_refresh()
+	elif screen_name == "bind":
+		_bind_step(delta)
+		_refresh()
+	elif screen_name == "gears" and Engine.get_process_frames() % 3 == 0:
+		_refresh()   # clutch travel
 	elif screen_name in ["online", "online_setup", "edit"] and Engine.get_process_frames() % 30 == 0:
 		_refresh()   # connection state, ping
 
@@ -129,6 +135,8 @@ func open(s: String) -> void:
 	if s == "calibrate":
 		_cal = {"step": "wake", "t": 0.0, "hold": 0.0, "first": InputManager.snapshot_axes(), "moved": {}}
 		InputManager.capture_mode = InputManager.device >= 0
+	elif s == "bind":
+		InputManager.capture_mode = true
 	else:
 		InputManager.capture_mode = false
 	if s == "online":
@@ -154,6 +162,10 @@ func _refresh() -> void:
 			_screen_practice(sc)
 		"settings":
 			_screen_settings(sc)
+		"gears":
+			_screen_gears(sc)
+		"bind":
+			_screen_bind(sc)
 		"calibrate":
 			_screen_calibrate(sc)
 		"result":
@@ -335,12 +347,13 @@ func _screen_practice(sc: PixelScreen) -> void:
 
 func _screen_settings(sc: PixelScreen) -> void:
 	sc.text_centered(90, Lang.t("SETTINGS"), Palette.LIGHT_BLUE, 4.0)
-	sc.text_centered(140, Lang.t("VIEW TILT: SHARE OF THE CAR'S PITCH/ROLL IN THE VIEW"), Palette.ROAD_DARK, 2.0)
+	sc.text_centered(126, Lang.t("VIEW TILT: SHARE OF THE CAR'S PITCH/ROLL IN THE VIEW"), Palette.ROAD_DARK, 2.0)
 	items = [
 		{"label": Lang.t("VIEW TILT: %d%%") % int(round(Settings.tilt_follow * 100.0)), "side": _side_tilt},
 		{"label": Lang.t("WHEEL RANGE: %d DEG") % int(Settings.wheel_range_deg), "side": _side_range},
 		{"label": Lang.t("MAX. STEERING ANGLE: %d DEG") % int(Settings.max_wheel_angle_deg), "side": _side_lock},
 		{"label": _ffb_label(), "side": _side_ffb},
+		{"label": Lang.t("GEARBOX: ") + _shift_mode_name(Settings.shift_mode) + " ...", "do": func(): open("gears"), "side": _side_shift_mode},
 		{"label": Lang.t("SEAT HEIGHT: %+.2f M") % Settings.seat_height, "side": _side_seat},
 		{"label": Lang.t("SPEEDO: ") + ("KMH" if Settings.speed_kmh else "MPH"), "side": _side_units},
 		{"label": Lang.t("PITCH ASSIST: ") + (Lang.t("ON") if Settings.pitch_assist else Lang.t("OFF")), "side": _side_pitch_assist},
@@ -465,6 +478,176 @@ func _online_scroll(dir: int) -> bool:
 		_offer_top -= 1
 		return true
 	return false
+
+
+# --- gearbox -------------------------------------------------------------------------
+
+static func _shift_mode_name(m: int) -> String:
+	return [Lang.t("AUTOMATIC"), Lang.t("MANUAL"), Lang.t("MANUAL + CLUTCH")][m]
+
+
+func _screen_gears(sc: PixelScreen) -> void:
+	var im := InputManager
+	sc.text_centered(90, Lang.t("GEARBOX"), Palette.LIGHT_BLUE, 4.0)
+	var paddles := im.btn_shift_up >= 0 and im.btn_shift_down >= 0
+	sc.text(90, 170, Lang.t("PADDLES: ") + (Lang.t("UP %d, DOWN %d") % [im.btn_shift_up, im.btn_shift_down] if paddles else Lang.t("NOT ASSIGNED")),
+		Palette.WHITE if paddles else Palette.ROAD_DARK, 3.0)
+	var id := im.clutch_id()
+	var clutch := Lang.t("NOT ASSIGNED")
+	if im.clutch_axis >= 0:
+		clutch = (Lang.t("AXIS %d") % im.clutch_axis) + ", " + (im.clutch_device.left(30) if id >= 0 else Lang.t("NOT CONNECTED"))
+	sc.text(90, 215, Lang.t("CLUTCH: ") + clutch, Palette.WHITE if id >= 0 else Palette.ROAD_DARK, 3.0)
+	if id >= 0:
+		sc.rect(Rect2(90, 255, 420, 20), Palette.BLACK)
+		sc.rect(Rect2(92, 257, 416.0 * im.clutch(), 16), Palette.GREEN)
+	sc.text(90, 310, Lang.t("KEYBOARD: R = UP, Q = DOWN, C = CLUTCH"), Palette.ROAD_DARK, 2.4)
+	sc.text(90, 340, Lang.t("CLUTCH: PRESS IT, SHIFT, RELEASE IT."), Palette.ROAD_DARK, 2.4)
+	sc.text(90, 370, Lang.t("THE ENGINE NEVER STALLS."), Palette.ROAD_DARK, 2.4)
+	if im.shift_mode() != Settings.shift_mode:
+		sc.text(90, 400, Lang.t("NOT ALL ASSIGNED YET - DRIVING WITH: ") + _shift_mode_name(im.shift_mode()), Palette.YELLOW, 2.6)
+	items = [
+		{"label": Lang.t("GEARBOX: ") + _shift_mode_name(Settings.shift_mode), "side": _side_shift_mode},
+		{"label": Lang.t("ASSIGN SHIFT PADDLES"), "do": _act_bind_paddles},
+		{"label": Lang.t("ASSIGN CLUTCH AXIS"), "do": _act_bind_clutch},
+		{"label": Lang.t("BACK"), "do": _act_gears_back},
+	]
+
+
+func _side_shift_mode(d: int) -> void:
+	Settings.shift_mode = wrapi(Settings.shift_mode + d, 0, 3)
+
+
+func _act_gears_back() -> void:
+	Settings.save_settings()
+	open("settings")
+
+
+func _act_bind_paddles() -> void:
+	if InputManager.device < 0:
+		open("calibrate")        # says that there is no wheel
+		return
+	_bind = {"queue": ["btn_shift_up", "btn_shift_down"], "released": false, "hold": 0.0}
+	open("bind")
+
+
+func _act_bind_clutch() -> void:
+	_bind = {"queue": ["clutch_wake", "clutch_press", "clutch_release"], "hold": 0.0,
+		"first": InputManager.snapshot_all(), "last": InputManager.snapshot_all(), "moved": false}
+	open("bind")
+
+
+const BIND_TEXT := {
+	"btn_shift_up": "PULL THE PADDLE FOR SHIFTING UP",
+	"btn_shift_down": "PULL THE PADDLE FOR SHIFTING DOWN",
+	"clutch_wake": "MOVE THE CLUTCH (PEDAL OR STICK) ONCE, THEN LET GO",
+	"clutch_press": "PRESS THE CLUTCH FULLY AND HOLD",
+	"clutch_release": "RELEASE THE CLUTCH",
+}
+## Buttons a paddle may have been used for until now.
+const OTHER_BUTTONS := ["btn_boost", "btn_align", "btn_chute", "btn_accept", "btn_back", "btn_recenter"]
+
+
+func _screen_bind(sc: PixelScreen) -> void:
+	sc.text_centered(90, Lang.t("GEARBOX"), Palette.LIGHT_BLUE, 4.0)
+	var queue: Array = _bind["queue"]
+	if queue.is_empty():
+		return
+	var step: String = queue[0]
+	sc.text_centered(220, Lang.t(BIND_TEXT.get(step, CAL_TEXT.get(step, ""))), Palette.YELLOW, 2.6)
+	if step in OTHER_BUTTONS:
+		sc.text_centered(180, Lang.t("ITS BUTTON IS A SHIFT PADDLE NOW:"), Palette.WHITE, 2.4)
+	var y := 280
+	if step.begins_with("clutch"):
+		# what moves, on every device
+		var now := InputManager.snapshot_all()
+		for id: int in now:
+			sc.text(90, y, Input.get_joy_name(id).left(44).to_upper(), Palette.WHITE, 2.4)
+			var line := ""
+			for a in InputManager.AXES:
+				line += "%+.1f " % now[id][a]
+			sc.text(110, y + 24, line, Palette.LIGHT_BLUE, 2.0)
+			y += 56
+	else:
+		var b := InputManager.pressed_button()
+		sc.text_centered(y, Lang.t("BUTTON: ") + (str(b) if b >= 0 else "-"), Palette.WHITE, 2.4)
+	items = [{"label": Lang.t("CANCEL (ESC)"), "do": _bind_cancel}]
+
+
+func _bind_cancel() -> void:
+	InputManager.load_mapping()
+	open("gears")
+
+
+func _bind_next() -> void:
+	var queue: Array = _bind["queue"]
+	queue.pop_front()
+	_bind["hold"] = 0.0
+	_bind["released"] = false
+	if not queue.is_empty():
+		Sfx.play("beep_low", -6.0)
+		return
+	InputManager.save_mapping()
+	Sfx.play("beep")
+	open("gears")
+
+
+func _bind_step(dt: float) -> void:
+	var im := InputManager
+	var queue: Array = _bind["queue"]
+	if queue.is_empty():
+		return
+	var step: String = queue[0]
+	if step.begins_with("btn_"):
+		var b := im.pressed_button()
+		if b < 0:
+			_bind["released"] = true
+		elif _bind["released"]:
+			if step == "btn_shift_down" and b == im.btn_shift_up or step in OTHER_BUTTONS and b in [im.btn_shift_up, im.btn_shift_down]:
+				return           # taken
+			im.set(step, b)
+			if step == "btn_shift_down":
+				# what was on the paddles needs another button
+				for o: String in OTHER_BUTTONS:
+					if int(im.get(o)) in [im.btn_shift_up, im.btn_shift_down]:
+						im.set(o, -1)
+						queue.append(o)
+			_bind_next()
+		return
+	match step:
+		"clutch_wake":
+			# axes report 0 until first moved: their rest is known only then
+			var now := im.snapshot_all()
+			var change := 0.0
+			for id: int in now:
+				if not _bind["last"].has(id) or not _bind["first"].has(id):
+					_bind["first"][id] = now[id]
+					continue
+				for a in im.AXES:
+					change = maxf(change, absf(now[id][a] - _bind["last"][id][a]))
+			_bind["last"] = now
+			if not im.moved_any_axis(_bind["first"], 0.3).is_empty():
+				_bind["moved"] = true
+			if _bind_held(_bind["moved"] and change < 0.02, dt, 1.2):
+				_bind["base"] = now
+				_bind_next()
+		"clutch_press":
+			var m := im.moved_any_axis(_bind["base"], 0.4)
+			if _bind_held(not m.is_empty() and m == _bind.get("cand", []), dt, 0.8):
+				_bind["found"] = m
+				_bind["full"] = Input.get_joy_axis(m[0], m[1])
+				_bind_next()
+			_bind["cand"] = m
+		"clutch_release":
+			var m: Array = _bind["found"]
+			var v := Input.get_joy_axis(m[0], m[1])
+			if _bind_held(absf(v - float(_bind["full"])) > 0.4, dt, 0.8):
+				im.set_clutch(m[0], m[1], v, _bind["full"])
+				_bind_next()
+
+
+func _bind_held(cond: bool, dt: float, seconds: float) -> bool:
+	_bind["hold"] = float(_bind["hold"]) + dt if cond else 0.0
+	return float(_bind["hold"]) > seconds
 
 
 # --- calibration -------------------------------------------------------------------
@@ -640,6 +823,10 @@ func _calibration_step(dt: float) -> void:
 				return
 			if b >= 0:
 				im.set(step, b)
+				# no longer a paddle (the gearbox screen assigns them anew)
+				for p in ["btn_shift_up", "btn_shift_down"]:
+					if int(im.get(p)) == b:
+						im.set(p, -1)
 				_cal["released"] = false
 				_cal_next()
 
@@ -674,6 +861,11 @@ func _on_side(dir: int) -> void:
 
 
 func _on_accept() -> void:
+	if screen_name == "bind":
+		# Enter skips an optional button
+		if not _bind["queue"].is_empty() and _bind["queue"][0] in OTHER_BUTTONS:
+			_bind_next()
+		return
 	if screen_name == "calibrate" and InputManager.capture_mode:
 		# Enter skips an optional button assignment
 		var step: String = _cal.get("step", "")
@@ -706,6 +898,10 @@ func _on_back() -> void:
 		"settings":
 			Settings.save_settings()
 			open("main")
+		"gears":
+			_act_gears_back()
+		"bind":
+			_bind_cancel()
 		"calibrate":
 			InputManager.capture_mode = false
 			InputManager.load_mapping()

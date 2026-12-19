@@ -3,10 +3,12 @@ extends Resource
 ## All handling parameters in one place.
 
 @export var mass := 900.0
-@export var engine_force := 9120.0
-@export var top_speed := 64.0           # m/s (~230 km/h)
-@export var boost_factor := 2.0
-@export var boost_top_speed := 74.0
+## Peak torque (Nm) and the overall ratio in top gear. Together with the power
+## curve and the gears (Drivetrain) they give the force at the wheels; the top
+## speed is where it meets the resistance: 155 km/h, 209 km/h with boost.
+@export var engine_torque := 505.6
+@export var final_drive := 5.345
+@export var boost_factor := 2.0         # torque while boosting
 @export var brake_force := 11000.0
 @export var reverse_force := 3500.0
 @export var reverse_top_speed := 9.0
@@ -64,8 +66,7 @@ static func standard() -> CarTuning:
 
 static func super_league() -> CarTuning:
 	var t := CarTuning.new()
-	t.engine_force = 10000.0
-	t.top_speed = 72.0
-	t.boost_top_speed = 82.0
+	t.engine_torque = 626.8
+	t.final_drive = 4.881               # 172 km/h, 230 km/h with boost
 	t.brake_force = 15000.0
 	return t

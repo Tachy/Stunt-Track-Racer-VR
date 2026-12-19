@@ -31,3 +31,13 @@ static func axis_norm(v: float, vmin: float, vmax: float, center := 0.0) -> floa
 	if side < 0.05:
 		return 0.0
 	return clampf(d / side, -1.0, 1.0)
+
+
+## Gearbox mode (Drivetrain.Mode) that can be driven: without assigned paddles
+## a wheel stays on automatic, without a clutch on paddles only.
+static func usable_shift_mode(wanted: int, keyboard: bool, paddles: bool, clutch: bool) -> int:
+	if keyboard or wanted == 0:
+		return wanted
+	if not paddles:
+		return 0
+	return wanted if clutch else 1

@@ -1,7 +1,7 @@
 class_name Dashboard
 extends Panel3D
 ## In-car instrument panel in the style of the original, three rows:
-## lap, boost, distance to opponent with leader flag / lap time and best lap
+## lap, boost, gear (red: shift up), rev counter, distance to opponent with leader flag / lap time and best lap
 ## (or a message) / speed bar, frame rate and latency, speed.
 
 const PX := Vector2i(640, 140)
@@ -11,6 +11,8 @@ const OLD_HEIGHT := 0.138
 ## The whole display shrunk around its centre (content and layout unchanged).
 const DISPLAY_SCALE := 0.8
 const REFRESH := 1.0 / 15.0
+const SHIFT_LIGHT_RPM := 6200.0
+const REV_BAR := Rect2(306, 10, 104, 32)
 
 var _timer := 0.0
 var _data := {}
@@ -57,6 +59,13 @@ func _redraw() -> void:
 	# row 1: lap, boost, gap + leader flag
 	sc.text(16, 12, "L%d/%d" % [d.get("lap", 1), d.get("laps", 3)], Palette.YELLOW, s)
 	sc.text(170, 12, "B%02d" % d.get("boost", 0), Palette.LIGHT_BLUE if not d.get("boosting", false) else Palette.WHITE, s)
+	if d.has("gear"):
+		var rpm := float(d["rpm"])
+		sc.text(278, 12, d["gear"], Palette.RED if rpm > SHIFT_LIGHT_RPM else Palette.WHITE, s)
+		sc.rect(REV_BAR, Palette.BLACK)
+		var inner := REV_BAR.grow(-4)
+		inner.size.x *= clampf(rpm / Drivetrain.LIMIT, 0.0, 1.0)
+		sc.rect(inner, Palette.RED)
 	if d.has("gap"):
 		var gap: float = d["gap"]
 		var col := Palette.GREEN if gap >= 0.0 else Palette.RED

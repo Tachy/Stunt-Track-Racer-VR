@@ -40,6 +40,14 @@ var btn_chute := -1          # parachute; keyboard: F
 var btn_accept := -1
 var btn_back := -1
 var btn_recenter := -1
+var btn_shift_up := -1       # shift paddles; keyboard: R and Q
+var btn_shift_down := -1
+## Clutch: an axis of any connected device (the wheel's third pedal, or a
+## joystick); keyboard: C.
+var clutch_device := ""
+var clutch_axis := -1
+var clutch_rest := -1.0
+var clutch_full := 1.0
 
 ## True while menus are shown: pedals/wheel also navigate.
 var menu_mode := true
@@ -58,6 +66,7 @@ var _btn_state := {}
 ## -1 would read as half pressed. A pedal that has not moved yet is at rest:
 ## gas() and brake() read it as released.
 var _live_axes := {}
+var _clutch_live := false
 
 
 func _ready() -> void:
@@ -171,8 +180,11 @@ func axis_live(axis: int) -> bool:
 
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventJoypadMotion and event.device == device:
-		_live_axes[event.axis] = true
+	if event is InputEventJoypadMotion:
+		if event.device == device:
+			_live_axes[event.axis] = true
+		if event.axis == clutch_axis and event.device == clutch_id():
+			_clutch_live = true
 
 
 func gas() -> float:
@@ -191,6 +203,66 @@ func brake() -> float:
 	return InputMath.pedal_norm(raw_axis(brake_axis), brake_rest, brake_full)
 
 
+## The device the clutch axis belongs to, -1 if not connected.
+func clutch_id() -> int:
+	if clutch_axis < 0:
+		return -1
+	if device >= 0 and Input.get_joy_name(device) == clutch_device:
+		return device
+	for id in Input.get_connected_joypads():
+		if Input.get_joy_name(id) == clutch_device:
+			return id
+	return -1
+
+
+func clutch() -> float:
+	var id := clutch_id()
+	if id < 0 or not _clutch_live:
+		return 0.0
+	return InputMath.pedal_norm(Input.get_joy_axis(id, clutch_axis as JoyAxis), clutch_rest, clutch_full)
+
+
+## The gearbox in use (Drivetrain.Mode): what the settings ask for, as far as
+## the controls for it are assigned. The keyboard has keys for all.
+func shift_mode() -> int:
+	return InputMath.usable_shift_mode(Settings.shift_mode, device < 0 or not calibrated,
+		btn_shift_up >= 0 and btn_shift_down >= 0, clutch_id() >= 0)
+
+
+## Axis of any device that moved furthest from baseline ({id: axes}), as
+## [device id, axis], [] if none. The wheel's steering, gas and brake do not count.
+func moved_any_axis(baseline: Dictionary, threshold := 0.4) -> Array:
+	var best := []
+	var best_d := threshold
+	for id: int in baseline:
+		for a in AXES:
+			if id == device and calibrated and a in [steer_axis, gas_axis, brake_axis]:
+				continue
+			var d := absf(Input.get_joy_axis(id, a as JoyAxis) - float(baseline[id][a]))
+			if d > best_d:
+				best_d = d
+				best = [id, a]
+	return best
+
+
+func snapshot_all() -> Dictionary:
+	var out := {}
+	for id in Input.get_connected_joypads():
+		var axes := PackedFloat32Array()
+		for a in AXES:
+			axes.append(Input.get_joy_axis(id, a as JoyAxis))
+		out[id] = axes
+	return out
+
+
+func set_clutch(id: int, axis: int, rest: float, full: float) -> void:
+	clutch_device = Input.get_joy_name(id)
+	clutch_axis = axis
+	clutch_rest = rest
+	clutch_full = full
+	_clutch_live = true
+
+
 func get_drive() -> Dictionary:
 	var direct := false
 	var steer := _kb_steer
@@ -204,7 +276,10 @@ func get_drive() -> Dictionary:
 	var align := button(btn_align) or Input.is_key_pressed(KEY_E)
 	var chute := button(btn_chute) or Input.is_key_pressed(KEY_F)
 	return {"steer": steer, "throttle": throttle, "brake": brk, "boost": boost, "direct": direct, "align": align,
-		"chute": chute}
+		"chute": chute,
+		"shift_up": button(btn_shift_up) or Input.is_key_pressed(KEY_R),
+		"shift_down": button(btn_shift_down) or Input.is_key_pressed(KEY_Q),
+		"clutch": maxf(clutch(), 1.0 if Input.is_key_pressed(KEY_C) else 0.0)}
 
 
 # --- per-frame ---------------------------------------------------------------
@@ -313,7 +388,8 @@ func save_mapping() -> void:
 	cfg.set_value("device", "name", Input.get_joy_name(device) if device >= 0 else "")
 	cfg.set_value("device", "calibrated", calibrated)
 	for key in ["steer_axis", "steer_min", "steer_max", "steer_center", "gas_axis", "gas_rest", "gas_full",
-			"brake_axis", "brake_rest", "brake_full", "btn_boost", "btn_align", "btn_chute", "btn_accept", "btn_back", "btn_recenter"]:
+			"brake_axis", "brake_rest", "brake_full", "btn_boost", "btn_align", "btn_chute", "btn_accept", "btn_back", "btn_recenter",
+			"btn_shift_up", "btn_shift_down", "clutch_device", "clutch_axis", "clutch_rest", "clutch_full"]:
 		cfg.set_value("map", key, get(key))
 	cfg.save(PATH)
 	device_name = Input.get_joy_name(device) if device >= 0 else ""

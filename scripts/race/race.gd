@@ -38,6 +38,7 @@ var dashboard: Dashboard
 var banner: Panel3D
 var crane: Crane
 var engine: EngineSynth
+var _refused := 0           # Drivetrain.refused, heard so far
 var wind: WindSynth
 var _wind_pos := Vector3.INF      # car position last frame (its speed through the air)
 var squeal: TyreSquealSynth
@@ -179,11 +180,11 @@ func _ready() -> void:
 	banner.position = Vector3(0, 1.05, -1.7)
 	banner.visible = false
 	car_model.add_child(banner)
-	engine = EngineSynth.new().setup(false, -8.0)
+	engine = EngineSynth.new().setup(false, -4.0)
 	car.add_child(engine)
 	wind = WindSynth.new().setup(-6.0)
 	car.add_child(wind)
-	squeal = TyreSquealSynth.new().setup(false, -8.0)
+	squeal = TyreSquealSynth.new().setup(false, -2.0)
 	car.add_child(squeal)
 	car.landed.connect(_on_landed)
 	car.impacted.connect(_on_impact)
@@ -230,9 +231,9 @@ func _ready() -> void:
 		opp_model = CarModel.new().build(Color(opp_driver.get("color", "#2266dd")), false)
 		_lit_by_tunnel_lamps(opp_model)
 		opp_car.add_child(opp_model)
-		opp_engine = EngineSynth.new().setup(true, -2.0)
+		opp_engine = EngineSynth.new().setup(true, -3.0)
 		opp_car.add_child(opp_engine)
-		opp_squeal = TyreSquealSynth.new().setup(true, -2.0)
+		opp_squeal = TyreSquealSynth.new().setup(true, 4.0)
 		opp_car.add_child(opp_squeal)
 		opp_car.damage.wrecked.connect(_on_opponent_wrecked)
 		if not online:
@@ -413,6 +414,10 @@ func _crane_drop(c: PlayerCar, cr: Crane) -> void:
 
 func _physics_process(dt: float) -> void:
 	car.input = _ap.compute(dt, opp_track) if autopilot else InputManager.get_drive()
+	car.drivetrain.mode = (Drivetrain.Mode.AUTO if autopilot else InputManager.shift_mode()) as Drivetrain.Mode
+	if car.drivetrain.refused != _refused:
+		_refused = car.drivetrain.refused
+		Sfx.play("scrape", -12.0, 1.8)      # the gear does not go in
 	if state == "racing" and not autopilot:
 		var was := _align.mode
 		car.input = _align.apply(car.input, car.input.get("align", false), ptrack.s, -car.global_transform.basis.z,
@@ -941,6 +946,7 @@ func _process(delta: float) -> void:
 		"lap_time": race_time - ptrack.lap_start if state != "hold" else 0.0,
 		"best": ptrack.best_lap, "speed": car.speed, "message": message,
 		"status": _status_lines(),
+		"gear": "R" if car.reverse else str(car.drivetrain.gear + 1), "rpm": car.drivetrain.rpm,
 	}
 	if opp_car:
 		data["gap"] = ptrack.progress - opp_track.progress
@@ -948,22 +954,26 @@ func _process(delta: float) -> void:
 		opp_model.set_boost(opp_car.boosting)
 	dashboard.set_data(data)
 
-	var airborne := car.grounded == 0
-	engine.rpm = clampf(absf(car.speed) / tuning.top_speed, 0.0, 1.0) * 0.85 + float(car.input["throttle"]) * (0.35 if airborne or state == "hold" else 0.15)
-	engine.load = float(car.input["throttle"])
-	engine.boost = car.boosting
+	_update_engine(engine, car)
+	var cam := get_viewport().get_camera_3d()
+	if cam:
+		# the banks stay left and right of the car, not of the turned head
+		engine.width = absf(cam.global_basis.x.dot(car.global_basis.x))
 	_update_wind(delta)
-	engine.muted = car.is_wrecked()
-	engine.running = car.engine_on
 	_update_squeal(squeal, car)
 	if opp_car:
-		var oin: Dictionary = opp_car.input
-		opp_engine.rpm = clampf(absf(opp_car.speed) / opp_car.tuning.top_speed, 0.0, 1.0) * 0.85 + float(oin.get("throttle", 0.0)) * 0.15
-		opp_engine.load = float(oin.get("throttle", 0.0))
-		opp_engine.boost = opp_car.boosting
-		opp_engine.muted = opp_car.is_wrecked()
-		opp_engine.running = opp_car.engine_on
+		_update_engine(opp_engine, opp_car)
 		_update_squeal(opp_squeal, opp_car)
+
+
+func _update_engine(e: EngineSynth, c: PlayerCar) -> void:
+	var d := c.drivetrain
+	e.rpm = d.rpm
+	e.load = d.load
+	e.overrun = d.overrun
+	e.boost = c.boosting
+	e.muted = c.is_wrecked()
+	e.running = c.engine_on
 
 
 ## Sliding tyres squeal, each wheel by its own sliding speed and load.

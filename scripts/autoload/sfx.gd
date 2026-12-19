@@ -18,6 +18,8 @@ var _next := 0
 var music: AudioStreamWAV
 var _music_player: AudioStreamPlayer
 var _music_thread: Thread
+var _engine_thread: Thread
+var _engine_tables: V8Tables
 var _music_wanted := false
 var _music_fade: Tween
 
@@ -43,11 +45,17 @@ func _ready() -> void:
 	if DisplayServer.get_name() != "headless":
 		_music_thread = Thread.new()
 		_music_thread.start(_render_music)
+		_engine_tables = V8Tables.new()
+		_engine_thread = Thread.new()
+		_engine_thread.start(_render_engine)
 
 
 func _exit_tree() -> void:
 	if _music_thread:
 		_music_thread.wait_to_finish()
+	if _engine_thread:
+		_engine_tables.cancelled = true
+		_engine_thread.wait_to_finish()
 
 
 func _notification(what: int) -> void:
@@ -88,6 +96,10 @@ func _make_vehicle_bus() -> void:
 	rev.wet = 0.0
 	AudioServer.add_bus_effect(idx, rev)
 	AudioServer.set_bus_effect_enabled(idx, 0, false)
+	# two engines side by side and a crash: rounded off instead of clipped
+	var limit := AudioEffectHardLimiter.new()
+	limit.ceiling_db = -1.0
+	AudioServer.add_bus_effect(idx, limit)
 
 
 ## Tunnel echo amount 0 (open air) .. 1 (inside a tunnel).
@@ -98,6 +110,22 @@ func set_tunnel_echo(amount: float) -> void:
 	var rev := AudioServer.get_bus_effect(idx, 0) as AudioEffectReverb
 	rev.wet = TUNNEL_WET * clampf(amount, 0.0, 1.0)
 	AudioServer.set_bus_effect_enabled(idx, 0, amount > 0.001)
+
+
+# --- engine sound --------------------------------------------------------------------
+
+## The loops of the V8: from the cache, rendered at the very first start.
+func _render_engine() -> void:
+	var t0 := Time.get_ticks_msec()
+	_engine_tables.prepare()
+	_engine_rendered.call_deferred(Time.get_ticks_msec() - t0)
+
+
+func _engine_rendered(ms: int) -> void:
+	_engine_thread.wait_to_finish()
+	_engine_thread = null
+	V8Tables.shared = _engine_tables
+	print("[Sfx] engine sound ready (%.1f s)" % (ms / 1000.0))
 
 
 # --- title music -------------------------------------------------------------------

@@ -36,6 +36,8 @@ Alternativ: Projekt im Godot-Editor öffnen und F5 drücken. Das startet in VR. 
 | Gas / Menü OK | Gaspedal | Pfeil hoch, Enter |
 | Bremse, Rückwärts (im Stand) / Menü zurück | Bremspedal | Pfeil runter, Esc |
 | Boost | belegte Taste | Leertaste |
+| Hoch-/Runterschalten (manuell) | belegte Schaltwippen | R / Q |
+| Kupplung (manuell + Kupplung) | belegte Achse | C |
 | Pause | belegte Zurück-Taste | Esc |
 | Kran: Auto absetzen | Gas | Pfeil hoch / Enter |
 | **VR zentrieren** | optional belegte Taste | **F12** |
@@ -43,6 +45,8 @@ Alternativ: Projekt im Godot-Editor öffnen und F5 drücken. Das startet in VR. 
 | FPS-Anzeige (vor dem Auge) | | F10 |
 
 Hinweis: F12 kommt nur an, wenn das Godot-Fenster den Fokus hat.
+
+**Schaltung** (*Einstellungen → Schaltung*): *Automatik*, *Manuell* (Schaltwippen, die Kupplung arbeitet von selbst) oder *Manuell + Kupplung* (ein Gang geht nur mit getretener Kupplung hinein; die Kupplung schleift, der Motor geht nie aus). Schaltwippen und Kupplungsachse werden dort belegt; die Kupplung kann eine Achse jedes angeschlossenen Geräts sein, z. B. das dritte Pedal oder ein T16000M-Joystick. Lag auf einer Wippe schon etwas anderes, fragt das Spiel dafür nach einer neuen Taste. Solange etwas nicht belegt ist, fährt das Auto mit dem nächsteinfacheren Modus. Die Instrumententafel zeigt den Gang, rot, wenn es Zeit zum Hochschalten ist, und rechts daneben die Drehzahl als roten Balken. KI-Autos fahren immer mit Automatik, ebenso die Kopie deines Autos, die ein Online-Gegner sieht und hört.
 
 **Force Feedback** (Lenkräder mit Motor, z. B. Logitech G923): Das Spiel steuert das Lenkrad über das kleine Hilfsprogramm `ffb_helper.exe` neben dem Spiel (DirectInput). Zu spüren sind das Rückstellmoment der Reifen (das Lenkrad wird leicht, wenn die Vorderachse rutscht), ein schwereres Lenkrad bei wenig Tempo, keine Kraft in der Luft, Stöße bei Landungen und Aufprallen sowie Fahrbahnunebenheiten. Im Menü zentriert eine sanfte Feder das Lenkrad. Stärke: *Einstellungen → Force Feedback* (0 = aus). In Logitech G HUB sollte *Zentrierfeder in Force-Feedback-Spielen* aus sein. Lenkräder ohne Motor (z. B. Thrustmaster T80) bekommen vom Spiel keine Rückstellkraft: In der Thrustmaster-Systemsteuerung sollte *Auto-Center: by the wheel* aktiv sein.
 
@@ -74,7 +78,8 @@ Bei 50 % bleibt der Blick so immer innerhalb von ±45° zur Geradeaussicht, in N
 - **Schaden:** Ein Riss wandert über den Überrollbügel, schwere Treffer schlagen Löcher. Die Löcher bleiben die ganze Saison und verstärken weiteren Schaden. Ist der Riss voll, ist der Wagen Schrott.
 - **Boost**, begrenzt pro Rennen. 3 Runden, 1 gegen 1. Gegner-KI mit 11 Fahrern und deren Eigenheiten (drängeln, blockieren, am Rand fahren, Wheelies).
 - **Liga** mit 4 Divisionen à 3 Fahrer, Auf- und Abstieg. Nach dem Sieg in Division 1 folgt die Super League.
-- Prozeduraler Motorsound, Effekte, Retro-Pixelschrift. Oberfläche auf Englisch und Deutsch. Es werden keine externen Assets benötigt.
+- **Viergang-Automatik:** Die Kraft an den Rädern ist Motormoment mal Übersetzung (etwa 220 kW, 505 Nm; die Gänge reichen bis 60, 90 und 133 km/h). Sie dreht bei Vollgas die Gänge aus, schaltet bei mehr Gas zurück (Kickdown) und beim Dahinrollen früh hoch; beim Schalten ist der Schub kurz unterbrochen. Gilt für alle Autos.
+- Motorsound aus einem physikalischen Modell eines offenen V8 (Crossplane-Zündfolge, acht kurze Auspuffstutzen, hörbare Gangwechsel); er wird beim ersten Start einmalig in wenigen Sekunden berechnet. Prozedurale Effekte, Retro-Pixelschrift. Oberfläche auf Englisch und Deutsch. Es werden keine externen Assets benötigt.
 
 ## Online (1 gegen 1)
 

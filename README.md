@@ -36,11 +36,15 @@ You can also open the project in the Godot editor and press F5, which starts in 
 | Throttle / menu OK | gas pedal | arrow up, Enter |
 | Brake, reverse (when stopped) / menu back | brake pedal | arrow down, Esc |
 | Boost | assigned button | Space |
+| Shift up / down (manual) | assigned shift paddles | R / Q |
+| Clutch (manual + clutch) | assigned axis | C |
 | Pause | assigned back button | Esc |
 | Crane: drop the car | gas | arrow up / Enter |
 | **Recenter VR** | optional assigned button | **F12** |
 | Screenshot | | F9 |
 | FPS display (in front of your eyes) | | F10 |
+
+**Gearbox** (*Settings → Gearbox*): *Automatic*, *Manual* (shift paddles, the clutch works by itself) or *Manual + clutch* (a gear only goes in with the clutch down; the clutch slips, the engine never stalls). The paddles and the clutch axis are assigned there; the clutch can be an axis of any connected device, e.g. the third pedal or a T16000M joystick. If a paddle was used for something else, the game asks for a new button. As long as something is not assigned, the car drives with the next simpler mode. The instrument panel shows the gear, red when it is time to shift up, and next to it the revs as a red bar. AI cars always use the automatic, and so does the copy of your car that an online opponent sees and hears.
 
 Notes: F12 only arrives while the Godot window has focus.
 
@@ -73,7 +77,8 @@ At 50 % the view therefore always stays within ±45° of straight ahead, in pitc
 - **Damage:** a crack runs along the roll bar, heavy hits punch holes. Holes stay for the whole season and amplify further damage. When the crack is full, the car is wrecked.
 - **Boost**, limited per race. 3 laps, 1 against 1. Opponent AI with 11 drivers and their habits (pushing, blocking, edge riding, wheelies).
 - **League** with 4 divisions of 3 drivers, promotion and relegation. Winning division 1 unlocks the Super League.
-- Procedural engine sound, effects, retro pixel font, UI in English and German. No external assets needed.
+- **Four-speed automatic:** the force at the wheels is the engine torque times the gear ratio (about 220 kW, 505 Nm; gears last to 60, 90 and 133 km/h). It revs each gear out at full throttle, kicks down when you ask for more, shifts up early when cruising; the drive is interrupted while it shifts. Same for all cars.
+- Engine sound from a physical model of an open V8 (cross-plane firing order, eight short exhaust stubs, audible gear changes); it is computed once at the first start, which takes a few seconds. Procedural effects, retro pixel font, UI in English and German. No external assets needed.
 
 ## Online (1 vs 1)
 

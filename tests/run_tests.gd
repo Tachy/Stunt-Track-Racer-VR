@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_net_golden", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_net_golden", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -399,6 +399,9 @@ func test_input_norm() -> void:
 	check(near(InputMath.axis_norm(0.5, 0.9, -0.7, 0.1), -0.5), "inverted half left")
 	check(near(InputMath.axis_norm(0.9, 0.9, -0.7, 0.1), -1.0), "inverted left stop full")
 	check(near(InputMath.axis_norm(-0.7, 0.9, -0.7, 0.1), 1.0), "inverted right stop full")
+	# gearbox: only what the assigned controls allow
+	check(InputMath.usable_shift_mode(2, false, true, true) == 2 and InputMath.usable_shift_mode(2, false, true, false) == 1, "clutch mode needs a clutch")
+	check(InputMath.usable_shift_mode(1, false, false, true) == 0 and InputMath.usable_shift_mode(2, true, false, false) == 2, "wheel needs paddles, the keyboard has keys")
 	# end stop is the axis limit: a calibration held short of it (G923: -0.784 / +0.918) still maps 1:1
 	var c := 0.008
 	var lo := InputMath.steer_stop(-0.784, c)
@@ -797,6 +800,13 @@ func test_translations() -> void:
 				count += 1
 				if not Lang.DE.has(key):
 					missing.append(key)
+	# the steps of assigning paddles and clutch are a table too
+	var steps := RegEx.create_from_string("\"(?:btn_shift|clutch)_\\w+\": \"([^\"]+)\"")
+	var found := steps.search_all(FileAccess.get_file_as_string("res://scripts/ui/menu.gd"))
+	check(found.size() == 5, "steps of assigning found (%d)" % found.size())
+	for m in found:
+		if not Lang.DE.has(m.get_string(1)):
+			missing.append(m.get_string(1))
 	# the editor help is a table (Lang.t() at runtime)
 	for key in EditorHelp.texts():
 		count += 1
@@ -2239,27 +2249,378 @@ func test_crane_motor_sound() -> void:
 ## The engine sound: off until started, the starter turns it over, then it
 ## runs; stopped it dies away.
 func test_engine_start_stop() -> void:
-	var rms := func(x: PackedFloat32Array) -> float:
+	var rms := func(x: PackedVector2Array) -> float:
 		var e := 0.0
 		for v in x:
-			e += v * v
+			e += v.x * v.x
 		return sqrt(e / maxf(x.size(), 1))
 	var e := EngineSynth.new()
-	e.rpm = 0.3
+	e.tables = V8Tables.new([800.0, 2000.0, 5000.0], 0.1)
+	e.tables.render_all()
+	e.rpm = 2500.0
 	e.load = 0.5
-	check(rms.call(e.generate(1600)) < 1e-6, "not started: silent")
+	check(rms.call(e.generate(3200)) < 1e-6, "not started: silent")
 	e.running = true
-	e.generate(1600)
-	var crank: float = rms.call(e.generate(1600))
+	e.generate(3200)
+	var crank: float = rms.call(e.generate(3200))
 	for i in 8:
-		e.generate(1600)
-	var run: float = rms.call(e.generate(1600))
+		e.generate(3200)
+	var run: float = rms.call(e.generate(3200))
 	check(crank > 0.01 and run > crank, "starter heard, then the engine runs (%.3f, %.3f)" % [crank, run])
+	# the revs sweep through the loops without a click
+	var last := e.generate(64)[63]
+	var jump := 0.0
+	var inside := 0.0
+	for i in 200:
+		e.rpm = 900.0 + 25.0 * i
+		var x := e.generate(320)
+		jump = maxf(jump, last.distance_to(x[0]))
+		for k in range(1, 320):
+			inside = maxf(inside, x[k].distance_to(x[k - 1]))
+		last = x[319]
+	check(jump <= inside, "no click between blocks (%.3f, within %.3f)" % [jump, inside])
 	e.running = false
 	for i in 30:
-		e.generate(1600)
-	check(rms.call(e.generate(1600)) < run * 0.05, "stopped: died away")
+		e.generate(3200)
+	check(rms.call(e.generate(3200)) < run * 0.05, "stopped: died away")
 	e.free()
+
+
+## No clicks from the simulation itself (a valve ringing at the sample rate
+## once gave jumps of 0.8): off full load the sound moves in small steps.
+func test_v8_clean() -> void:
+	for c: Array in [[1000.0, 0.12, 0.1], [3000.0, 0.0, 0.2], [3000.0, 0.4, 0.35], [6000.0, 1.0, 0.6]]:
+		var m := V8Model.new(11)
+		m.render(8000, c[0], c[0], c[1], c[1])
+		var x := m.render(16000, c[0], c[0], c[1], c[1])
+		var jump := 0.0
+		var peak := 0.0
+		for i in range(1, x.size()):
+			jump = maxf(jump, absf(x[i].x - x[i - 1].x))
+			peak = maxf(peak, absf(x[i].x))
+		check(jump < c[2] and peak < 0.8, "%d rpm, load %.1f: largest step %.2f, peak %.2f" % [c[0], c[1], jump, peak])
+	# a bang on the overrun is a soft-edged puff, not a click
+	var m := V8Model.new(5)
+	m.pop(0, 25000.0)
+	var x := m.render(2048, 0.0, 0.0, 0.0, 0.0)
+	var jump := 0.0
+	var peak := 0.0
+	for i in range(1, x.size()):
+		jump = maxf(jump, absf(x[i].x - x[i - 1].x))
+		peak = maxf(peak, absf(x[i].x))
+	check(peak > 0.05 and jump < peak * 0.25, "pop: peak %.2f, largest step %.3f" % [peak, jump])
+
+
+## The loops close without a seam: the step over the end is as small as
+## the steps around it.
+func test_v8_loops() -> void:
+	var t := V8Tables.new([1000.0, 4000.0], 0.1)
+	t.render_all()
+	for x in t.loops:
+		var n := x.size()
+		var big := 0.0
+		for k in range(1, 400):
+			big = maxf(big, x[k].distance_to(x[k - 1]))
+			big = maxf(big, x[n - 1 - k].distance_to(x[n - 2 - k]))
+		check(x[n - 1] == x[0] and x[n - 2].distance_to(x[0]) <= big, "loop closes")
+	var again := V8Tables.new([1000.0, 4000.0], 0.1)
+	check(again._from_bytes(t._to_bytes()) and again.loops[1][50].distance_to(t.loops[1][50]) < 1e-3, "cache round trip")
+	check(not again._from_bytes(PackedByteArray([1, 2])), "broken cache refused")
+
+
+## Wheel torque as a share of what the best gear gives at v (m/s).
+func _drive_share(d: Drivetrain, v: float) -> float:
+	var wheels := Drivetrain.wheel_rpm(v / CarModel.WHEEL_R[2]) * d._final
+	var best := 0.0
+	for g: float in Drivetrain.GEARS:
+		if wheels * g <= Drivetrain.SHIFT_RPM or g == 1.0:
+			best = maxf(best, Drivetrain.torque(wheels * g) * g)
+	return d.push * Drivetrain.GEARS[d.gear] / best
+
+
+## Force at the wheels = engine torque x ratio / radius; the top speed on the
+## flat, where it meets drag and rolling resistance, is reached in top gear.
+func test_wheel_force() -> void:
+	var r: float = CarModel.WHEEL_R[2]
+	var tops := [[CarTuning.standard(), 43.17, 58.11], [CarTuning.super_league(), 47.84, 63.97]]
+	for c in tops:
+		var t: CarTuning = c[0]
+		for boost in 2:
+			var best_gear := 0
+			var top := 0.0
+			for g in Drivetrain.GEARS.size():
+				var ratio: float = Drivetrain.GEARS[g] * t.final_drive
+				var v := 1.0
+				while true:
+					var rpm := Drivetrain.wheel_rpm(v / r) * ratio
+					var f := t.engine_torque * (t.boost_factor if boost else 1.0) * Drivetrain.torque(rpm) * ratio / r
+					if rpm > Drivetrain.LIMIT or f < t.drag * v * v + 100.0 * v:
+						break
+					v += 0.01
+				if v > top:
+					top = v
+					best_gear = g
+			check(near(top, c[1 + boost], 0.1) and best_gear == 3, "top speed %.1f km/h in gear %d" % [top * 3.6, best_gear + 1])
+	# same throttle, same revs: the gears multiply the torque
+	var d := Drivetrain.new(5.0)
+	var forces := []
+	for g in Drivetrain.GEARS.size():
+		d.mode = Drivetrain.Mode.MANUAL
+		d.gear = g
+		for i in 120:
+			d.update(1.0 / 120.0, 4000.0 / d.ratio() * TAU / 60.0, 0.5, 0.0, true)
+		forces.append(d.push * d.ratio())
+		check(near(d.push, 0.5 * Drivetrain.torque(4000.0), 0.01), "half throttle: half the torque")
+	check(near(forces[0] / forces[3], Drivetrain.GEARS[0], 0.02), "first pulls %.2f times as hard as fourth" % (forces[0] / forces[3]))
+
+
+## The automatic: revs out at full throttle, cuts the drive while shifting,
+## shifts down for more throttle, saves revs when little is asked.
+func test_drivetrain() -> void:
+	var dt := 1.0 / 120.0
+	var r: float = CarModel.WHEEL_R[2]
+	var at := func(d: Drivetrain, v: float, throttle: float, seconds: float, brake := 0.0) -> void:
+		for i in int(seconds / dt):
+			d.update(dt, v / r, throttle, brake, true)
+	var d := Drivetrain.new(CarTuning.new().final_drive)
+	at.call(d, 0.0, 0.0, 1.0)
+	check(near(d.rpm, Drivetrain.IDLE, 1.0) and d.gear == 0, "standing: idle in first")
+	# flat out up to top speed
+	var shifts := 0
+	var gear := 0
+	var top := 0.0
+	var no_drive := 0
+	var weakest := 1.0
+	for i in 1200:
+		d.update(dt, 60.0 * i / 1200.0 / r, 1.0, 0.0, true)
+		top = maxf(top, d.rpm)
+		if d.gear != gear:
+			shifts += 1
+			check(Drivetrain.wheel_rpm(60.0 * i / 1200.0 / r) * d._final * Drivetrain.GEARS[gear] > 6450.0, "gear %d revved out" % (gear + 1))
+			check(d.gear == gear + 1 and d.push == 0.0 and d.load == 0.0, "one gear up, drive interrupted")
+		gear = d.gear
+		if d.push == 0.0:
+			no_drive += 1
+		elif d._since_shift > 0.3:
+			weakest = minf(weakest, d.load)
+	check(shifts == 3 and top < Drivetrain.LIMIT, "flat out: three shifts, up to %d rpm" % top)
+	check(absf(no_drive * dt - 3.0 * Drivetrain.SHIFT_TIME) < 0.05, "no drive for %.2f s in all" % (no_drive * dt))
+	check(weakest > 0.95, "between the shifts full throttle (%.2f)" % weakest)
+	# cruising with little throttle: tall gear; flooring it: kickdown
+	d = Drivetrain.new(CarTuning.new().final_drive)
+	at.call(d, 25.0, 0.2, 6.0)
+	var cruise := d.gear
+	var revs := d.rpm
+	check(cruise == 3 and near(_drive_share(d, 25.0), 0.2, 0.02), "cruising in top gear at %d rpm" % revs)
+	d.hold = true
+	at.call(d, 25.0, 1.0, 0.2)
+	check(d.gear == cruise and d.push > 0.0, "boosting at the limit of grip: no kickdown")
+	d.hold = false
+	d.update(dt, 25.0 / r, 0.0, 0.0, true)
+	check(d.gear == cruise, "no kickdown as the foot comes off")
+	d.update(dt, 25.0 / r, 1.0, 0.0, true)
+	check(d.gear < cruise and d.push == 0.0, "floored: kickdown to gear %d" % (d.gear + 1))
+	at.call(d, 25.0, 1.0, 0.5)
+	check(d.rpm > revs * 1.4 and _drive_share(d, 25.0) > 0.8, "more revs (%d), more drive (%.2f)" % [d.rpm, _drive_share(d, 25.0)])
+	var kicked := d.gear
+	at.call(d, 25.0, 0.2, 0.3)
+	check(d.gear == kicked, "lifting briefly keeps the gear")
+	at.call(d, 25.0, 0.2, 5.0)
+	check(d.gear == cruise, "then shifts up again")
+	# braking to a stop: down through the gears
+	for i in 600:
+		d.update(dt, 25.0 * (1.0 - i / 600.0) / r, 0.0, 1.0, true)
+	check(d.gear == 0, "stopped in first")
+	# held at any speed and throttle it settles in one gear
+	for throttle: float in [0.0, 0.3, 0.5, 0.8, 1.0]:
+		for v in range(2, 63, 3):
+			at.call(d, v, throttle, 5.0)
+			gear = d.gear
+			var same := true
+			for i in 480:
+				d.update(dt, v / r, throttle, 0.0, true)
+				same = same and d.gear == gear
+			check(same and d.rpm >= Drivetrain.IDLE - 0.1 and d.rpm < Drivetrain.LIMIT, "no hunting at %d m/s, throttle %.1f" % [v, throttle])
+			var drive := _drive_share(d, v)
+			check(drive >= throttle * 0.85, "enough power at %d m/s, throttle %.1f: %.2f" % [v, throttle, drive])
+	# in the air: up to the limiter, which cuts the ignition; closed: down again
+	var cuts := 0
+	for i in 240:
+		d.update(dt, 100.0, 1.0, 0.0, false)
+		if d.load == 0.0:
+			cuts += 1
+	check(d.rpm > 6300.0 and cuts > 5 and d.push == 0.0, "air: at the limiter")
+	for i in 360:
+		d.update(dt, 100.0, 0.0, 0.0, false)
+	check(near(d.rpm, Drivetrain.IDLE, 1.0), "throttle closed: back to idle")
+
+
+## Paddles: one gear each pull, the drive is cut meanwhile, no overrevving;
+## the gearbox does nothing by itself.
+func test_manual_gears() -> void:
+	var dt := 1.0 / 120.0
+	var r: float = CarModel.WHEEL_R[2]
+	var d := Drivetrain.new(CarTuning.new().final_drive)
+	d.mode = Drivetrain.Mode.MANUAL
+	var run := func(d: Drivetrain, v: float, throttle: float, seconds: float) -> void:
+		for i in int(seconds / dt):
+			d.update(dt, v / r, throttle, 0.0, true)
+	run.call(d, 15.0, 1.0, 3.0)
+	check(d.gear == 0 and d.load == 1.0 and d.push > 0.5, "stays in first")
+	d.paddle_up = true
+	d.update(dt, 15.0 / r, 1.0, 0.0, true)
+	check(d.gear == 1 and d.push == 0.0, "paddle: second, drive cut")
+	run.call(d, 15.0, 1.0, 1.0)
+	check(d.gear == 1 and d.push > 0.5, "holding the paddle shifts only once")
+	for k in 2:      # two quick pulls
+		d.paddle_up = false
+		d.update(dt, 15.0 / r, 1.0, 0.0, true)
+		d.paddle_up = true
+		d.update(dt, 15.0 / r, 1.0, 0.0, true)
+	run.call(d, 15.0, 1.0, 1.0)
+	check(d.gear == 3 and _drive_share(d, 15.0) < 0.6, "two pulls: fourth, weak at low revs (%.2f)" % _drive_share(d, 15.0))
+	d.paddle_up = false
+	run.call(d, 60.0, 0.0, 1.0)
+	for k in 3:
+		d.paddle_down = true
+		run.call(d, 60.0, 0.0, 0.3)
+		d.paddle_down = false
+		run.call(d, 60.0, 0.0, 0.3)
+	check(d.refused > 0 and 60.0 / r * 60.0 / TAU * d._final * Drivetrain.GEARS[d.gear] <= Drivetrain.LIMIT, "no gear that overrevs (gear %d)" % (d.gear + 1))
+	# first gear flat out: the limiter cuts the drive
+	d = Drivetrain.new(CarTuning.new().final_drive)
+	d.mode = Drivetrain.Mode.MANUAL
+	run.call(d, 30.0, 1.0, 1.0)
+	var sum := 0.0
+	for i in 120:
+		d.update(dt, 30.0 / r, 1.0, 0.0, true)
+		sum += d.push
+	check(sum / 120.0 < 0.3, "at the limiter hardly any drive (%.2f)" % (sum / 120.0))
+	# standing in fourth: far weaker than in first
+	check(d.share(3, 0.0) < 0.4 and d.share(0, 0.0) == 1.0, "setting off in fourth is weak")
+
+
+## Clutch pedal: gears go in only with it down; open no drive, slipping it
+## carries part of it; let out with revs it pushes, then runs solid.
+func test_clutch() -> void:
+	var dt := 1.0 / 120.0
+	var r: float = CarModel.WHEEL_R[2]
+	var d := Drivetrain.new(CarTuning.new().final_drive)
+	d.mode = Drivetrain.Mode.CLUTCH
+	var run := func(d: Drivetrain, v: float, throttle: float, seconds: float) -> void:
+		for i in int(seconds / dt):
+			d.update(dt, v / r, throttle, 0.0, true)
+	run.call(d, 15.0, 0.6, 2.0)
+	check(near(d.push, 0.6 * Drivetrain.torque(d.rpm), 0.02), "clutch closed: all of the torque (%.2f)" % d.push)
+	d.paddle_up = true
+	run.call(d, 15.0, 0.6, 0.1)
+	check(d.gear == 0 and d.refused == 1, "clutch not down: gear refused")
+	d.paddle_up = false
+	d.clutch = 1.0
+	run.call(d, 15.0, 0.6, 0.1)
+	check(d.push == 0.0, "clutch down: no drive")
+	d.paddle_up = true
+	run.call(d, 15.0, 0.0, 0.1)
+	d.paddle_up = false
+	check(d.gear == 1, "now it goes in")
+	d.clutch = 0.0
+	run.call(d, 15.0, 0.6, 1.0)
+	var want := Drivetrain.wheel_rpm(15.0 / r) * d._final * Drivetrain.GEARS[1]
+	check(near(d.rpm, want, 2.0), "closed again: engine turns with the wheels")
+	# standing start: revs, then the clutch let out slipping beats just opening up
+	d = Drivetrain.new(CarTuning.new().final_drive)
+	d.mode = Drivetrain.Mode.CLUTCH
+	run.call(d, 0.0, 1.0, 0.5)
+	var lugging := d.push
+	d.clutch = 1.0
+	run.call(d, 0.0, 1.0, 1.0)
+	check(d.rpm > 5000.0, "clutch down: revs freely")
+	d.clutch = 0.5
+	d.update(dt, 0.0, 1.0, 0.0, true)
+	var slipping := d.push
+	check(lugging < 0.6 and slipping > lugging, "start: slipping %.2f, lugging %.2f" % [slipping, lugging])
+	# too high a gear speed for the engine: closing the clutch brakes first
+	d = Drivetrain.new(CarTuning.new().final_drive)
+	d.mode = Drivetrain.Mode.CLUTCH
+	d.clutch = 1.0
+	run.call(d, 15.0, 0.0, 2.0)
+	d.clutch = 0.0
+	d.update(dt, 15.0 / r, 0.0, 0.0, true)
+	check(d.push < 0.0, "engine at idle: pulled up by the car")
+	run.call(d, 15.0, 0.0, 1.0)
+	check(near(d.push, 0.0), "then solid")
+
+
+## Amplitude of one frequency in a mono signal.
+func _tone_level(x: PackedFloat32Array, hz: float, rate: float) -> float:
+	var re := 0.0
+	var im := 0.0
+	for i in x.size():
+		var w := 0.5 - 0.5 * cos(TAU * i / x.size())
+		re += x[i] * w * cos(TAU * hz * i / rate)
+		im += x[i] * w * sin(TAU * hz * i / rate)
+	return 2.0 * sqrt(re * re + im * im) / x.size()
+
+
+func _v8_mono(rpm: float, load: float, seconds: float) -> PackedFloat32Array:
+	var m := V8Model.new(1)
+	m.render(int(V8Model.RATE * 0.3), rpm, rpm, load, load)
+	var out := PackedFloat32Array()
+	for v in m.render(int(V8Model.RATE * seconds), rpm, rpm, load, load):
+		out.append(v.x + v.y)
+	return out
+
+
+## Cross-plane V8: a cylinder every 90 deg, uneven within each bank; the
+## firing frequency (rpm / 15) stands out of the sound.
+func test_v8_firing() -> void:
+	for bank in 2:
+		var gaps := V8Model.bank_gaps(bank)
+		var sorted := gaps.duplicate()
+		sorted.sort()
+		check(sorted == [90, 180, 180, 270], "bank %d fires unevenly: %s" % [bank, gaps])
+	for rpm: float in [1500.0, 3000.0, 6000.0]:
+		var x := _v8_mono(rpm, 1.0, 0.5)
+		var f := V8Model.firing_hz(rpm)
+		check(near(f, rpm / 15.0), "firing frequency")
+		var at := _tone_level(x, f, V8Model.RATE)
+		check(at > 3.0 * _tone_level(x, f * 1.06, V8Model.RATE), "%d rpm: %d Hz stands out" % [rpm, f])
+
+
+## An open stub rings as a quarter-wave pipe (closed valve, open mouth).
+func test_v8_pipe() -> void:
+	var m := V8Model.new(1)
+	m.render(64, 0.0, 0.0, 1.0, 1.0)
+	m.pop(0, 20000.0)
+	var x := PackedFloat32Array()
+	for v in m.render(4096, 0.0, 0.0, 1.0, 1.0):
+		x.append(v.x + v.y)
+	var best := 0.0
+	var best_hz := 0.0
+	for k in 60:
+		var hz := 200.0 + 20.0 * k
+		var a := _tone_level(x.slice(0, 1024), hz, V8Model.RATE)
+		if a > best:
+			best = a
+			best_hz = hz
+	var want := V8Model.pipe_hz(1.0)
+	check(absf(best_hz / want - 1.0) < 0.15, "pipe rings at %d Hz (quarter wave %d Hz)" % [best_hz, want])
+
+
+## More throttle: louder; every state stays finite and inside its range.
+func test_v8_load() -> void:
+	var last := 0.0
+	for load: float in [0.0, 0.5, 1.0]:
+		var e := 0.0
+		var peak := 0.0
+		var x := _v8_mono(4000.0, load, 0.3)
+		for v in x:
+			e += v * v
+			peak = maxf(peak, absf(v))
+		var r := sqrt(e / x.size())
+		check(r > last and is_finite(r), "load %.1f: rms %.3f" % [load, r])
+		check(peak <= 2.0, "no overflow")
+		last = r
 
 
 ## Wind: dipole flow noise, power ~ v^6 (+18 dB per doubled speed), its

@@ -57,6 +57,8 @@ var pitch_assist := true:
 		angular_damp = ANGULAR_DAMP if on else ANGULAR_DAMP_FREE
 var _wheel_boxes: Array[CollisionShape3D] = []
 var engine_load := 0.0
+## Engine speed and automatic gearbox (drive and sound).
+var drivetrain: Drivetrain
 
 var wheel_comp := PackedFloat32Array([0, 0, 0, 0])
 var wheel_contact := [false, false, false, false]
@@ -101,6 +103,7 @@ var touchdown_normal := Vector3.UP
 
 func setup(t: CarTuning, holes: int) -> void:
 	tuning = t
+	drivetrain = Drivetrain.new(t.final_drive)
 	mass = t.mass
 	damage = DamageModel.new(holes)
 	damage.hole_threshold = t.hole_threshold
@@ -200,6 +203,11 @@ func is_wrecked() -> bool:
 func _physics_process(dt: float) -> void:
 	if freeze:
 		_prev_vel = Vector3.ZERO
+		# on the crane: in neutral, the throttle only revs the engine; first
+		# gear is in for the start
+		_drivetrain_controls(input)
+		drivetrain.gear = 0
+		drivetrain.update(dt, 0.0, float(input.get("throttle", 0.0)) if engine_on else 0.0, 0.0, false)
 		return
 	var st := global_transform
 	var b := st.basis
@@ -245,15 +253,26 @@ func _physics_process(dt: float) -> void:
 			_boost_timer -= tuning.boost_unit_time
 			boost_units -= 1
 
+	var rear: bool = wheel_contact[2] or wheel_contact[3]
+	var omega := (wheel_omega[2] + wheel_omega[3]) * 0.5
+	if wheel_contact[2] != wheel_contact[3]:
+		omega = wheel_omega[2] if wheel_contact[2] else wheel_omega[3]
+	# (in reverse the brake pedal is the throttle)
+	_drivetrain_controls(ctl)
+	if reverse:
+		drivetrain.gear = 0
+	var grip_force := tuning.grip * (wheel_load[2] + wheel_load[3])
+	drivetrain.hold = boosting and tuning.engine_torque * tuning.boost_factor * Drivetrain.torque(drivetrain.rpm) \
+			* drivetrain.ratio() / float(WHEEL_R[2]) > grip_force
+	drivetrain.update(dt, omega, brk if reverse and engine_on else throttle, 0.0 if reverse else brk, rear)
+
 	var drive := 0.0
 	if reverse:
-		drive = -tuning.reverse_force * brk * maxf(0.0, 1.0 - pow(maxf(-speed, 0.0) / tuning.reverse_top_speed, 2.0))
+		drive = -tuning.reverse_force * drivetrain.engaged * brk * maxf(0.0, 1.0 - pow(maxf(-speed, 0.0) / tuning.reverse_top_speed, 2.0))
 		brk = 0.0
 	else:
-		var vtop := tuning.boost_top_speed if boosting else tuning.top_speed
-		var factor := tuning.boost_factor if boosting else 1.0
-		var ratio := clampf(maxf(speed, 0.0) / vtop, 0.0, 1.0)
-		drive = tuning.engine_force * factor * throttle * (1.0 - ratio * ratio)
+		var torque := tuning.engine_torque * (tuning.boost_factor if boosting else 1.0)
+		drive = torque * drivetrain.push * drivetrain.ratio() / float(WHEEL_R[2])
 	engine_load = throttle
 
 	var space := get_world_3d().direct_space_state
@@ -289,7 +308,7 @@ func _physics_process(dt: float) -> void:
 			_place_wheel_box(w, 0.0)
 			var om := wheel_omega[w] * maxf(0.0, 1.0 - 0.4 * dt)
 			if w >= 2:
-				om += (throttle * tuning.engine_force * 0.0004 - brk * 60.0 * signf(om)) * dt
+				om += (throttle * tuning.engine_torque * 0.0072 - brk * 60.0 * signf(om)) * dt
 			wheel_omega[w] = om
 			wheel_spin[w] += om * dt
 			continue
@@ -404,6 +423,12 @@ func _physics_process(dt: float) -> void:
 
 	_expected_dv = (total / mass + Vector3.DOWN * 9.81 * gravity_scale) * dt
 	_prev_vel = linear_velocity
+
+
+func _drivetrain_controls(ctl: Dictionary) -> void:
+	drivetrain.paddle_up = ctl.get("shift_up", false)
+	drivetrain.paddle_down = ctl.get("shift_down", false)
+	drivetrain.clutch = ctl.get("clutch", 0.0)
 
 
 ## A force from outside this step (a parachute's line), pulling at the
