@@ -12,7 +12,7 @@ func _init() -> void:
 		"test_cockpit_half_pitch", "test_cockpit_half_roll", "test_cockpit_extremes",
 		"test_recenter", "test_examples_install", "test_tracks_closed", "test_track_heights", "test_track_mesh",
 		"test_lap_tracker", "test_recovery", "test_bridge", "test_fallen_on_bridge", "test_below_road", "test_damage", "test_league", "test_super_league_division_1",
-		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan",
+		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
 		"test_net_golden", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
@@ -521,6 +521,44 @@ func test_bridge_plan() -> void:
 	check(near(bridge.pace((bridge.starts[0] + 30) % p.n, period * 0.87, plan), 1.0), "on it: normal pace")
 	var m := TrackPath.new(TrackLibrary.get_def("bridge_run"))
 	check(BridgePlan.new(m).starts.is_empty(), "bridge run has none any more")
+
+
+## Front wheels: wishbones and tie rod reach the upright through the open
+## inside of the rim, at any steering angle and suspension travel.
+func test_front_suspension() -> void:
+	var tuning := CarTuning.new()
+	var lock := deg_to_rad(tuning.max_steer_deg)
+	for w in 2:
+		var r: float = CarModel.WHEEL_R[w]
+		var half: float = CarModel.WHEEL_W[w] * 0.5
+		var pos: Vector3 = CarModel.WHEEL_POS[w]
+		var sx := signf(pos.x)
+		var free := r * CarModel.RIM_SHARE - 0.036
+		var widest := 0.0
+		var lengths := []
+		var slide := []
+		for k in 5:
+			for y: float in [-0.5, -0.35, -0.15]:
+				var pivot := Transform3D(Basis(Vector3.UP, lock * (k - 2) / 2.0), Vector3(pos.x, y, pos.z))
+				var tie := CarModel.joint(w, pivot, CarModel.STEER_ARM)
+				var inner := CarModel.rack_end(w, tie)
+				lengths.append(inner.distance_to(tie))
+				slide.append(inner.x)
+				var up := CarModel.joint(w, pivot, Vector3(0, CarModel.JOINT_UP, 0))
+				var down := CarModel.joint(w, pivot, Vector3(0, -CarModel.JOINT_DOWN, 0))
+				var bars := [[inner, tie, 0.012]]
+				for leg: float in [-1.0, 1.0]:
+					bars.append([Vector3(0.36 * sx, 0.0, pos.z + leg * CarModel.ARM_SPREAD * 0.8), up, 0.017])
+					bars.append([Vector3(CarModel.FRAME_X * sx, -0.3, pos.z + leg * CarModel.ARM_SPREAD), down, 0.022])
+				for bar in bars:
+					# where it passes the plane of the rim's inner edge
+					var a: Vector3 = pivot.affine_inverse() * (bar[0] as Vector3)
+					var b: Vector3 = pivot.affine_inverse() * (bar[1] as Vector3)
+					var at := a.lerp(b, inverse_lerp(a.x, b.x, -half * sx))
+					widest = maxf(widest, Vector2(at.y, at.z).length() + float(bar[2]))
+		check(widest < free, "wheel %d: arms and tie rod pass inside the rim (%.3f of %.3f m)" % [w, widest, free])
+		check(near(lengths.min(), lengths.max(), 1e-4), "tie rod keeps its length")
+		check(slide.max() - slide.min() > 0.08, "the rack slides with the steering")
 
 
 # --- custom track, loops, underpass ------------------------------------------------------

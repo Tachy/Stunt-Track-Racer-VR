@@ -46,6 +46,26 @@ const DAMPER_ROD_D := 0.038
 ## outriggers from the towers, front and rear alike.
 const SPRING_LEAN_X := 0.1275
 const SPRING_TOP_Y := 0.3
+## Wheel: rim radius as a share of the tyre's, and the steering axis through
+## the two ball joints, inside the rim (metres from the wheel's centre; KING_X
+## towards the car).
+const RIM_SHARE := 0.64
+const KING_X := 0.055
+const JOINT_UP := 0.11
+const JOINT_DOWN := 0.12
+## Wishbones: half the distance of their two pivots on the frame.
+const ARM_SPREAD := 0.15
+## Steering, ahead of the axle: the arm on the upright and the rack.
+const STEER_ARM := Vector3(0.0, 0.03, -0.105)     # from the steering axis
+const RACK_Y := -0.115
+const RACK_HALF := 0.3
+const TIE_ROD_IN := 0.42           # its inner joint, from the middle of the car
+const SIDEWALL := Color("#242424")
+const BEAD := Color("#0c0c0c")     # the dark seam between tyre and rim
+const RIM_LIP := Color("#c4c6ca")
+const RIM_BED := Color("#4c5056")
+const BRAKE := Color("#a8a29a")
+const CALIPER := Color("#d8a21c")
 const METAL := Color("#555a60")
 const CHROME := Color("#c8c8c8")
 const HEADS := Color("#8a8f96")
@@ -57,7 +77,7 @@ var steering_pivot: Node3D
 var steering_rot: Node3D
 var dashboard_anchor: Node3D
 
-var _links: Array = []          # per wheel: {upper, lower, spring, damper_body, damper_rod}
+var _links: Array = []          # per wheel: {arms, spring, damper_body, damper_rod, tie_rod, boot}
 var _shown_comp := PackedFloat32Array([0, 0, 0, 0])
 var _crack_mi: MeshInstance3D
 var _holes_mi: MeshInstance3D
@@ -70,7 +90,8 @@ var _flames: Array[Node3D] = []
 var _flame_on := false
 static var _flame_mesh: ArrayMesh
 static var _flame_material: StandardMaterial3D
-static var _unit_bar: ArrayMesh
+static var _unit_arm: ArrayMesh
+static var _unit_boot: ArrayMesh
 static var _unit_coil: ArrayMesh
 static var _unit_rod: ArrayMesh
 static var _unit_damper: ArrayMesh
@@ -118,6 +139,8 @@ func _build_chassis(kit: MeshKit, body_color: Color) -> void:
 	for z in [-1.75, 1.15]:
 		for sx in [-1.0, 1.0]:
 			kit.box(Vector3(0.36 * sx, 0.02, z), Vector3(0.1, 0.5, 0.12), METAL)
+	# steering rack between the front towers
+	kit.cylinder(Vector3(0, RACK_Y, float(WHEEL_POS[0].z) + STEER_ARM.z), Vector3.RIGHT, 0.028, RACK_HALF * 2.0, 12, METAL.lightened(0.15))
 	# outriggers from the tower tops carry the upper spring mounts
 	for w in 4:
 		var top := spring_top(w)
@@ -244,12 +267,42 @@ func set_boost(on: bool) -> void:
 
 # --- wheels & suspension ------------------------------------------------------------
 
-static func _bar_mesh() -> ArrayMesh:
-	if _unit_bar == null:
+## Round steel tube of unit length and diameter along -Z (wishbone legs).
+static func _arm_mesh() -> ArrayMesh:
+	if _unit_arm == null:
 		var k := MeshKit.new()
-		k.box(Vector3(0, 0, -0.5), Vector3(1, 1, 1), METAL.lightened(0.15))
-		_unit_bar = k.build()
-	return _unit_bar
+		k.cylinder(Vector3(0, 0, -0.5), Vector3.BACK, 0.5, 1.0, 10, METAL.lightened(0.15))
+		_unit_arm = k.build()
+	return _unit_arm
+
+
+## Rubber bellows of unit length and diameter along -Z, over the end of the
+## steering rack.
+static func _boot_mesh() -> ArrayMesh:
+	if _unit_boot == null:
+		var k := MeshKit.new()
+		var folds := []
+		for i in 11:
+			folds.append([-float(i) / 10.0, (0.5 if i % 2 == 0 else 0.36) * lerpf(1.0, 0.7, i / 10.0)])
+		_lathe(k, folds, Vector3.BACK, 12, Palette.TYRE.lightened(0.04))
+		_unit_boot = k.build()
+	return _unit_boot
+
+
+## Surface of revolution around axis through the origin: profile =
+## [[distance along the axis, radius], ...].
+static func _lathe(kit: MeshKit, profile: Array, axis: Vector3, segments: int, col: Color) -> void:
+	var helper := Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT
+	var u := axis.cross(helper).normalized()
+	var v := axis.cross(u).normalized()
+	for i in segments:
+		var d0 := u * cos(TAU * i / segments) + v * sin(TAU * i / segments)
+		var d1 := u * cos(TAU * (i + 1) / segments) + v * sin(TAU * (i + 1) / segments)
+		for k in profile.size() - 1:
+			var a: Array = profile[k]
+			var b: Array = profile[k + 1]
+			kit.quad(axis * float(a[0]) + d0 * float(a[1]), axis * float(a[0]) + d1 * float(a[1]),
+				axis * float(b[0]) + d1 * float(b[1]), axis * float(b[0]) + d0 * float(b[1]), col)
 
 
 ## Coil spring of unit length along -Z (scaling along Z compresses the
@@ -351,33 +404,108 @@ static func _block(kit: MeshKit, c: Array, r0: float, r1: float) -> void:
 		kit.quad(lo[i], lo[j], hi[j], hi[i], Palette.TYRE)
 
 
+## Wheel of radius r and width w around the x axis; out = side facing away
+## from the car (+1 / -1). Tyre and rim are separate: rounded sidewalls down
+## to a dark seam, then the bright lip of the rim. Inside the rim is open:
+## bed, the back of the wheel disc with its ribs, brake disc and hub.
+static func _wheel(kit: MeshKit, r: float, w: float, out: float) -> void:
+	var h := w * 0.5
+	var rim := r * RIM_SHARE
+	_lathe(kit, [[-h, r], [h, r]], Vector3.RIGHT, TYRE_SEGMENTS, Palette.TYRE)
+	for s: float in [-1.0, 1.0]:
+		var side := Vector3.RIGHT * s
+		var wall := r - rim
+		_lathe(kit, [[h, r], [h + 0.010, r - wall * 0.2], [h + 0.014, r - wall * 0.5], [h + 0.009, rim + wall * 0.18]],
+			side, TYRE_SEGMENTS, SIDEWALL)
+		_lathe(kit, [[h + 0.009, rim + wall * 0.18], [h - 0.006, rim + 0.009], [h - 0.010, rim]], side, TYRE_SEGMENTS, BEAD)
+		_lathe(kit, [[h - 0.010, rim], [h + 0.006, rim - 0.002], [h + 0.006, rim - 0.014], [h - 0.010, rim - 0.018]],
+			side, TYRE_SEGMENTS, RIM_LIP)
+	var axis := Vector3.RIGHT * out
+	# outside: the closed wheel disc, a little inside the lip
+	kit.cylinder(axis * (h - 0.014), axis, rim - 0.016, 0.012, TYRE_SEGMENTS, Palette.HUB)
+	kit.cylinder(axis * (h + 0.005), axis, r * 0.18, 0.05, 6, Palette.HUB.darkened(0.3))
+	# inside: the bed steps down to the back of the disc
+	var back := h - 0.05
+	_lathe(kit, [[-h + 0.010, rim - 0.018], [-h + 0.035, rim - 0.022], [-h + 0.055, rim - 0.036], [back, rim - 0.036]],
+		axis, RIM_SEGMENTS, RIM_BED)
+	_lathe(kit, [[back, rim - 0.036], [back + 0.015, 0.06]], axis, RIM_SEGMENTS, RIM_BED.darkened(0.45))
+	for k in 5:
+		var a := TAU * k / 5.0
+		var dir := Vector3(0, cos(a), sin(a))
+		kit.box(axis * (back - 0.004) + dir * (rim * 0.5), Vector3(0.028, rim * 0.78, 0.045), RIM_BED, Basis(Vector3.RIGHT, a))
+	# brake disc on its hub
+	var disc := disc_x(w)
+	var disc_r := disc_radius(r)
+	for x: float in [disc - 0.008, disc + 0.008]:
+		_lathe(kit, [[x, disc_r], [x, disc_r * 0.56]], axis, RIM_SEGMENTS, BRAKE)
+	_lathe(kit, [[disc - 0.008, disc_r], [disc + 0.008, disc_r]], axis, RIM_SEGMENTS, BRAKE.darkened(0.45))
+	_lathe(kit, [[disc - 0.014, 0.035], [disc - 0.014, disc_r * 0.56], [back, disc_r * 0.56]], axis, RIM_SEGMENTS, METAL)
+
+
+## Brake disc of a wheel: distance outwards from its centre, and radius.
+static func disc_x(w: float) -> float:
+	return w * 0.5 - 0.085
+
+
+static func disc_radius(r: float) -> float:
+	return r * RIM_SHARE - 0.06
+
+
+## What carries the wheel and steers but does not turn with it: the upright
+## between the two ball joints, the hub's bearing, the brake caliper and (in
+## front) the steering arm.
+static func _upright(kit: MeshKit, r: float, w: float, out: float, steered: bool) -> void:
+	var king := Vector3(-KING_X * out, 0, 0)
+	var up := king + Vector3(0, JOINT_UP, 0)
+	var down := king + Vector3(0, -JOINT_DOWN, 0)
+	var disc := disc_x(w)
+	kit.bar(up, king, 0.042, METAL.lightened(0.3))
+	kit.bar(down, king, 0.048, METAL.lightened(0.3))
+	kit.cylinder(Vector3(out * (disc - 0.03 - KING_X) * 0.5, 0, 0), Vector3.RIGHT, 0.052, disc - 0.03 + KING_X, 14, METAL.lightened(0.3))
+	kit.cylinder(Vector3(-out * (KING_X + 0.034), 0, 0), Vector3.RIGHT, 0.026, 0.024, 6, CHROME)
+	for j: Vector3 in [up, down]:
+		kit.cylinder(j, Vector3.UP, 0.03, 0.034, 12, Palette.TYRE)      # rubber boot
+		kit.cylinder(j + Vector3(0, 0.024 * signf(j.y), 0), Vector3.UP, 0.016, 0.02, 8, CHROME)
+	# caliper astride the disc, behind the axle, on a bracket
+	var reach := disc_radius(r) - 0.022
+	var tilt := Basis(Vector3.RIGHT, deg_to_rad(-12.0))
+	kit.box(Vector3(out * disc, 0, 0) + tilt * Vector3(0, 0, reach), Vector3(0.07, 0.125, 0.052), CALIPER, tilt)
+	kit.bar(Vector3(0, 0, 0.03), Vector3(out * (disc - 0.03), 0, 0) + tilt * Vector3(0, 0, reach - 0.01), 0.026, METAL.lightened(0.3))
+	if steered:
+		var end := king + STEER_ARM
+		kit.bar(king + Vector3(0, STEER_ARM.y, 0), end, 0.03, METAL.lightened(0.3))
+		kit.cylinder(end, Vector3.UP, 0.022, 0.036, 10, Palette.TYRE)
+
+
 func _build_wheels() -> void:
 	for w in 4:
 		var pos: Vector3 = WHEEL_POS[w]
-		var r: float = WHEEL_R[w]
-		var width: float = WHEEL_W[w]
+		var side := signf(pos.x)
 		var pivot := Node3D.new()
 		pivot.position = Vector3(pos.x, -0.37, pos.z)
 		add_child(pivot)
+		var carrier := MeshKit.new()
+		_upright(carrier, WHEEL_R[w], WHEEL_W[w], side, w < 2)
+		pivot.add_child(carrier.build_instance())
 		var spinner := Node3D.new()
 		pivot.add_child(spinner)
 		var kit := MeshKit.new()
-		kit.cylinder(Vector3.ZERO, Vector3.RIGHT, r, width, TYRE_SEGMENTS, Palette.TYRE, Palette.TYRE.lightened(0.1))
-		# rim and hub
-		var side := signf(pos.x)
-		kit.cylinder(Vector3(side * (width * 0.5 + 0.005), 0, 0), Vector3.RIGHT, r * 0.6, 0.02, RIM_SEGMENTS, Palette.HUB)
-		kit.cylinder(Vector3(side * (width * 0.5 + 0.02), 0, 0), Vector3.RIGHT, r * 0.18, 0.04, 6, Palette.HUB.darkened(0.3))
-		_tread(kit, r, width)
+		_wheel(kit, WHEEL_R[w], WHEEL_W[w], side)
+		_tread(kit, WHEEL_R[w], WHEEL_W[w])
 		spinner.add_child(kit.build_instance())
 		wheel_pivots.append(pivot)
 		wheel_spinners.append(spinner)
-		_links.append({
-			"upper": _link(_bar_mesh(), 0.045),
-			"lower": _link(_bar_mesh(), 0.055),
+		var links := {
+			# wishbones: front and rear leg of the lower and the upper one
+			"arms": [_link(_arm_mesh(), 0.044), _link(_arm_mesh(), 0.044), _link(_arm_mesh(), 0.034), _link(_arm_mesh(), 0.034)],
 			"spring": _link(_coil_mesh(), 1.0),
 			"damper_body": _link(_damper_mesh(), DAMPER_BODY_D),
 			"damper_rod": _link(_rod_mesh(), DAMPER_ROD_D),
-		})
+		}
+		if w < 2:
+			links["tie_rod"] = _link(_rod_mesh(), 0.024)
+			links["boot"] = _link(_boot_mesh(), 0.066)
+		_links.append(links)
 
 
 ## Upper coil-over mount of wheel w: SPRING_LEAN_X inside the point where
@@ -388,6 +516,23 @@ static func spring_top(w: int) -> Vector3:
 	var hub_x := absf(pos.x) - float(WHEEL_W[w]) * 0.5 - 0.06
 	var bottom_x := lerpf(FRAME_X, hub_x, 0.75)
 	return Vector3((bottom_x - SPRING_LEAN_X) * sx, SPRING_TOP_Y, pos.z + 0.08)
+
+
+## Ball joint of wheel w (its pivot at `pivot`): upper, lower or the one of
+## the steering arm, at = its place from the steering axis.
+static func joint(w: int, pivot: Transform3D, at: Vector3) -> Vector3:
+	return pivot * (Vector3(-KING_X * signf(WHEEL_POS[w].x), 0, 0) + at)
+
+
+## Inner end of the tie rod to a steering arm's end at `outer`: it keeps its
+## length, so the rack slides sideways as the wheel steers.
+static func rack_end(w: int, outer: Vector3) -> Vector3:
+	var sx := signf(WHEEL_POS[w].x)
+	var z: float = WHEEL_POS[w].z + STEER_ARM.z
+	var rest := Vector3((absf(WHEEL_POS[w].x) - KING_X) * sx, -0.37 + STEER_ARM.y, z)
+	var length := rest.distance_to(Vector3(TIE_ROD_IN * sx, RACK_Y, z))
+	var off := Vector2(outer.y - RACK_Y, outer.z - z).length()
+	return Vector3(outer.x - sx * sqrt(maxf(length * length - off * off, 0.0)), RACK_Y, z)
 
 
 ## comp = suspension compression per wheel (m), rest = rest length.
@@ -407,19 +552,28 @@ func update_wheels(comp: PackedFloat32Array, steer: float, spin: PackedFloat32Ar
 		pivot.rotation.y = -steer if w < 2 else 0.0
 		wheel_spinners[w].rotation.x = -fposmod(spin[w], TAU)
 
-		# double wishbone: inner pivots fixed on the frame, outer ends follow the hub
+		# double wishbone: inner pivots fixed on the frame, outer ends on the
+		# ball joints of the upright
 		var sx := signf(pos.x)
-		var hub_x := absf(pos.x) - float(WHEEL_W[w]) * 0.5 - 0.06
 		var lk: Dictionary = _links[w]
 		var lower_in := Vector3(FRAME_X * sx, -0.3, pos.z)
-		var lower_out := Vector3(hub_x * sx, y - 0.12, pos.z)
+		var lower_out := joint(w, pivot.transform, Vector3(0, -JOINT_DOWN, 0))
 		var upper_in := Vector3(0.36 * sx, 0.0, pos.z)
-		var upper_out := Vector3(hub_x * sx, y + 0.14, pos.z)
-		_place(lk["lower"], lower_in, lower_out)
-		_place(lk["upper"], upper_in, upper_out)
+		var upper_out := joint(w, pivot.transform, Vector3(0, JOINT_UP, 0))
+		var arms: Array = lk["arms"]
+		for k in 2:
+			var leg := Vector3(0, 0, ARM_SPREAD * (2 * k - 1))
+			_place(arms[k], lower_in + leg, lower_out)
+			_place(arms[2 + k], upper_in + leg * 0.8, upper_out)
+		if w < 2:
+			var tie := joint(w, pivot.transform, STEER_ARM)
+			var inner := rack_end(w, tie)
+			_place(lk["tie_rod"], inner, tie)
+			_place(lk["boot"], Vector3((RACK_HALF - 0.02) * sx, RACK_Y, inner.z), inner + (tie - inner).normalized() * 0.04)
 		# coil-over from the end of the tower outrigger to the lower arm
 		var top := spring_top(w)
-		var bottom := lower_in.lerp(lower_out, 0.75) + Vector3(0, 0.05, 0.08)
+		var bottom := lower_in.lerp(lower_out, (absf(spring_top(w).x) + SPRING_LEAN_X - FRAME_X) / (absf(lower_out.x) - FRAME_X))
+		bottom += Vector3(0, 0.03, 0.08)
 		_place(lk["spring"], top, bottom)
 		# telescopic damper: the body stands on the lower arm, the piston rod
 		# hangs from the top mount and slides in and out of it
