@@ -75,9 +75,9 @@ At 50 % the view therefore always stays within ±45° of straight ahead, in pitc
 - **Grand Tour** (example track for the editor, not in the league, 3.7 km): every element on one lap - camel humps, two jumps, a pit, the drawbridge, a loop and a 400 m **tunnel** with a banked S-bend that runs 17 m under the start straight. A tunnel forms wherever the road dips below the ground: first an open cut with retaining walls, then a portal and a lit rectangular tube that turns and banks with the road.
 - **Elevated tracks without guard rails.** If you fall off, the **crane** puts you back. The race also starts from the crane ("DROP START").
 - **Damage:** a crack runs along the roll bar, heavy hits punch holes. Holes stay for the whole season and amplify further damage. When the crack is full, the car is wrecked.
-- **Boost**, limited per race. 3 laps, 1 against 1. Opponent AI with 11 drivers and their habits (pushing, blocking, edge riding, wheelies).
+- **Boost**, limited per race. 3 laps, 1 against 1. Opponent AI with 11 drivers and their habits (pushing, blocking, edge riding, wheelies). They keep the boost their jumps need for all laps and spend the rest at the start and early on the long straights.
 - **League** with 4 divisions of 3 drivers, promotion and relegation. Winning division 1 unlocks the Super League.
-- **Four-speed automatic:** the force at the wheels is the engine torque times the gear ratio (about 220 kW, 505 Nm; gears last to 60, 90 and 133 km/h). It revs each gear out at full throttle, kicks down when you ask for more, shifts up early when cruising; the drive is interrupted while it shifts. Same for all cars.
+- **Four-speed automatic:** the force at the wheels is the engine torque times the gear ratio (about 220 kW, 505 Nm; gears last to 60, 100 and 154 km/h). It revs each gear out at full throttle, kicks down when you ask for more, shifts up early when cruising; the drive is interrupted while it shifts. Same for all cars.
 - Engine sound from a physical model of an open V8 (cross-plane firing order, eight short exhaust stubs, audible gear changes); it is computed once at the first start, which takes a few seconds. Procedural effects, retro pixel font, UI in English and German. No external assets needed.
 
 ## Online (1 vs 1)

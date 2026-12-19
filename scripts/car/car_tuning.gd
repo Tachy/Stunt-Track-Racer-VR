@@ -13,6 +13,7 @@ extends Resource
 @export var reverse_force := 3500.0
 @export var reverse_top_speed := 9.0
 @export var drag := 0.35
+@export var rolling := 25.0              # N per m/s, each wheel
 
 @export var suspension_rest := 0.5
 @export var spring := 17000.0

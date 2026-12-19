@@ -17,9 +17,9 @@ extends RefCounted
 
 enum Mode { AUTO, MANUAL, CLUTCH }
 
-## Relative to top gear. Flat out they last to 60, 90 and 133 km/h; top gear
+## Relative to top gear. Flat out they last to 60, 100 and 154 km/h; top gear
 ## alone reaches the top speed, with and without boost.
-const GEARS := [3.7, 2.45, 1.65, 1.0]
+const GEARS := [3.7, 2.2, 1.42, 1.0]
 const IDLE := V8Model.IDLE_RPM
 const LIMIT := 6700.0                    # ignition cut above this
 const CUT_TIME := 0.05                   # s without ignition at the limiter

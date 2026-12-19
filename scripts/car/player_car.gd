@@ -353,7 +353,7 @@ func _physics_process(dt: float) -> void:
 		var c_alpha := tuning.cornering_stiffness_front if w < 2 else tuning.cornering_stiffness_rear
 		var f_lat := -atan2(v_lat, maxf(absf(v_long), tuning.slip_min_speed)) * c_alpha
 		var limit := tuning.grip * load
-		var f_long := -v_long * 25.0
+		var f_long := -v_long * tuning.rolling
 		if w >= 2 and rear_contacts > 0:
 			f_long += drive / rear_contacts
 		if brk > 0.0:
