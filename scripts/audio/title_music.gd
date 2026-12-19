@@ -1,68 +1,79 @@
 class_name TitleMusic
 extends RefCounted
 ## 8-bit title music, synthesised like an NES (no audio files): pulse wave
-## melody, pulse wave 16th arpeggio ostinato, 4-bit triangle bass, LFSR
-## noise drums. D minor, 132 BPM, loops after 34 bars (~62 s).
+## melody with echo and a second voice, pulse wave arpeggio, 4-bit triangle
+## bass, LFSR noise drums. E minor, 148 BPM, loops after 38 bars (~62 s).
 ##
-## The harmony takes its cue from Karl Jenkins (Palladio, Adiemus): a
-## driving ostinato under plain triads that move to distant chords over a
-## common tone - F -> Ab (C stays), F -> Db (F stays), Bb minor as borrowed
-## colour - then a deceptive C7 -> E minor that lifts the theme a whole tone,
-## and a chromatic slide B -> Bb -> A back home to D minor.
+## A race in miniature: the engine idles (bass riff), the theme drives off over
+## a galloping bass with 3-3-2 accents, the lift climbs, then the car is in the
+## air (no drums, long notes); D7 lands it a minor third higher, in G minor,
+## and C - B7 leads back to the start line.
 
 const RATE := 22050
-const BPM := 132.0
+const BPM := 148.0
 ## Bump when the music changes: the cached render is keyed on it.
-const VERSION := 1
+const VERSION := 2
 
-# [chord, melody "note:eighths ...", drums, bass]
+# [chord, melody "note:sixteenths ...", drums, bass]
 const INTRO := [
-	["Dm", "", "none", "half"], ["Dm", "", "none", "half"],
-	["Bb", "", "none", "half"], ["Bb", "", "none", "half"],
-	["Gm", "", "light", "eighth"], ["Gm", "", "light", "eighth"],
-	["Asus", "", "light", "eighth"], ["A", "", "roll", "eighth"],
+	["Em", "", "none", "gallop"], ["Em", "", "none", "gallop"],
+	["C", "", "light", "gallop"], ["D", "", "light", "gallop"],
+	["Em", "E4:3 G4:3 B4:10", "light", "gallop"], ["G", "D5:3 B4:3 G4:10", "light", "gallop"],
+	["Am", "A4:3 C5:3 E5:10", "full", "gallop"], ["B7", "D#5:4 F#5:4 A5:4 B5:4", "roll", "eighth"],
 ]
 const THEME := [
-	["Dm", "A4:3 D5:3 E5:2", "full", "eighth"],
-	["Bb", "F5:4 E5:2 D5:2", "full", "eighth"],
-	["F", "C5:3 F5:3 G5:2", "full", "eighth"],
-	["C", "A5:4 G5:2 E5:2", "full", "eighth"],
-	["Dm", "A4:3 D5:3 E5:2", "full", "eighth"],
-	["Bb", "F5:3 G5:3 A5:2", "full", "eighth"],
-	["Gm", "Bb5:4 A5:2 G5:2", "full", "eighth"],
-	["A", "A5:4 E5:2 C#5:2", "full", "eighth"],
+	["Em", "E5:3 B4:3 E5:2 G5:3 F#5:3 E5:2", "full", "gallop"],
+	["C", "G5:6 E5:4 C5:2 D5:2 E5:2", "full", "gallop"],
+	["G", "D5:3 B4:3 D5:2 G5:3 A5:3 B5:2", "full", "gallop"],
+	["D", "A5:6 F#5:4 D5:4 -:2", "full", "gallop"],
+	["Em", "E5:3 B4:3 E5:2 G5:3 F#5:3 E5:2", "full", "gallop"],
+	["C", "G5:3 A5:3 B5:2 C6:4 B5:2 A5:2", "full", "gallop"],
+	["Am", "C6:6 B5:2 A5:4 E5:4", "full", "gallop"],
+	["B", "F#5:3 B5:3 A5:2 F#5:3 D#5:3 B4:2", "roll", "eighth"],
 ]
 const LIFT := [
-	["F", "C6:4 A5:2 F5:2", "drive", "eighth"],
-	["Ab", "C6:3 Ab5:3 Eb5:2", "drive", "eighth"],
-	["Eb", "Bb5:4 G5:2 Eb5:2", "drive", "eighth"],
-	["Bb", "F5:4 D5:2 F5:2", "drive", "eighth"],
-	["F", "A5:3 C6:3 A5:2", "drive", "eighth"],
-	["Db", "Ab5:4 F5:2 Db5:2", "drive", "eighth"],
-	["Bbm", "F5:3 Db5:3 Bb4:2", "drive", "eighth"],
-	["C7", "C5:2 E5:2 G5:2 Bb5:2", "roll", "eighth"],
+	["C", "E5:4 G5:4 C6:8", "drive", "eighth"],
+	["D", "B5:3 A5:3 F#5:2 A5:8", "drive", "eighth"],
+	["Bm", "D6:6 B5:2 F#5:4 B5:4", "drive", "eighth"],
+	["Em", "B5:6 G5:2 E5:8", "drive", "eighth"],
+	["C", "C6:3 B5:3 G5:2 E5:4 G5:4", "drive", "eighth"],
+	["G", "D6:6 B5:2 G5:4 D5:4", "drive", "eighth"],
+	["Am", "C6:4 A5:4 E5:4 A5:4", "drive", "eighth"],
+	["B7", "B5:2 A5:2 F#5:2 D#5:2 F#5:2 A5:2 B5:2 D#6:2", "roll", "eighth"],
+]
+const AIR := [
+	["C", "E6:12 D6:4", "none", "half"],
+	["Am", "C6:12 B5:4", "none", "half"],
+	["F", "A5:12 G5:4", "none", "half"],
+	["D7", "F#5:4 A5:4 C6:4 D6:4", "roll", "eighth"],
 ]
 const TURN := [
-	["Bb", "F5:4 D5:2 Bb4:2", "full", "eighth"],
-	["A7", "A4:2 C#5:2 E5:2 G5:2", "roll", "eighth"],
+	["C", "G5:6 E5:2 C5:4 E5:4", "full", "gallop"],
+	["B7", "D#5:3 F#5:3 A5:2 B5:8", "roll", "eighth"],
 ]
-## 16th arpeggio over the chord tones [root, 3rd, 5th, octave, 3rd up].
-const ARP := [0, 2, 3, 2, 1, 2, 3, 2, 0, 2, 3, 2, 4, 3, 2, 1]
+## 16th arpeggio over the chord tones [root, 3rd, 5th, octave, 3rd up];
+## the top note falls on the 3-3-2 accents.
+const ARP := [3, 1, 0, 3, 1, 0, 3, 1, 4, 2, 1, 4, 2, 1, 4, 2]
+const ACCENTS := [0, 3, 6, 8, 11, 14]
+const ECHO_DELAY := 3                    # sixteenths
+const ECHO := 0.3
 
 const VOL_MELODY := 0.20
-const VOL_ARP := 0.085
+const VOL_HARMONY := 0.09
+const VOL_ARP := 0.075
 const VOL_BASS := 0.30
 const VOL_KICK := 0.38
 const VOL_SNARE := 0.15
 const VOL_HAT := 0.06
 
 
-## All bars in order: {chord, melody, drums, bass, shift (semitones)}.
+## All bars in order: {chord, melody, drums, bass, shift (semitones),
+## harmony (second voice)}.
 static func song() -> Array:
 	var out := []
-	for part in [[INTRO, 0], [THEME, 0], [LIFT, 0], [THEME, 2], [TURN, 0]]:
+	for part in [[INTRO, 0, false], [THEME, 0, false], [LIFT, 0, true], [AIR, 0, true], [THEME, 3, true], [TURN, 0, true]]:
 		for b in part[0]:
-			out.append({"chord": b[0], "melody": b[1], "drums": b[2], "bass": b[3], "shift": part[1]})
+			out.append({"chord": b[0], "melody": b[1], "drums": b[2], "bass": b[3], "shift": part[1], "harmony": part[2]})
 	return out
 
 
@@ -94,6 +105,14 @@ static func chord(c: String) -> Array:
 	return [pc, iv]
 
 
+## The next chord tone at least a minor third below the note.
+static func below(note: int, root: int, intervals: Array) -> int:
+	var n := note - 3
+	while not posmod(n - root, 12) in intervals:
+		n -= 1
+	return n
+
+
 static func freq(m: float) -> float:
 	return 440.0 * pow(2.0, (m - 69.0) / 12.0)
 
@@ -120,22 +139,34 @@ static func render(from := 0, to := -1) -> PackedFloat32Array:
 		if iv.size() > 3:
 			tones[3] = r + iv[3]   # dominant 7th in place of the octave
 		for j in 16:
-			_pulse(buf, at + j * s16, int(s16 * 0.85), freq(tones[ARP[j]]), 0.125, VOL_ARP, false)
+			_pulse(buf, at + j * s16, int(s16 * 0.85), freq(tones[ARP[j]]), 0.125, VOL_ARP * (1.0 if j in ACCENTS else 0.65), false)
 		# bass: triangle, root in octave 2, octave jumps on the off-beats
 		var root := 36 + pc
 		if b["bass"] == "half":
 			for j in 2:
 				_triangle(buf, at + j * bs / 2, int(bs / 2 * 0.95), freq(root), VOL_BASS)
+		elif b["bass"] == "gallop":
+			# long - short - short on every beat, the last beat an octave up
+			for j in 4:
+				var f := freq(root + (12 if j == 3 else 0))
+				_triangle(buf, at + j * 4 * s16, int(s16 * 1.7), f, VOL_BASS)
+				_triangle(buf, at + (j * 4 + 2) * s16, int(s16 * 0.8), f, VOL_BASS)
+				_triangle(buf, at + (j * 4 + 3) * s16, int(s16 * 0.8), f, VOL_BASS)
 		else:
 			for j in 8:
 				_triangle(buf, at + j * bs / 8, int(bs / 8 * 0.8), freq(root + (12 if j % 2 == 1 else 0)), VOL_BASS)
-		# melody
+		# melody, its echo and the second voice
 		var pos := 0
 		for tok in String(b["melody"]).split(" ", false):
 			var p := tok.split(":")
-			var n := int(p[1]) * bs / 8
+			var n := int(p[1]) * bs / 16
 			if p[0] != "-":
-				_pulse(buf, at + pos, n - int(0.012 * RATE), freq(midi(p[0]) + sh), 0.25, VOL_MELODY, true)
+				var note := midi(p[0]) + sh
+				var dur := n - int(0.012 * RATE)
+				_pulse(buf, at + pos, dur, freq(note), 0.25, VOL_MELODY, true)
+				_pulse(buf, at + pos + ECHO_DELAY * s16, dur, freq(note), 0.125, VOL_MELODY * ECHO, true)
+				if b["harmony"]:
+					_pulse(buf, at + pos, dur, freq(below(note, pc, iv)), 0.5, VOL_HARMONY, true)
 			pos += n
 		_drums(buf, at, bs, b["drums"])
 	return _normalised(buf)
@@ -251,6 +282,8 @@ static func pcm() -> PackedByteArray:
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f:
 		f.store_buffer(bytes)
+	for v in range(1, VERSION):   # renders of earlier versions
+		DirAccess.remove_absolute("user://title_music_v%d.pcm" % v)
 	return bytes
 
 

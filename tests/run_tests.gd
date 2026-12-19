@@ -895,19 +895,20 @@ func test_net_roundtrip() -> void:
 
 func test_title_music() -> void:
 	var bars := TitleMusic.song()
-	check(bars.size() == 34, "34 bars (%d)" % bars.size())
+	check(bars.size() == 38, "38 bars (%d)" % bars.size())
 	var ok := true
 	for b in bars:
-		var eighths := 0
+		var sixteenths := 0
 		for tok in String(b["melody"]).split(" ", false):
-			eighths += int(tok.split(":")[1])
-		if eighths != 0 and eighths != 8:
+			sixteenths += int(tok.split(":")[1])
+		if sixteenths != 0 and sixteenths != 16:
 			ok = false
-			printerr("bar %s melody has %d eighths" % [b["chord"], eighths])
+			printerr("bar %s melody has %d sixteenths" % [b["chord"], sixteenths])
 		TitleMusic.chord(b["chord"])   # parses
 	check(ok, "every melody bar fills 4/4")
 	check(TitleMusic.midi("A4") == 69 and TitleMusic.midi("C#5") == 73 and TitleMusic.midi("Bb4") == 70, "note names")
 	check(TitleMusic.chord("Bbm") == [10, [0, 3, 7]] and TitleMusic.chord("C7") == [0, [0, 4, 7, 10]], "chord names")
+	check(TitleMusic.below(76, 4, [0, 3, 7]) == 71 and TitleMusic.below(72, 9, [0, 3, 7]) == 69, "second voice: next chord tone below")
 	var s := TitleMusic.render(8, 10)
 	check(s.size() == 2 * TitleMusic.bar_samples(), "two bars rendered")
 	var peak := 0.0
