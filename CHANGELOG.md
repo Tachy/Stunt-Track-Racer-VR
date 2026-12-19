@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.4.0](https://github.com/Tachy/Stunt-Track-Racer-VR/compare/v0.3.0...v0.4.0) (2026-12-19)
+
+
+### Features
+
+* computer drivers share out their boost, taller second and third gear ([3d225f6](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/3d225f6dcc6315e04eb034ba92a3aa44e5cb4a09))
+* computer drivers time their arrival at a drawbridge ([3d6700d](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/3d6700d4580479d4476ef16abd942fc5b5ce1de6))
+* detailed wheels and front suspension ([3095e94](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/3095e947602cabf2ebafb257298022d48ca76bbd))
+* new title music, faster and in E minor ([582ce47](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/582ce47176b7ef3e073a450121b5295947969fb6))
+* open V8 engine sound and a real four-speed gearbox ([0c85eb4](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/0c85eb40663e74f1b3d4ada6e66e1f6aec7ea39f))
+* shift lever on a joystick axis ([320c59a](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/320c59a814c6619667699cbb80f36d4fbd6b0107))
+
+
+### Bug Fixes
+
+* steering end stops give full lock on both sides ([3e4a404](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/3e4a404783dc7c8132fe09cb2c20298236973073))
+* steering wheel end stop is the axis limit, not where calibration held it ([0fcce1e](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/0fcce1e4a8b943d89e16fd17b763515765d77b19))
+
 ## [0.3.0](https://github.com/Tachy/Stunt-Track-Racer-VR/compare/v0.2.0...v0.3.0) (2026-12-07)
 
 
