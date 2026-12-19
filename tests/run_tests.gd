@@ -12,7 +12,7 @@ func _init() -> void:
 		"test_cockpit_half_pitch", "test_cockpit_half_roll", "test_cockpit_extremes",
 		"test_recenter", "test_examples_install", "test_tracks_closed", "test_track_heights", "test_track_mesh",
 		"test_lap_tracker", "test_recovery", "test_bridge", "test_fallen_on_bridge", "test_below_road", "test_damage", "test_league", "test_super_league_division_1",
-		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan",
+		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
 		"test_net_golden", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
@@ -492,6 +492,35 @@ func test_boost_plan() -> void:
 	q.learn(q.per_lap * 1.2)
 	check(near(q.reserve(0, 2), before * 1.2, 0.01), "learns from the lap driven")
 	check(q.gain(15.0) < 0.1 and q.gain(35.0) > 1.5, "boost is no use while the engine alone spins the tyres")
+
+
+## The drawbridge: arrive a little later or earlier when that finds it down.
+func test_bridge_plan() -> void:
+	var period := TrackPath.BRIDGE_PERIOD
+	check(near(BridgePlan.delay(1.0), 0.0), "bridge down: no change")
+	check(near(BridgePlan.delay(period * 0.65), 0.0), "up for long: drive on")
+	var fixed := 0
+	for k in 140:
+		var t := k * 0.1
+		var d := BridgePlan.delay(t)
+		if d != 0.0:
+			fixed += 1
+			check(BridgePlan.flat(t + d) and d <= BridgePlan.MAX_WAIT + 0.01 and d >= -BridgePlan.MAX_HURRY - 0.01, "at %.1f s: %+.1f s finds it down" % [t, d])
+	check(fixed > 25, "%d of 140 arrivals put right" % fixed)
+	var p := TrackPath.new(TrackLibrary.get_def("example/grand_tour"))
+	var bridge := BridgePlan.new(p)
+	var plan := BoostPlan.new(p, AiProfile.compute(p), AiProfile.floors(p), CarTuning.standard(), 0.95)
+	check(bridge.starts.size() == 1, "one drawbridge")
+	var i := (bridge.starts[0] - 200 + p.n) % p.n
+	var eta := 0.0
+	for k in 200:
+		eta += plan.seconds((i + k) % p.n)
+	check(near(bridge.pace(i, period - eta + 0.5, plan), 1.0), "comes in time: normal pace")
+	check(bridge.pace(i, period * 0.87 - eta, plan) < 0.95, "coming down soon: lifts")
+	check(bridge.pace(i, period * 0.415 - eta, plan) > 1.0, "going up soon: hurries")
+	check(near(bridge.pace((bridge.starts[0] + 30) % p.n, period * 0.87, plan), 1.0), "on it: normal pace")
+	var m := TrackPath.new(TrackLibrary.get_def("bridge_run"))
+	check(BridgePlan.new(m).starts.is_empty(), "bridge run has none any more")
 
 
 # --- custom track, loops, underpass ------------------------------------------------------

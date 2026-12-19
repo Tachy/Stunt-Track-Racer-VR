@@ -65,6 +65,16 @@ func reserve(i: int, laps_left: int) -> float:
 	return (need[i] + per_lap * maxi(laps_left - 1, 0)) * _scale
 
 
+## Time a flying lap takes over sample i.
+func seconds(i: int) -> float:
+	return _units[i] * tuning.boost_unit_time
+
+
+## Speed of a flying lap at sample i.
+func speed(i: int) -> float:
+	return TrackPath.STEP / seconds(i)
+
+
 ## Whether the boost hardly lasts for the jumps still to come.
 func is_short(i: int, units: float, laps_left: int) -> bool:
 	return units < reserve(i, laps_left) * SHORT_BELOW

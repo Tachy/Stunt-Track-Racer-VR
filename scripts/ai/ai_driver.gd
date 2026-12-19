@@ -22,9 +22,11 @@ var floors: PackedFloat32Array
 var jumps: Array             # AiProfile.jumps()
 var laps_total := 3
 var plan: BoostPlan
+var bridge: BridgePlan
 var skill := 0.9
 var flags: Array = []
 var finished := false
+var track_time := 0.0         # clock of the drawbridge, set by the race
 var race_time := 0.0          # set by the race; no pushing right after the start
 
 var lat := 0.0
@@ -38,6 +40,7 @@ const START_TIME := 12.0      # s: by then the standing start is over
 const CHOOSE_EVERY := 3.0     # s
 const SHORT_PUSH := 0.06       # skill on top while the boost is short
 const RUN_UP_LEAD := 1.0      # m/s above the floor up to which a run-up is driven flat out
+const FOOT_SLOPE := 0.45       # sin of the climb (27 deg) from which the foot of a ramp is hit hard
 const LANE_GAIN := 0.018      # rad per metre off the lane
 const LANE_DAMP := 0.035      # rad per (m/s) of sideways drift
 const COMMIT_AHEAD := 70      # samples: before loops/jumps keep to the centre
@@ -55,6 +58,7 @@ func _init(t: CarTracker, prof: PackedFloat32Array, flo: PackedFloat32Array, dri
 	flags = driver_flags
 	jumps = AiProfile.jumps(path)
 	plan = BoostPlan.new(path, profile, floors, car.tuning, skill)
+	bridge = BridgePlan.new(path)
 	lat = t.lateral()
 	lat_target = lat
 
@@ -89,6 +93,9 @@ func compute(dt: float, other: CarTracker) -> Dictionary:
 	# behind its target, and on the ramp it can hardly gain any more)
 	var floor_v := maxf(floors[look_i], floors[path.index_at_s(s + maxf(v, 0.0) * BoostPlan.FLOOR_LOOK)])
 	target = maxf(target, floor_v)
+	var pace := bridge.pace(tracker.idx, track_time, plan)
+	if pace < 1.0:
+		target = minf(target, plan.speed(tracker.idx) * pace)
 	# a fast jump's run-up and a steep ramp take the boost: there the engine
 	# alone hardly gains any more
 	if v > 1.0:
@@ -136,11 +143,18 @@ func compute(dt: float, other: CarTracker) -> Dictionary:
 		throttle = 1.0     # (the boost scales with the throttle)
 		if car.boosting:
 			_run_up_used += dt / car.tuning.boost_unit_time
-	elif floor_v > BoostPlan.JUMP_FROM and path.forward[tracker.idx].y < BoostPlan.RAMP_SLOPE and v < floor_v + RUN_UP_LEAD:
+	elif floor_v > BoostPlan.JUMP_FROM and path.forward[tracker.idx].y < BoostPlan.RAMP_SLOPE and v < floor_v + (RUN_UP_LEAD if not _ramp_ahead(s, v) else -RUN_UP_LEAD):
 		throttle = 1.0     # the engine does what it can, the boost only the rest
+	var hurry := pace > 1.0 and err > 1.0 and car.boost_units > plan.reserve(tracker.idx, laps_left)
 	var brk := clampf((-err - 1.0) * 0.25, 0.0, 1.0)
 	return {"steer": steer, "throttle": throttle, "brake": brk,
-		"boost": (run_up_boost or plan.free_boost(tracker.idx, v, err, car.boost_units, laps_left)) and car.boost_units > 0, "direct": true}
+		"boost": (run_up_boost or hurry or plan.free_boost(tracker.idx, v, err, car.boost_units, laps_left)) and car.boost_units > 0, "direct": true}
+
+
+## Whether the foot of a steep ramp comes next: too fast into it and the nose
+## hits the road.
+func _ramp_ahead(s: float, v: float) -> bool:
+	return path.forward[path.index_at_s(s + maxf(v, 0.0) * BoostPlan.FLOOR_LOOK)].y > FOOT_SLOPE
 
 
 ## Shares the boost out anew when the standing start is over and each lap.

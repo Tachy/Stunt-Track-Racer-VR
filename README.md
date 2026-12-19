@@ -70,12 +70,12 @@ At 50 % the view therefore always stays within ±45° of straight ahead, in pitc
 
 ## Content
 
-- **8 tracks**, freely rebuilt (no original data). Div 4: First Flight, Camel Back · Div 3: Mega Ramp, Stone Hopper · Div 2: Big Dipper, The Tower · Div 1: Bridge Run (with drawbridge), Ski Flyer
+- **8 tracks**, freely rebuilt (no original data). Div 4: First Flight, Camel Back · Div 3: Mega Ramp, Stone Hopper · Div 2: Big Dipper, The Tower · Div 1: Bridge Run, Ski Flyer
 - **Loop and Jump** (example track for the editor, not in the league): a figure eight with an **underpass** at the crossing (the upper branch runs on a bridge deck with thickness, the lower one passes beneath), plus **two loops**, a jump and banked curves. Loops have walls down to the ground up to the vertical tangent; the overhead part is a curved road slab.
 - **Grand Tour** (example track for the editor, not in the league, 3.7 km): every element on one lap - camel humps, two jumps, a pit, the drawbridge, a loop and a 400 m **tunnel** with a banked S-bend that runs 17 m under the start straight. A tunnel forms wherever the road dips below the ground: first an open cut with retaining walls, then a portal and a lit rectangular tube that turns and banks with the road.
 - **Elevated tracks without guard rails.** If you fall off, the **crane** puts you back. The race also starts from the crane ("DROP START").
 - **Damage:** a crack runs along the roll bar, heavy hits punch holes. Holes stay for the whole season and amplify further damage. When the crack is full, the car is wrecked.
-- **Boost**, limited per race. 3 laps, 1 against 1. Opponent AI with 11 drivers and their habits (pushing, blocking, edge riding, wheelies). They keep the boost their jumps need for all laps and spend the rest at the start and early on the long straights.
+- **Boost**, limited per race. 3 laps, 1 against 1. Opponent AI with 11 drivers and their habits (pushing, blocking, edge riding, wheelies). They keep the boost their jumps need for all laps and spend the rest at the start and early on the long straights. They time their arrival at a drawbridge when a little lifting or hurrying finds it down.
 - **League** with 4 divisions of 3 drivers, promotion and relegation. Winning division 1 unlocks the Super League.
 - **Four-speed automatic:** the force at the wheels is the engine torque times the gear ratio (about 220 kW, 505 Nm; gears last to 60, 100 and 154 km/h). It revs each gear out at full throttle, kicks down when you ask for more, shifts up early when cruising; the drive is interrupted while it shifts. Same for all cars.
 - Engine sound from a physical model of an open V8 (cross-plane firing order, eight short exhaust stubs, audible gear changes); it is computed once at the first start, which takes a few seconds. Procedural effects, retro pixel font, UI in English and German. No external assets needed.

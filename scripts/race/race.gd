@@ -413,6 +413,8 @@ func _crane_drop(c: PlayerCar, cr: Crane) -> void:
 # --- simulation ----------------------------------------------------------------
 
 func _physics_process(dt: float) -> void:
+	if autopilot:
+		_ap.track_time = track.time
 	car.input = _ap.compute(dt, opp_track) if autopilot else InputManager.get_drive()
 	car.drivetrain.mode = (Drivetrain.Mode.AUTO if autopilot else InputManager.shift_mode()) as Drivetrain.Mode
 	if car.drivetrain.refused != _refused:
@@ -518,6 +520,7 @@ func _update_opponent(dt: float) -> void:
 		"racing", "finished":
 			opp_track.update_position()
 			opp_ai.race_time = race_time
+			opp_ai.track_time = track.time
 			opp_car.input = opp_ai.compute(dt, ptrack)
 			if opp_track.update_laps(race_time) and opp_state == "racing":
 				_on_opponent_lap()
