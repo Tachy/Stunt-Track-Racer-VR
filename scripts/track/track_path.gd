@@ -35,6 +35,8 @@ const BRIDGE_PERIOD := 14.0
 const LOOP_RADIUS := 12.0
 ## A corkscrew stands on walls up to this tilt (cosine), then it is a slab.
 const DECK_ROLL := 0.6
+## Samples (m) over which the slab of a corkscrew grows into its walls.
+const HAUNCH := 8
 const LOOP_SHIFT := 11.0          # sideways shift of a loop: road width + 1 m
 ## Underpass: a road section with another part of the track below it is
 ## built as a deck (slab) instead of a wall down to the ground.
@@ -99,6 +101,8 @@ var pit_mask := PackedByteArray()      # 1 = inside a pit (between lip and landi
 var loop_mask := PackedByteArray()
 ## 1 = build as a deck/slab with thickness (overhead part of a loop, or a
 ## section another part of the track passes under)
+## Corkscrew slabs next to their walls: 1 at the wall .. 0 plain slab.
+var haunch := PackedFloat32Array()
 var deck := PackedByteArray()
 ## 1 = covered tunnel / 1 = open cut (road below ground, no roof)
 var tunnel := PackedByteArray()
@@ -491,27 +495,51 @@ func _detect_decks() -> void:
 	for i in n:
 		if loop_mask[i] == 1 and up[i].y < (DECK_ROLL if pieces[piece_of[i]]["type"] == "K" else 0.1):
 			deck[i] = 1
+		elif _road_below(i, grid, cell):
+			deck[i] = 1
+	haunch.resize(n)
+	haunch.fill(0.0)
+	for p in pieces:
+		if p["type"] != "K":
 			continue
-		var key := Vector2i(floori(center[i].x / cell), floori(center[i].z / cell))
-		for dx in range(-1, 2):
-			for dz in range(-1, 2):
-				var bucket = grid.get(key + Vector2i(dx, dz))
-				if bucket == null:
+		for i in range(int(p["i0"]), int(p["i1"])):
+			var j := (i + 1) % n
+			if deck[i] == 0 and deck[j] == 1:
+				_add_haunch(j, 1, grid, cell)
+			elif deck[i] == 1 and deck[j] == 0:
+				_add_haunch(j, -1, grid, cell)
+
+
+## The slab of a corkscrew grows into the wall that stands at sample i, over
+## HAUNCH samples in direction d - unless a road passes underneath there.
+func _add_haunch(i: int, d: int, grid: Dictionary, cell: float) -> void:
+	for k in range(0, HAUNCH + 1):
+		var q := (i + d * k + n) % n
+		if k > 0 and deck[q] == 0 or pieces[piece_of[q]]["type"] != "K" and k > 0 or _road_below(q, grid, cell):
+			return
+	for k in HAUNCH:
+		var q := (i + d * k + n) % n
+		haunch[q] = maxf(haunch[q], 1.0 - float(k) / HAUNCH)
+
+
+## Another part of the track passes underneath sample i.
+func _road_below(i: int, grid: Dictionary, cell: float) -> bool:
+	var key := Vector2i(floori(center[i].x / cell), floori(center[i].z / cell))
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			var bucket = grid.get(key + Vector2i(dx, dz))
+			if bucket == null:
+				continue
+			for j in bucket:
+				# (a road over a tunnel stands on the ground: no deck)
+				if absf(delta_s(s_arr[i], s_arr[j])) < 40.0 or tunnel[j] == 1:
 					continue
-				for j in bucket:
-					# (a road over a tunnel stands on the ground: no deck)
-					if absf(delta_s(s_arr[i], s_arr[j])) < 40.0 or tunnel[j] == 1:
-						continue
-					if center[j].y > center[i].y - DECK_CLEARANCE:
-						continue
-					var dist := Vector2(center[j].x - center[i].x, center[j].z - center[i].z).length()
-					if dist < half_width[i] + half_width[j] + DECK_MARGIN:
-						deck[i] = 1
-						break
-				if deck[i] == 1:
-					break
-			if deck[i] == 1:
-				break
+				if center[j].y > center[i].y - DECK_CLEARANCE:
+					continue
+				var dist := Vector2(center[j].x - center[i].x, center[j].z - center[i].z).length()
+				if dist < half_width[i] + half_width[j] + DECK_MARGIN:
+					return true
+	return false
 
 
 func _finish_frames() -> void:

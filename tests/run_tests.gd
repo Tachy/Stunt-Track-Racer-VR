@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -2072,6 +2072,44 @@ func test_corkscrews_in_a_row() -> void:
 			check(free < 0.5, "%s: sets in gently (%.2f deg/m)" % [what, free])
 			pieces[2]["side"] = -side
 			check(Corkscrew.of(pieces, 1, true) == Corkscrew.shape(lengths[0]), "%s: the other way round does not join" % what)
+
+
+## The underside of a corkscrew grows into its walls on both sides of the
+## slab, but not where a road passes underneath; bridge sides are upright in
+## banked curves too.
+func test_slab_meets_walls() -> void:
+	var p := TrackPath.new(_corkscrew_oval(100.0, 1).to_def("t"))
+	var node := TrackNode.new().build(p)
+	var borders := 0
+	for i in p.n:
+		var j := (i + 1) % p.n
+		if p.loop_mask[i] == 1 and p.deck[i] != p.deck[j]:
+			borders += 1
+			check(near(p.haunch[j], 1.0), "corkscrew slab reaches the ground at its wall (%d)" % i)
+		if p.deck[i] == 1 and p.up[i].y < -0.5:
+			check(near(p.haunch[i], 0.0), "thin slab where the corkscrew is upside down (%d)" % i)
+		if p.deck[i] == 1 and p.loop_mask[i] == 1:
+			check(near(node._slab_down(i).normalized().dot(p.up[i]), -1.0), "corkscrew slab square to the road (%d)" % i)
+	check(borders == 4, "two corkscrews, four walls (%d)" % borders)
+	check(near(TrackNode._haunch_depth(1.0), 1.0) and near(TrackNode._haunch_depth(0.0), 0.0), "arch from the ground to the slab")
+	var flat := TrackPath.new({"id": "t", "name": "t", "pieces": [{"t": "S", "l": 100}, {"t": "R", "r": 60, "a": 360, "bank": 30}, {"t": "S", "l": 100}]})
+	node.path = flat
+	var mid := (int(flat.pieces[1]["i0"]) + int(flat.pieces[1]["i1"])) / 2
+	check(flat.up[mid].y < 0.95 and node._slab_down(mid).normalized() == Vector3.DOWN, "bridge sides upright in a banked curve")
+	# the same slab with a road underneath: no arch in its way
+	var grid := {}
+	var cell := 12.0
+	var first := -1
+	for i in p.n:
+		if first < 0 and p.loop_mask[i] == 1 and p.deck[i] == 1:
+			first = i
+	var other := (first + p.n / 2) % p.n
+	p.center[other] = p.center[first + 3] + Vector3.DOWN * (TrackPath.DECK_CLEARANCE + 1.0)
+	grid[Vector2i(floori(p.center[other].x / cell), floori(p.center[other].z / cell))] = [other]
+	p.haunch.fill(0.0)
+	p._add_haunch(first, 1, grid, cell)
+	check(near(p.haunch[first], 0.0), "no arch over a road")
+	node.free()
 
 
 ## The road surface (collision) is straight across everywhere in a corkscrew:

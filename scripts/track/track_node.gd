@@ -181,7 +181,7 @@ func _road_piece(kit: MeshKit, road_faces: PackedVector3Array, wall_faces: Packe
 	kit.quad(a[2], b[2], b[3], a[3], Palette.WALL_EDGE)
 	_road_faces(road_faces, a[0], b[0], b[3], a[3])
 	if path.deck[i] == 1:
-		_slab(kit, wall_faces, a[0], b[0], a[3], b[3], path.up[i], path.up[(i + 1) % path.n], i)
+		_slab(kit, wall_faces, a[0], b[0], a[3], b[3], _slab_down(i), _slab_down((i + 1) % path.n), i)
 	else:
 		_wall(kit, wall_faces, a[0], b[0], i)
 		_wall(kit, wall_faces, a[3], b[3], i)
@@ -208,18 +208,45 @@ func _twisted_piece(kit: MeshKit, road_faces: PackedVector3Array, wall_faces: Pa
 		_twisted_quads(kit, p[1], q[1], q[2], p[2], n0, n1, _road_color(i))
 		_road_faces(road_faces, p[0], q[0], q[3], p[3], TWIST_COLUMNS)
 		if path.deck[i] == 1:
-			var d0 := ua.lerp(ub, t0) * DECK_THICKNESS
-			var d1 := ua.lerp(ub, t1) * DECK_THICKNESS
+			var da := _slab_down(i)
+			var db := _slab_down((i + 1) % path.n)
+			var d0 := da.lerp(db, t0)
+			var d1 := da.lerp(db, t1)
+			var h0 := _haunch_depth(lerpf(path.haunch[i], path.haunch[(i + 1) % path.n], t0))
+			var h1 := _haunch_depth(lerpf(path.haunch[i], path.haunch[(i + 1) % path.n], t1))
 			var wall := _wall_color(i)
-			kit.quad(p[0], q[0], q[0] - d1, p[0] - d0, wall)
-			kit.quad(p[3], q[3], q[3] - d1, p[3] - d0, wall)
-			_twisted_quads(kit, p[0] - d0, q[0] - d1, q[3] - d1, p[3] - d0, n0, n1, wall.darkened(0.3))
-			_road_faces(wall_faces, p[0] - d0, q[0] - d1, q[3] - d1, p[3] - d0, TWIST_COLUMNS)
+			# bottom corners: below the slab, towards the wall down to the ground
+			var pb := []
+			var qb := []
 			for c in [0, 3]:
-				wall_faces.append_array([p[c], q[c], q[c] - d1, p[c], q[c] - d1, p[c] - d0])
+				pb.append(((p[c] as Vector3) + d0).lerp(Vector3(p[c].x, 0.0, p[c].z), h0))
+				qb.append(((q[c] as Vector3) + d1).lerp(Vector3(q[c].x, 0.0, q[c].z), h1))
+			for c in 2:
+				var top0: Vector3 = p[c * 3]
+				var top1: Vector3 = q[c * 3]
+				kit.quad(top0, top1, qb[c], pb[c], wall)
+				wall_faces.append_array([top0, top1, qb[c], top0, qb[c], pb[c]])
+			if h0 > 0.0 or h1 > 0.0:
+				_road_quads(kit, pb[0], qb[0], qb[1], pb[1], wall.darkened(0.3))
+			else:
+				_twisted_quads(kit, pb[0], qb[0], qb[1], pb[1], n0, n1, wall.darkened(0.3))
+			_road_faces(wall_faces, pb[0], qb[0], qb[1], pb[1], TWIST_COLUMNS)
 	if path.deck[i] == 0:
 		_wall(kit, wall_faces, a[0], b[0], i)
 		_wall(kit, wall_faces, a[3], b[3], i)
+
+
+## From the top to the bottom of a slab at sample i. The sides stand upright,
+## in line with the walls before and after it, also in a banked curve; in
+## loops and corkscrews they are square to the road.
+func _slab_down(i: int) -> Vector3:
+	return (-path.up[i] if path.loop_mask[i] == 1 else Vector3.DOWN) * DECK_THICKNESS
+
+
+## How far (0..1) the underside of a corkscrew slab reaches down to the
+## ground at haunch share w: a quarter arch that springs from the wall.
+static func _haunch_depth(w: float) -> float:
+	return 1.0 - sqrt(maxf(1.0 - w * w, 0.0))
 
 
 func _twisted_quads(kit: MeshKit, li: Vector3, lj: Vector3, rj: Vector3, ri: Vector3, ni: Vector3, nj: Vector3, col: Color) -> void:
@@ -459,11 +486,11 @@ func _build_tunnel_lamps() -> void:
 	add_child(mi)
 
 
-func _slab(kit: MeshKit, faces: PackedVector3Array, li: Vector3, lj: Vector3, ri: Vector3, rj: Vector3, ui: Vector3, uj: Vector3, i: int) -> void:
-	var lbi := li - ui * DECK_THICKNESS
-	var lbj := lj - uj * DECK_THICKNESS
-	var rbi := ri - ui * DECK_THICKNESS
-	var rbj := rj - uj * DECK_THICKNESS
+func _slab(kit: MeshKit, faces: PackedVector3Array, li: Vector3, lj: Vector3, ri: Vector3, rj: Vector3, di: Vector3, dj: Vector3, i: int) -> void:
+	var lbi := li + di
+	var lbj := lj + dj
+	var rbi := ri + di
+	var rbj := rj + dj
 	var wall := _wall_color(i)
 	kit.quad(li, lj, lbj, lbi, wall)
 	kit.quad(ri, rj, rbj, rbi, wall)
