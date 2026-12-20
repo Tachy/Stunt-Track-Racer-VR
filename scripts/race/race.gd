@@ -480,7 +480,7 @@ func _ai_wants_chute(c: PlayerCar, t: CarTracker) -> bool:
 	var lat := t.lateral()
 	var y := c.global_position.y
 	return absf(lat) > path.half_width[t.idx] + 1.0 and y < path.road_height(t.idx, lat) - FALL_BELOW \
-		and ParachuteSim.needed(y, c.linear_velocity.y, c.tuning.landing_damage_speed)
+		and ParachuteSim.needed(y - path.base_y[t.idx], c.linear_velocity.y, c.tuning.landing_damage_speed)
 
 
 ## Online: the other player's parachute, as its game sends it (drawn only).
@@ -1215,10 +1215,10 @@ func _update_tunnel_light() -> void:
 	var f := 0.0
 	var echo := 0.0
 	var i := ptrack.idx
-	if path.tunnel.size() == path.n and path.tunnel[i] == 1:
+	if path.tunnel[i] == 1:
 		f = smoothstep(2.0, 25.0, path.tunnel_depth[i])
 		echo = 1.0
-	elif path.cut.size() == path.n and path.cut[i] == 1:
+	elif path.cut[i] == 1 or path.dug[i] == 1:
 		echo = clampf(-path.center[i].y / (TrackPath.TUNNEL_HEIGHT + TrackPath.TUNNEL_ROOF), 0.0, 1.0)
 	Sfx.set_tunnel_echo(echo)
 	_world_env.ambient_light_energy = _ambient_energy * (1.0 - 0.55 * f)

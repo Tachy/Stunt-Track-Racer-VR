@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -1335,6 +1335,78 @@ func test_tunnel_mesh_and_ground() -> void:
 	for h in p.ground_holes():
 		hole_area += absf(_poly_area(h))
 	check(absf(area + hole_area - 8000.0 * 8000.0) < 50.0, "ground + holes = whole square (diff %.1f m2)" % (area + hole_area - 64e6))
+
+
+## A lap with a loop (or corkscrew) at height base; both sides of the lap are
+## straight and level.
+func _below_track(t: String, base: float, count := 1) -> TrackPath:
+	var ps := [{"t": "S", "l": 200.0}]
+	for k in count:
+		ps.append({"t": t, "side": 1.0})
+	ps.append_array([{"t": "S", "l": 120.0}, {"t": "R", "r": 50.0, "a": 180.0},
+		{"t": "S", "l": 320.0}, {"t": "R", "r": 50.0, "a": 180.0}])
+	return TrackPath.new({"name": "below", "theme": 0, "base": base, "heights": [], "pieces": ps})
+
+
+## Loops and corkscrews below the ground: open pits along the road where they
+## reach out of it, the tunnel around them if not.
+func test_stunts_below_ground() -> void:
+	for t in ["O", "K"]:
+		var above := _below_track(t, 8.0)
+		check(above.excavations.is_empty() and above.tubes.is_empty(), "%s above the ground: nothing dug" % t)
+		for base in [-5.0, -14.0, -40.0]:
+			var what := "%s at %d m" % [t, base]
+			var p := _below_track(t, base)
+			var deep: bool = base < -30.0
+			check(p.excavations.size() == (0 if deep else 1) and p.tubes.size() == (1 if deep else 0), "%s: %s" % [what, "a tube" if deep else "a pit"])
+			var tris := PackedVector3Array()
+			GroundMesh.area(Rect2(-1000, -1000, 2000, 2000), p.ground_holes(), tris)
+			var node := TrackNode.new().build(p)
+			check(node.has_node("PitFloor") != deep, "%s: a floor in a pit only" % what)
+			var faces: PackedVector3Array = node.get_node("WallBody").get_child(0).shape.get_faces()
+			var pc: Dictionary = p.pieces[1]
+			var open := true
+			var free := true
+			var kind := true
+			for i in range(int(pc["i0"]) - 20, int(pc["i1"]) + 20, 3):
+				var j := i + 1
+				for lat in [-4.0, 0.0, 4.0]:
+					# along the road, a little above it: nothing in the way
+					var a := p.center[i] + p.right[i] * float(lat) + p.up[i] * 0.8
+					var b := p.center[j] + p.right[j] * float(lat) + p.up[j] * 0.8
+					free = free and not _hits(faces, a, b)
+					if a.y < 0.0 and p.loop_mask[i] == 1:
+						open = open and _ground_covers(tris, a) == deep
+				if p.loop_mask[i] == 1:
+					kind = kind and (p.tunnel[i] == 1) == deep and p.cut[i] == 0 and not p._crane_spot(i)
+			check(free, "%s: free way through" % what)
+			check(open, "%s: the ground is open over a pit only" % what)
+			check(kind, "%s: tunnel or pit, no crane" % what)
+			for e in p.excavations:
+				check(not p._crane_spot(posmod(e.first, p.n)), "%s: no crane at its edge" % what)
+				var area := 0.0
+				for h in e.ground_holes():
+					area += absf(_poly_area(h))
+				check(area < 11.8 * (e.last - e.first) * 1.3, "%s: the pit fits the road (%d m2)" % [what, area])
+			node.free()
+	# two loops in a row: one tube, open between them
+	var two := _below_track("O", -40.0, 2)
+	check(two.tubes.size() == 1, "two loops in a row: one tube")
+	var wall := TrackNode.new().build(two)
+	var wf: PackedVector3Array = wall.get_node("WallBody").get_child(0).shape.get_faces()
+	var pc2: Dictionary = two.pieces[1]
+	var top := (int(pc2["i0"]) + int(pc2["i1"])) / 2
+	var from := two.center[top] + two.up[top] * 2.0
+	check(_hits(wf, from, from - two.right_flat[top] * 7.0), "a wall on the outer side of the first loop")
+	check(not _hits(wf, from, from + two.right_flat[top] * 7.0), "none towards the second loop")
+	wall.free()
+
+
+func _hits(faces: PackedVector3Array, a: Vector3, b: Vector3) -> bool:
+	for t in range(0, faces.size(), 3):
+		if Geometry3D.segment_intersects_triangle(a, b, faces[t], faces[t + 1], faces[t + 2]) != null:
+			return true
+	return false
 
 
 func _ground_covers(tris: PackedVector3Array, pos: Vector3) -> bool:

@@ -115,6 +115,15 @@ const GROUND_ROAD := 0.25
 var tunnel_depth := PackedFloat32Array()
 ## 1 = pit floor on the ground (y = 0): no road there, the ground is the floor.
 var ground_floor := PackedByteArray()
+## Loops and corkscrews below the ground: in open pits (excavations; dug = 1
+## between their ends, such a sample is neither tunnel nor cut) or, if all of
+## it is below, with the tunnel around them (tubes).
+var excavations: Array[Excavation] = []
+var tubes: Array[Excavation] = []
+var dug := PackedByteArray()
+const PIT_CRANE := 8             # samples the crane keeps away from a pit
+## Height of the ground the track stands on per sample: 0, or a pit's floor.
+var base_y := PackedFloat32Array()
 
 
 
@@ -565,7 +574,10 @@ func tunnel_half_width(i: int) -> float:
 ## "Up" of the tunnel cross-section at sample i: square to the road's
 ## right (so the box banks with the road) but in a vertical plane - not
 ## pitched with the slope, so portals stand upright and meet the cut walls.
+## Around a loop it is the road's own.
 func tunnel_up(i: int) -> Vector3:
+	if loop_mask[i] == 1:
+		return up[i]
 	var f := Vector3(forward[i].x, 0.0, forward[i].z).normalized()
 	return right[i].cross(f).normalized()
 
@@ -587,8 +599,23 @@ func _detect_tunnels() -> void:
 	cut.fill(0)
 	ground_road.resize(n)
 	ground_road.fill(0)
+	dug.resize(n)
+	dug.fill(0)
+	base_y.resize(n)
+	base_y.fill(0.0)
+	for e in Excavation.find(self):
+		if e.closed:
+			tubes.append(e)
+			for i in range(e.i0, e.i1):
+				if loop_mask[posmod(i, n)] == 1:
+					tunnel[posmod(i, n)] = 1
+			continue
+		excavations.append(e)
+		for i in range(e.first + 1, e.last):
+			dug[posmod(i, n)] = 1
+			base_y[posmod(i, n)] = e.floor_at(center[posmod(i, n)])
 	for i in n:
-		if road[i] == 0 or loop_mask[i] == 1 or ground_floor[i] == 1:
+		if road[i] == 0 or loop_mask[i] == 1 or ground_floor[i] == 1 or dug[i] == 1:
 			continue
 		var c := tunnel_corners(i)
 		var roof_top := maxf(c[2].y, c[3].y) + TUNNEL_ROOF
@@ -622,9 +649,11 @@ static func to_ground(c: Vector3, u: Vector3) -> Vector3:
 ## Openings in the ground over the open cuts and under road down on the
 ## ground (ground_road), as plan-view polygons (x, z): each runs along both
 ## edges, from the sample before to the one after it (the tunnel portal, or
-## the road back above ground).
+## the road back above ground). And the pits around loops.
 func ground_holes() -> Array:
 	var holes := []
+	for e in excavations:
+		holes.append_array(e.ground_holes())
 	var open := func(k: int) -> bool: return cut[k] == 1 or ground_road[k] == 1
 	var start := 0
 	while start < n and open.call(start):
@@ -645,6 +674,8 @@ func ground_holes() -> Array:
 		var poly := PackedVector2Array()
 		var rights := PackedVector2Array()
 		for idx in run:
+			if dug[idx] == 1:
+				continue      # the pit has its own opening
 			# the hole ends where the tilted cut walls meet the ground
 			var c := tunnel_corners(idx)
 			var u := tunnel_up(idx)
@@ -969,7 +1000,7 @@ func surface_height(s: float, t: float, lat := 0.0) -> float:
 ## Where the crane puts a car back that left the road at s: right there, but
 ## at least JUMP_RUNUP before a jump or a black wall (steeper than 70 deg) ahead
 ## (or one it was on), before a tunnel,
-## and never on a loop, a gap, a drawbridge, a deck, under another road or on
+## and never on a loop or in the pit around it, a gap, a drawbridge, a deck, under another road or on
 ## a piece marked "no crane". Open cuts are fine: the crane lowers the car in.
 func recovery_s(s: float) -> float:
 	var r := wrap_s(s)
@@ -1012,6 +1043,10 @@ func _crane_spot(i: int) -> bool:
 		return false
 	if (pit_mask.size() == n and pit_mask[i] == 1) or (step.size() == n and step[i] == 1) or wall_steep(i):
 		return false
+	if not excavations.is_empty():
+		for d in range(-PIT_CRANE, PIT_CRANE + 1):
+			if dug[posmod(i + d, n)] == 1:
+				return false
 	return not _covered(i)
 
 

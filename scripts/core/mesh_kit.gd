@@ -102,6 +102,14 @@ func quad_lit(a: Vector3, b: Vector3, c: Vector3, d: Vector3, nad: Vector3, nbc:
 		colors.append(shade_color(col, n) if shade else col)
 
 
+## Triangle lit by given normals at its corners.
+func tri_lit(a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc: Vector3, col: Color) -> void:
+	verts.append_array([a, b, c])
+	normals.append_array([na, nb, nc])
+	for n: Vector3 in [na, nb, nc]:
+		colors.append(shade_color(col, n) if shade else col)
+
+
 ## Axis-aligned (in the given basis) box around center.
 func box(center: Vector3, size: Vector3, col: Color, basis := Basis.IDENTITY) -> void:
 	var h := size * 0.5

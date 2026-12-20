@@ -4,7 +4,8 @@ extends Node3D
 ## its collision, the animated drawbridge leaves and tunnels: where the road
 ## dips below the ground an open cut with retaining walls, a portal and a
 ## rectangular tube (walls like the ramps, ceiling striped like the road)
-## that turns and banks with the road, lit by lamps along the ceiling.
+## that turns and banks with the road, lit by lamps along the ceiling. Loops
+## and corkscrews below the ground: see Excavation.
 
 const LAYER_ROAD := 1
 const LAYER_WALL := 2
@@ -17,6 +18,7 @@ const DECK_THICKNESS := 0.8
 const TUNNEL_LIGHT_LAYER := 2
 ## Inside the tunnel colours are darker (daylight only through the portals).
 const TUNNEL_DIM := 0.45
+const WALL_FOOT := 0.1            # see _tunnel_piece
 const LAMP_SPACING := 12          # samples (m) between ceiling lamps
 const LIGHT_SPACING := 24         # samples (m) between real lights
 const LAMP_COLOR := Color(1.0, 0.92, 0.72)
@@ -42,6 +44,7 @@ var _stripe := PackedByteArray()      # per sample: 0 = dark, 1 = light
 ## Editor: tunnel walls, ceilings and cut walls are built see-through into
 ## this kit (null in the game).
 var _glass: MeshKit
+var _clip: TubeClip                   # tunnels around loops, else null
 
 
 
@@ -98,9 +101,15 @@ func _wall_color(i: int) -> Color:
 	return Palette.WALL_LIGHT if _stripe[i] == 0 else Palette.WALL
 
 
+## Height of the ground under segment i.
+func _base_y(i: int) -> float:
+	return minf(path.base_y[i], path.base_y[(i + 1) % path.n])
+
+
 func _wall(kit: MeshKit, faces: PackedVector3Array, a: Vector3, b: Vector3, i: int) -> void:
-	var ag := Vector3(a.x, 0.0, a.z)
-	var bg := Vector3(b.x, 0.0, b.z)
+	var y := _base_y(i)
+	var ag := Vector3(a.x, y, a.z)
+	var bg := Vector3(b.x, y, b.z)
 	kit.quad(a, b, bg, ag, _wall_color(i))
 	faces.append_array([a, b, bg, a, bg, ag])
 
@@ -112,11 +121,16 @@ func _build_static() -> void:
 	var wall_faces := PackedVector3Array()
 	# a vertical wall (pit, jump; path.step) is built upright by every kind
 	# of segment: open road, deck, cut and tunnel
+	_clip = TubeClip.new(path) if not path.tubes.is_empty() else null
 	for i in path.n:
 		if _is_tunnel_segment(i) or _is_cut_segment(i):
 			_emit_tunnel_segment(tkit, road_faces, wall_faces, i)
 		else:
 			_emit_segment(kit, road_faces, wall_faces, i)
+
+	var floor_faces := PackedVector3Array()
+	for e in path.excavations:
+		e.emit(path, _glass if _glass != null else kit, wall_faces, floor_faces)
 
 	var mi := kit.build_instance()
 	mi.name = "TrackMesh"
@@ -136,6 +150,8 @@ func _build_static() -> void:
 	if _glass == null:
 		add_child(_static_body("RoadBody", road_faces, LAYER_ROAD))
 		add_child(_static_body("WallBody", wall_faces, LAYER_WALL))
+		if not floor_faces.is_empty():
+			add_child(_static_body("PitFloor", floor_faces, LAYER_GROUND))
 
 
 ## Road quad with the white edge strips (as wide as in the tunnels) + side
@@ -162,11 +178,11 @@ func _emit_segment(kit: MeshKit, road_faces: PackedVector3Array, wall_faces: Pac
 		_road_piece(kit, road_faces, wall_faces, [li, li_, ri_, ri], [lj, lj_, rj_, rj], i)
 		if path.deck[i] == 1:
 			if path.deck[j] == 0 and path.road[j] == 1:
-				_cap(kit, wall_faces, lj, rj)      # wall starts again: close it
+				_cap(kit, wall_faces, lj, rj, i)      # wall starts again: close it
 		elif path.road[j] == 0 or path.deck[j] == 1:
-			_cap(kit, wall_faces, lj, rj)
+			_cap(kit, wall_faces, lj, rj, i)
 	elif path.road[j] == 1:
-		_cap(kit, wall_faces, lj, rj)
+		_cap(kit, wall_faces, lj, rj, i)
 
 
 ## Road between two cross-sections a and b [outer left, road left, road
@@ -193,6 +209,7 @@ func _road_piece(kit: MeshKit, road_faces: PackedVector3Array, wall_faces: Packe
 func _twisted_piece(kit: MeshKit, road_faces: PackedVector3Array, wall_faces: PackedVector3Array, a: Array, b: Array, i: int) -> void:
 	var ua := path.up[i]
 	var ub := path.up[(i + 1) % path.n]
+	var base := _base_y(i)
 	for k in TWIST_STEPS:
 		var t0 := float(k) / TWIST_STEPS
 		var t1 := float(k + 1) / TWIST_STEPS
@@ -219,8 +236,8 @@ func _twisted_piece(kit: MeshKit, road_faces: PackedVector3Array, wall_faces: Pa
 			var pb := []
 			var qb := []
 			for c in [0, 3]:
-				pb.append(((p[c] as Vector3) + d0).lerp(Vector3(p[c].x, 0.0, p[c].z), h0))
-				qb.append(((q[c] as Vector3) + d1).lerp(Vector3(q[c].x, 0.0, q[c].z), h1))
+				pb.append(((p[c] as Vector3) + d0).lerp(Vector3(p[c].x, base, p[c].z), h0))
+				qb.append(((q[c] as Vector3) + d1).lerp(Vector3(q[c].x, base, q[c].z), h1))
 			for c in 2:
 				var top0: Vector3 = p[c * 3]
 				var top1: Vector3 = q[c * 3]
@@ -249,10 +266,10 @@ static func _haunch_depth(w: float) -> float:
 	return 1.0 - sqrt(maxf(1.0 - w * w, 0.0))
 
 
-func _twisted_quads(kit: MeshKit, li: Vector3, lj: Vector3, rj: Vector3, ri: Vector3, ni: Vector3, nj: Vector3, col: Color) -> void:
-	for c in TWIST_COLUMNS:
-		var u0 := float(c) / TWIST_COLUMNS
-		var u1 := float(c + 1) / TWIST_COLUMNS
+func _twisted_quads(kit: MeshKit, li: Vector3, lj: Vector3, rj: Vector3, ri: Vector3, ni: Vector3, nj: Vector3, col: Color, columns := TWIST_COLUMNS) -> void:
+	for c in columns:
+		var u0 := float(c) / columns
+		var u1 := float(c + 1) / columns
 		kit.quad_lit(li.lerp(ri, u0), lj.lerp(rj, u0), lj.lerp(rj, u1), li.lerp(ri, u1), ni, nj, col)
 
 
@@ -316,7 +333,8 @@ func _emit_step(kit: MeshKit, road_faces: PackedVector3Array, wall_faces: Packed
 	var high: Array = before if down else after
 	var low: Array = after if down else before
 	if floor_before or floor_after:
-		low = high.map(func(v): return Vector3(v.x, 0.0, v.z))
+		var base := _base_y(i)
+		low = high.map(func(v): return Vector3(v.x, base, v.z))
 	kit.quad(high[0], high[3], low[3], low[0], Palette.JUMP_WALL)
 	wall_faces.append_array([high[0], high[3], low[3], high[0], low[3], low[0]])
 
@@ -331,7 +349,7 @@ func _is_tunnel_segment(i: int) -> bool:
 ## ground, no roof.
 func _is_cut_segment(i: int) -> bool:
 	var j := (i + 1) % path.n
-	return not _is_tunnel_segment(i) and (path.cut[i] == 1 or path.cut[j] == 1 or path.tunnel[i] == 1 or path.tunnel[j] == 1)
+	return path.dug[i] == 0 and path.dug[j] == 0 and not _is_tunnel_segment(i) and (path.cut[i] == 1 or path.cut[j] == 1 or path.tunnel[i] == 1 or path.tunnel[j] == 1)
 
 
 func _emit_tunnel_segment(kit: MeshKit, road_faces: PackedVector3Array, wall_faces: PackedVector3Array, i: int) -> void:
@@ -366,6 +384,19 @@ func _emit_tunnel_segment(kit: MeshKit, road_faces: PackedVector3Array, wall_fac
 			var wk := _glass if _glass != null else kit
 			wk.quad(high[4], high[5], low[5], low[4], Palette.WALL.darkened(TUNNEL_DIM))
 			wall_faces.append_array([high[4], high[5], low[5], high[4], low[5], low[4]])
+	elif inside and path.pieces[path.piece_of[i]]["type"] == "K":
+		# twisted: cut finer (TWIST_STEPS)
+		var a := sa
+		var ua := ui
+		for k in range(1, TWIST_STEPS + 1):
+			var t := float(k) / TWIST_STEPS
+			var b := []
+			for c in sa.size():
+				b.append((sa[c] as Vector3).lerp(sb[c], t))
+			var ub := ui.slerp(uj, t)
+			_tunnel_piece(kit, road_faces, wall_faces, a, b, ua, ub, inside, i)
+			a = b
+			ua = ub
 	else:
 		_tunnel_piece(kit, road_faces, wall_faces, sa, sb, ui, uj, inside, i)
 	if not inside:
@@ -383,31 +414,70 @@ func _emit_tunnel_segment(kit: MeshKit, road_faces: PackedVector3Array, wall_fac
 ## to the ground.
 func _tunnel_piece(kit: MeshKit, road_faces: PackedVector3Array, wall_faces: PackedVector3Array, a: Array, b: Array, ua: Vector3, ub: Vector3, inside: bool, i: int) -> void:
 	var dim := TUNNEL_DIM if inside else 0.0
-	_road_quads(kit, a[1], b[1], b[2], a[2], _road_color(i).darkened(dim))
-	kit.quad(a[0], b[0], b[1], a[1], Palette.WALL_EDGE)   # pure white, also inside
-	kit.quad(a[2], b[2], b[3], a[3], Palette.WALL_EDGE)   # pure white, also inside
-	_road_faces(road_faces, a[1], b[1], b[2], a[2])
+	var twisted: bool = inside and path.pieces[path.piece_of[i]]["type"] == "K"
+	if inside and path.loop_mask[i] == 1:
+		# (lit from below like every road, see quad())
+		_twisted_quads(kit, a[1], b[1], b[2], a[2], -ua, -ub, _road_color(i).darkened(dim), TWIST_COLUMNS if twisted else ROAD_COLUMNS)
+	else:
+		_road_quads(kit, a[1], b[1], b[2], a[2], _road_color(i).darkened(dim))
+	# the edge strips: pure white, also inside
+	_tunnel_side(kit, PackedVector3Array(), a[0], b[0], b[1], a[1], Palette.WALL_EDGE, i, TubeClip.EDGE)
+	_tunnel_side(kit, PackedVector3Array(), a[2], b[2], b[3], a[3], Palette.WALL_EDGE, i, TubeClip.EDGE)
+	_road_faces(road_faces, a[1], b[1], b[2], a[2], TWIST_COLUMNS if twisted else ROAD_COLUMNS)
 	road_faces.append_array([a[0], b[0], b[1], a[0], b[1], a[1], a[2], b[2], b[3], a[2], b[3], a[3]])
 	var wk := _glass if _glass != null else kit     # walls (see-through in the editor)
 	if inside:
 		var wall := _wall_color(i).darkened(TUNNEL_DIM)
-		wk.quad(a[0], b[0], b[4], a[4], wall)
-		wk.quad(a[3], b[3], b[5], a[5], wall)
-		wk.quad(a[4], b[4], b[5], a[5], _road_color(i).darkened(TUNNEL_DIM))   # ceiling
+		# around loops the walls go on a little under the road, where a
+		# neighbouring tube looks at them from outside
+		var foot := WALL_FOOT if _clip != null and _clip.beside(i) else 0.0
+		var da := ua * foot
+		var db := ub * foot
+		if foot > 0.0:
+			# where the wall is left out the road's edge needs a face
+			wk.quad(a[0], b[0], b[0] - db, a[0] - da, Palette.WALL_EDGE)
+			wk.quad(a[3], b[3], b[3] - db, a[3] - da, Palette.WALL_EDGE)
+		_tunnel_side(wk, wall_faces, a[0] - da, b[0] - db, b[4] + db, a[4] + da, wall, i, TubeClip.WALL)
+		_tunnel_side(wk, wall_faces, a[3] - da, b[3] - db, b[5] + db, a[5] + da, wall, i, TubeClip.WALL)
+		_tunnel_side(wk, wall_faces, a[4], b[4], b[5], a[5], _road_color(i).darkened(TUNNEL_DIM), i, TubeClip.CEILING)   # ceiling
 		# roof top (under the ground, unseen): casts the tunnel's shadow
 		if _glass == null:
 			var lift_a: Vector3 = ua * TrackPath.TUNNEL_ROOF
 			var lift_b: Vector3 = ub * TrackPath.TUNNEL_ROOF
-			kit.quad(a[4] + lift_a, b[4] + lift_b, b[5] + lift_b, a[5] + lift_a, Palette.WALL)
-		wall_faces.append_array([a[0], b[0], b[4], a[0], b[4], a[4],
-			a[3], b[3], b[5], a[3], b[5], a[5],
-			a[4], b[4], b[5], a[4], b[5], a[5]])
+			_tunnel_side(kit, PackedVector3Array(), a[4] + lift_a, b[4] + lift_b, b[5] + lift_b, a[5] + lift_a, Palette.WALL, i, TubeClip.CEILING)
 		return
 	# open cut: the tunnel walls go on, tilted with the banking as in the
 	# tunnel, and end where they reach the ground; a road edge above the
 	# ground gets a wall down to it instead
 	_cut_wall(kit, wall_faces, a[0], b[0], ua, ub, i)
 	_cut_wall(kit, wall_faces, a[3], b[3], ua, ub, i)
+
+
+## A part of a tunnel (TubeClip.WALL ..) in segment i, less what would stand in a
+## neighbouring part of the same loop (TubeClip). Around loops and corkscrews
+## it is lit as the curved surface it stands for, not by its flat pieces.
+func _tunnel_side(kit: MeshKit, faces: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color, i: int, kind: int) -> void:
+	var j := (i + 1) % path.n
+	var curved := path.loop_mask[i] == 1
+	var ni := path.right[i] if kind == TubeClip.WALL else -path.up[i]
+	var nj := path.right[j] if kind == TubeClip.WALL else -path.up[j]
+	for t in [[a, b, c], [a, c, d]]:
+		var left: Array[PackedVector3Array] = [PackedVector3Array(t)]
+		if _clip != null:
+			left = _clip.rest(i, left[0], kind)
+		for p in left:
+			for k in range(1, p.size() - 1):
+				if curved:
+					var nn := []
+					for q: Vector3 in [p[0], p[k], p[k + 1]]:
+						# how far from sample i to j
+						var di := absf((q - path.center[i]).dot(path.forward[i]))
+						var dj := absf((q - path.center[j]).dot(path.forward[j]))
+						nn.append(ni.lerp(nj, di / maxf(di + dj, 1e-4)).normalized())
+					kit.tri_lit(p[0], p[k], p[k + 1], nn[0], nn[1], nn[2], col)
+				else:
+					kit.tri(p[0], p[k], p[k + 1], col)
+				faces.append_array([p[0], p[k], p[k + 1]])
 
 
 ## Wall of an open cut from the road edge a-b along the tunnel's up vectors
@@ -498,9 +568,10 @@ func _slab(kit: MeshKit, faces: PackedVector3Array, li: Vector3, lj: Vector3, ri
 	faces.append_array([li, lj, lbj, li, lbj, lbi, ri, rj, rbj, ri, rbj, rbi, lbi, lbj, rbj, lbi, rbj, rbi])
 
 
-func _cap(kit: MeshKit, faces: PackedVector3Array, l: Vector3, r: Vector3) -> void:
-	var lg := Vector3(l.x, 0.0, l.z)
-	var rg := Vector3(r.x, 0.0, r.z)
+func _cap(kit: MeshKit, faces: PackedVector3Array, l: Vector3, r: Vector3, i: int) -> void:
+	var y := _base_y(i)
+	var lg := Vector3(l.x, y, l.z)
+	var rg := Vector3(r.x, y, r.z)
 	kit.quad(l, r, rg, lg, Palette.WALL)
 	faces.append_array([l, r, rg, l, rg, lg])
 
