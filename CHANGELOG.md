@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/Tachy/Stunt-Track-Racer-VR/compare/v0.5.0...v0.5.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* force feedback without the engine vibration ([942b307](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/942b3079f031728ce8f70a7ea4164c924f932123))
+
 ## [0.5.0](https://github.com/Tachy/Stunt-Track-Racer-VR/compare/v0.4.0...v0.5.0) (2026-12-20)
 
 
