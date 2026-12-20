@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -2042,6 +2042,39 @@ func test_corkscrew() -> void:
 			for i in range(int(p.pieces[1]["i0"]) - 5, int(p.pieces[1]["i1"]) + 5):
 				kink = maxf(kink, rad_to_deg(p.up[i].angle_to(p.up[i + 1])))
 			check(p.pieces[2]["type"] == "R" and kink < 8.0, "%s: straight into a curve (%.1f deg/m)" % [what, kink])
+
+
+## The road surface (collision) is straight across everywhere in a corkscrew:
+## no face stands out from the line between the two edges.
+func test_corkscrew_flat_across() -> void:
+	for side in [1, -1]:
+		var p := TrackPath.new(_corkscrew_oval(Corkscrew.L_MIN, side).to_def("t"))
+		var node := TrackNode.new().build(p)
+		var faces: PackedVector3Array = node.get_node("RoadBody").get_child(0).shape.get_faces()
+		var k: Dictionary = p.pieces[1]
+		var worst := 0.0
+		var seen := 0
+		for f in range(0, faces.size(), 3):
+			for e in 3:      # middles of the edges of the faces
+				var at := (faces[f + e] + faces[f + (e + 1) % 3]) * 0.5
+				var i := p.nearest(at)
+				if i < int(k["i0"]) + 1 or i >= int(k["i1"]) - 1:
+					continue
+				var rel := at - p.center[i]
+				var j := i + 1 if rel.dot(p.forward[i]) >= 0.0 else i - 1
+				# share of the way from i to j where the cross-section through the point is
+				var t := 0.5
+				for step in 12:
+					var c := p.center[i].lerp(p.center[j], t)
+					var r := p.right[i].lerp(p.right[j], t)
+					var along := p.center[j] - p.center[i]
+					t += (at - c - r * (at - c).dot(r) / r.length_squared()).dot(along) / along.length_squared()
+				var mid := p.center[i].lerp(p.center[j], t)
+				var across := p.right[i].lerp(p.right[j], t).normalized()
+				worst = maxf(worst, absf((at - mid).dot(across.cross(p.forward[i]).normalized())))
+				seen += 1
+		check(seen > 500 and worst < 0.008, "corkscrew %s: flat across (%.1f mm)" % ["right" if side > 0 else "left", worst * 1000.0])
+		node.free()
 
 
 func test_corkscrew_editor() -> void:

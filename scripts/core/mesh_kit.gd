@@ -94,6 +94,14 @@ func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color) -> void:
 	tri(a, c, d, col)
 
 
+## Quad lit by given normals: nad at a and d, nbc at b and c.
+func quad_lit(a: Vector3, b: Vector3, c: Vector3, d: Vector3, nad: Vector3, nbc: Vector3, col: Color) -> void:
+	verts.append_array([a, b, c, a, c, d])
+	normals.append_array([nad, nbc, nbc, nad, nbc, nad])
+	for n: Vector3 in [nad, nbc, nbc, nad, nbc, nad]:
+		colors.append(shade_color(col, n) if shade else col)
+
+
 ## Axis-aligned (in the given basis) box around center.
 func box(center: Vector3, size: Vector3, col: Color, basis := Basis.IDENTITY) -> void:
 	var h := size * 0.5

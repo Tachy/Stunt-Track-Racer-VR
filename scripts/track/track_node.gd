@@ -27,6 +27,11 @@ const STRIPE_MAX := 40.0
 ## the whole width is folded along its diagonal where the road twists into or
 ## out of a banked curve - a bump of up to 6 cm every metre under the wheels.
 const ROAD_COLUMNS := 8
+## In a corkscrew the road twists up to 6 degrees a metre: strips as above
+## would bulge by 3 cm (a left one upwards, a right one downwards), so there
+## it is cut finer, across and along every segment.
+const TWIST_COLUMNS := 16
+const TWIST_STEPS := 4
 ## Opacity of the tunnel walls, ceiling and cut walls in the editor.
 const SEE_THROUGH_ALPHA := 0.3
 
@@ -168,6 +173,9 @@ func _emit_segment(kit: MeshKit, road_faces: PackedVector3Array, wall_faces: Pac
 ## right, outer right] of segment i: the road, the white edge strips, its
 ## collision and walls down to the ground (a deck: a slab).
 func _road_piece(kit: MeshKit, road_faces: PackedVector3Array, wall_faces: PackedVector3Array, a: Array, b: Array, i: int) -> void:
+	if path.pieces[path.piece_of[i]]["type"] == "K":
+		_twisted_piece(kit, road_faces, wall_faces, a, b, i)
+		return
 	_road_quads(kit, a[1], b[1], b[2], a[2], _road_color(i))
 	kit.quad(a[0], b[0], b[1], a[1], Palette.WALL_EDGE)
 	kit.quad(a[2], b[2], b[3], a[3], Palette.WALL_EDGE)
@@ -177,6 +185,48 @@ func _road_piece(kit: MeshKit, road_faces: PackedVector3Array, wall_faces: Packe
 	else:
 		_wall(kit, wall_faces, a[0], b[0], i)
 		_wall(kit, wall_faces, a[3], b[3], i)
+
+
+## The same in a corkscrew, cut finer. Every cross-section is lit evenly (by
+## the road's "up" in its middle): lit by its faces, the twisted road looks
+## curved across although it is straight.
+func _twisted_piece(kit: MeshKit, road_faces: PackedVector3Array, wall_faces: PackedVector3Array, a: Array, b: Array, i: int) -> void:
+	var ua := path.up[i]
+	var ub := path.up[(i + 1) % path.n]
+	for k in TWIST_STEPS:
+		var t0 := float(k) / TWIST_STEPS
+		var t1 := float(k + 1) / TWIST_STEPS
+		var n0 := ua.slerp(ub, t0)
+		var n1 := ua.slerp(ub, t1)
+		var p := []
+		var q := []
+		for c in 4:
+			p.append((a[c] as Vector3).lerp(b[c], t0))
+			q.append((a[c] as Vector3).lerp(b[c], t1))
+		kit.quad_lit(p[0], q[0], q[1], p[1], n0, n1, Palette.WALL_EDGE)
+		kit.quad_lit(p[2], q[2], q[3], p[3], n0, n1, Palette.WALL_EDGE)
+		_twisted_quads(kit, p[1], q[1], q[2], p[2], n0, n1, _road_color(i))
+		_road_faces(road_faces, p[0], q[0], q[3], p[3], TWIST_COLUMNS)
+		if path.deck[i] == 1:
+			var d0 := ua.lerp(ub, t0) * DECK_THICKNESS
+			var d1 := ua.lerp(ub, t1) * DECK_THICKNESS
+			var wall := _wall_color(i)
+			kit.quad(p[0], q[0], q[0] - d1, p[0] - d0, wall)
+			kit.quad(p[3], q[3], q[3] - d1, p[3] - d0, wall)
+			_twisted_quads(kit, p[0] - d0, q[0] - d1, q[3] - d1, p[3] - d0, n0, n1, wall.darkened(0.3))
+			_road_faces(wall_faces, p[0] - d0, q[0] - d1, q[3] - d1, p[3] - d0, TWIST_COLUMNS)
+			for c in [0, 3]:
+				wall_faces.append_array([p[c], q[c], q[c] - d1, p[c], q[c] - d1, p[c] - d0])
+	if path.deck[i] == 0:
+		_wall(kit, wall_faces, a[0], b[0], i)
+		_wall(kit, wall_faces, a[3], b[3], i)
+
+
+func _twisted_quads(kit: MeshKit, li: Vector3, lj: Vector3, rj: Vector3, ri: Vector3, ni: Vector3, nj: Vector3, col: Color) -> void:
+	for c in TWIST_COLUMNS:
+		var u0 := float(c) / TWIST_COLUMNS
+		var u1 := float(c + 1) / TWIST_COLUMNS
+		kit.quad_lit(li.lerp(ri, u0), lj.lerp(rj, u0), lj.lerp(rj, u1), li.lerp(ri, u1), ni, nj, col)
 
 
 ## The cross-sections at a wall in step segment i (a at sample i, b at
@@ -206,10 +256,10 @@ func _road_quads(kit: MeshKit, li: Vector3, lj: Vector3, rj: Vector3, ri: Vector
 
 
 ## Collision of the same surface (strips as in _road_quads).
-func _road_faces(faces: PackedVector3Array, li: Vector3, lj: Vector3, rj: Vector3, ri: Vector3) -> void:
-	for c in ROAD_COLUMNS:
-		var u0 := float(c) / ROAD_COLUMNS
-		var u1 := float(c + 1) / ROAD_COLUMNS
+func _road_faces(faces: PackedVector3Array, li: Vector3, lj: Vector3, rj: Vector3, ri: Vector3, columns := ROAD_COLUMNS) -> void:
+	for c in columns:
+		var u0 := float(c) / columns
+		var u1 := float(c + 1) / columns
 		var a := li.lerp(ri, u0)
 		var b := lj.lerp(rj, u0)
 		var d := li.lerp(ri, u1)
