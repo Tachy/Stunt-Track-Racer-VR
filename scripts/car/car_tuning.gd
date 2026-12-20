@@ -63,11 +63,3 @@ extends Resource
 
 static func standard() -> CarTuning:
 	return CarTuning.new()
-
-
-static func super_league() -> CarTuning:
-	var t := CarTuning.new()
-	t.engine_torque = 626.8
-	t.final_drive = 4.881               # 172 km/h, 230 km/h with boost
-	t.brake_force = 15000.0
-	return t

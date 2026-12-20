@@ -82,7 +82,7 @@ every 100 ms.
 else an index into the computer drivers (`scripts/ai/drivers.gd`), whose name
 and colour the game knows itself.
 
-`rules` (set by whoever offers or creates the race, passed on as it comes): bit 0 super league, bit 1 flight pitch assist off.
+`rules` (set by whoever offers or creates the race, passed on as it comes): bit 0 super league (reserved: the game has one car class now and sends 0, also for `u8 super` in the events), bit 1 flight pitch assist off.
 
 ### Leaderboards
 The server keeps the best 100 laps of every built-in track, for the standard

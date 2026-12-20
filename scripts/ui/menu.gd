@@ -162,7 +162,7 @@ func open(s: String) -> void:
 	if s == "board":
 		_online_msg = ""
 		_online_connect()
-		Net.board.ask_list(_practice_ids()[_practice_track], _practice_super())
+		Net.board.ask_list(_practice_ids()[_practice_track])
 	if s == "online":
 		_online_msg = ""
 		_online_connect()
@@ -325,8 +325,6 @@ func _screen_league(sc: PixelScreen) -> void:
 		GameState.save_game()
 	var div := lg.player_division()
 	var title := Lang.t("SEASON %d  -  DIVISION %d") % [lg.season, div]
-	if lg.super_active():
-		title += "  (SUPER LEAGUE)"
 	sc.text_centered(90, title, Palette.LIGHT_BLUE, 4.0)
 	var y := 150
 	for d in 4:
@@ -369,24 +367,17 @@ func _screen_practice(sc: PixelScreen) -> void:
 		items.append({"label": Lang.t("GHOST: ") + _ghost_label(id), "side": _side_ghost})
 	if TrackLibrary.ORDER.has(id):
 		items.append({"label": Lang.t("LEADERBOARD"), "do": func(): open("board")})
-	if GameState.super_unlocked():
-		items.append({"label": Lang.t("SUPER LEAGUE: ") + (Lang.t("YES") if GameState.practice_super else Lang.t("NO")),
-			"side": _side_super})
 	items.append_array([
 		{"label": "START", "do": _act_practice_start},
 		{"label": Lang.t("BACK"), "do": func(): open("main")},
 	])
 
 
-func _practice_super() -> bool:
-	return GameState.practice_super and GameState.super_unlocked()
-
-
 ## Whose lap drives along.
 func _ghost_label(id: String) -> String:
 	if not Settings.ghost:
 		return Lang.t("OFF")
-	if Net.board.ghost_drive(id, _practice_super()):
+	if Net.board.ghost_drive(id):
 		return "%s %s" % [Net.board.ghost["name"], Dashboard.fmt_time(Net.board.ghost["time"])]
 	return Lang.t("OWN BEST LAP")
 
@@ -397,7 +388,7 @@ func _screen_board(sc: PixelScreen) -> void:
 	var id: String = _practice_ids()[_practice_track]
 	var l := Net.board.list
 	var lines: Array = l.get("lines", [])
-	sc.text_centered(80, "%s: %s%s" % [Lang.t("LEADERBOARD"), TrackLibrary.display_name(id), "  SUPER" if _practice_super() else ""], Palette.LIGHT_BLUE, 3.6)
+	sc.text_centered(80, "%s: %s" % [Lang.t("LEADERBOARD"), TrackLibrary.display_name(id)], Palette.LIGHT_BLUE, 3.6)
 	var text := ""
 	if _online_msg != "":
 		text = _online_msg
@@ -521,13 +512,11 @@ func _cars_on(id: String) -> int:
 
 ## Best lap with its medal, and the medal times, of the practice track.
 func _best_lines(sc: PixelScreen, id: String) -> void:
-	var sup := GameState.practice_super and GameState.super_unlocked()
-	var key := "%s %s" % [id, sup]
-	if _best_of != key:
-		_best_of = key
+	if _best_of != id:
+		_best_of = id
 		_best_def = TrackLibrary.get_def(id)
-		_best_time = LapRecords.load_best(id, _best_def, sup).get("time", -1.0)
-	var gold := LapRecords.gold_time(id, _best_def, sup)
+		_best_time = LapRecords.load_best(id, _best_def).get("time", -1.0)
+	var gold := LapRecords.gold_time(id, _best_def)
 	var m := LapRecords.medal(_best_time, gold)
 	var best := Lang.t("YOUR BEST LAP: ") + Dashboard.fmt_time(_best_time)
 	if m > 0:
@@ -539,7 +528,7 @@ func _best_lines(sc: PixelScreen, id: String) -> void:
 		for k in 3:
 			var t := "%s %s" % [Lang.t(LapRecords.MEDAL_NAMES[3 - k]), Dashboard.fmt_time(l[k])]
 			sc.text(PX.x * (2 * k + 1) / 6.0 - PixelFont.text_width(t, 3.0) * 0.5, 280, t, LapRecords.MEDAL_COLORS[3 - k], 3.0)
-	elif gold < 0.0 and MedalRun.want(id, _best_def, sup):
+	elif gold < 0.0 and MedalRun.want(id, _best_def):
 		sc.text_centered(280, Lang.t("MEDAL TIMES: THE COMPUTER IS DRIVING ..."), Palette.ROAD_DARK, 2.6)
 	else:
 		sc.text_centered(280, Lang.t("NO MEDAL TIMES FOR THIS TRACK"), Palette.ROAD_DARK, 2.6)
@@ -636,8 +625,6 @@ func _screen_online(sc: PixelScreen) -> void:
 		var o: Dictionary = offers[k]
 		var known := _can_race(o["track"])
 		var label := "%s  %s  %d/%d" % [str(o["name"]).left(12), offer_track_name(o["track"]), o["players"], o["size"]]
-		if o["super"]:
-			label += "  SUPER"
 		if not o.get("pitch_assist", true):
 			label += "  " + Lang.t("NO PITCH ASSIST")
 		var row := {"label": label, "offer": o, "color": o["color"], "do": _act_take.bind(o)}
@@ -1236,7 +1223,7 @@ func _act_new_league() -> void:
 
 
 func _act_practice_start() -> void:
-	start_race.emit(GameState.practice_request(_practice_ids()[_practice_track], Settings.opponents, GameState.practice_super))
+	start_race.emit(GameState.practice_request(_practice_ids()[_practice_track], Settings.opponents))
 
 
 func _practice_ids() -> Array:
@@ -1260,7 +1247,7 @@ func _act_offer() -> void:
 		return
 	_online_msg = ""
 	var id: String = _online_ids()[_online_track]
-	Net.offer(id, GameState.league != null and GameState.league.super_active(), Settings.pitch_assist, _cars_on(id), Settings.online_fill)
+	Net.offer(id, Settings.pitch_assist, _cars_on(id), Settings.online_fill)
 	_refresh()
 
 
@@ -1484,11 +1471,6 @@ func _side_ghost(_d: int) -> void:
 	else:
 		Settings.ghost = not Settings.ghost
 	Settings.save_settings()
-
-
-func _side_super(_d: int) -> void:
-	Net.board.ghost = {}
-	GameState.practice_super = not GameState.practice_super
 
 
 func _side_tilt(d: int) -> void:

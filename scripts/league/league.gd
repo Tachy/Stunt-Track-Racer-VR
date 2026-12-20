@@ -4,8 +4,6 @@ extends RefCounted
 ## division rivals on both division tracks (4 races); the rivals' race
 ## against each other and all other divisions are simulated.
 ## Win = 2 points, fastest lap = 1 point. Top driver goes up, bottom down.
-## Winning Division 1 unlocks the Super League (faster cars); league races
-## use it while the player is in Division 1, practice by choice.
 
 const PLAYER := -1
 const WIN_POINTS := 2
@@ -17,7 +15,6 @@ var points := {}
 var season := 1
 var schedule: Array = []     # [{track, opponent}]
 var race_index := 0
-var super_league := false   # unlocked (see super_active)
 var holes := 0
 var last_season_report := ""
 
@@ -34,11 +31,6 @@ func player_division() -> int:
 		if PLAYER in divisions[d]:
 			return d + 1
 	return 4
-
-
-## League races run with Super League cars: unlocked and in Division 1.
-func super_active() -> bool:
-	return super_league and player_division() == 1
 
 
 func rivals() -> Array:
@@ -160,9 +152,7 @@ func finish_season(rng: RandomNumberGenerator = null) -> String:
 	var player_pos: int = table[pdiv].find(PLAYER) + 1
 	report = Lang.t("SEASON %d: PLACE %d IN DIVISION %d") % [season, player_pos, pdiv + 1]
 	if player_won_div1:
-		if not super_league:
-			report += Lang.t(" - SUPER LEAGUE UNLOCKED!")
-		super_league = true
+		report += Lang.t(" - DIVISION 1 WON!")
 	elif player_pos == 1 and pdiv > 0:
 		report += Lang.t(" - PROMOTED!")
 	elif player_pos == 3 and pdiv < 3:
@@ -179,7 +169,7 @@ func to_dict() -> Dictionary:
 	for k in points:
 		pts[str(k)] = points[k]
 	return {"divisions": divisions, "points": pts, "season": season, "schedule": schedule,
-		"race_index": race_index, "super": super_league, "holes": holes, "report": last_season_report}
+		"race_index": race_index, "holes": holes, "report": last_season_report}
 
 
 static func from_dict(d: Dictionary) -> League:
@@ -199,7 +189,6 @@ static func from_dict(d: Dictionary) -> League:
 		tid = TrackLibrary.LEGACY_IDS.get(tid, tid)
 		l.schedule.append({"track": tid, "opponent": int(r["opponent"])})
 	l.race_index = int(d.get("race_index", 0))
-	l.super_league = bool(d.get("super", false))
 	l.holes = int(d.get("holes", 0))
 	l.last_season_report = str(d.get("report", ""))
 	return l

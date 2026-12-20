@@ -11,7 +11,7 @@ func _init() -> void:
 	var tests := [
 		"test_cockpit_half_pitch", "test_cockpit_half_roll", "test_cockpit_extremes",
 		"test_recenter", "test_examples_install", "test_tracks_closed", "test_track_heights", "test_track_mesh",
-		"test_lap_tracker", "test_recovery", "test_bridge", "test_fallen_on_bridge", "test_below_road", "test_damage", "test_league", "test_super_league_division_1",
+		"test_lap_tracker", "test_recovery", "test_bridge", "test_fallen_on_bridge", "test_below_road", "test_damage", "test_league", "test_division_1_won",
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
@@ -353,22 +353,21 @@ func test_league() -> void:
 	check(l.player_division() == 4, "relegated back to div 4")
 
 
-## Super League cars only in Division 1 once unlocked.
-func test_super_league_division_1() -> void:
+## Winning Division 1 is told; the car stays the same.
+func test_division_1_won() -> void:
 	var l := League.new_game()
 	l.divisions = [[0, League.PLAYER, 2], [1, 3, 4], [5, 6, 7], [8, 9, 10]]
 	l.start_season()
-	check(not l.super_active(), "not unlocked: no Super League")
 	for i in 4:
 		l.record_player_race({"won": true, "player_fastest": true})
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1
 	l.finish_season(rng)
-	check(l.super_league and l.super_active(), "Division 1 won: Super League")
+	check(l.player_division() == 1 and Lang.t(" - DIVISION 1 WON!") in l.last_season_report, "Division 1 won: stays there, and is told")
 	for i in 4:
 		l.record_player_race({"won": false, "player_fastest": false})
 	l.finish_season(rng)
-	check(l.player_division() == 2 and l.super_league and not l.super_active(), "relegated: unlocked, but normal cars")
+	check(l.player_division() == 2, "relegated")
 
 
 func test_league_roundtrip() -> void:
@@ -959,25 +958,24 @@ func test_lap_records() -> void:
 	var other := def.duplicate(true)
 	other["heights"][0][1] = 8.5
 	check(LapRecords.track_hash(def) != LapRecords.track_hash(other), "another height: another track")
-	check(LapRecords.load_best("custom/x", def, false).is_empty(), "no record yet")
-	check(LapRecords.save_best("custom/x", def, false, 51.234, true, _test_drive()), "record saved")
-	var best := LapRecords.load_best("custom/x", def, false)
+	check(LapRecords.load_best("custom/x", def).is_empty(), "no record yet")
+	check(LapRecords.save_best("custom/x", def, 51.234, true, _test_drive()), "record saved")
+	var best := LapRecords.load_best("custom/x", def)
 	check(absf(best.get("time", 0.0) - 51.234) < 1e-6 and best["drive"].states.size() == 4, "record read back")
-	check(LapRecords.load_best("custom/x", def, true).is_empty(), "the Super League has its own")
-	check(LapRecords.load_best("custom/x", other, false).is_empty(), "none once the track has changed")
+	check(LapRecords.load_best("custom/x", other).is_empty(), "none once the track has changed")
 	LapRecords.rename("custom/x", "custom/y")
-	check(LapRecords.load_best("custom/x", def, false).is_empty() and not LapRecords.load_best("custom/y", def, false).is_empty(), "goes along when the track is renamed")
-	var f := FileAccess.open(LapRecords._best_path("custom/y", false), FileAccess.WRITE)
+	check(LapRecords.load_best("custom/x", def).is_empty() and not LapRecords.load_best("custom/y", def).is_empty(), "goes along when the track is renamed")
+	var f := FileAccess.open(LapRecords._best_path("custom/y"), FileAccess.WRITE)
 	f.store_string("{ broken")
 	f.close()
-	check(LapRecords.load_best("custom/y", def, false).is_empty(), "a damaged file: no record")
-	LapRecords.save_best("custom/y", def, false, 50.0, true, _test_drive())
+	check(LapRecords.load_best("custom/y", def).is_empty(), "a damaged file: no record")
+	LapRecords.save_best("custom/y", def, 50.0, true, _test_drive())
 	LapRecords.erase("custom/y")
-	check(LapRecords.load_best("custom/y", def, false).is_empty(), "gone with the track")
-	check(LapRecords.gold_time("custom/x", def, false) == -1.0, "medal time not known yet")
-	LapRecords.save_gold(def, false, 50.0)
-	check(LapRecords.gold_time("custom/x", def, false) == 50.0, "medal time kept (a whole number too)")
-	DirAccess.remove_absolute(LapRecords._gold_path(def, false))
+	check(LapRecords.load_best("custom/y", def).is_empty(), "gone with the track")
+	check(LapRecords.gold_time("custom/x", def) == -1.0, "medal time not known yet")
+	LapRecords.save_gold(def, 50.0)
+	check(LapRecords.gold_time("custom/x", def) == 50.0, "medal time kept (a whole number too)")
+	DirAccess.remove_absolute(LapRecords._gold_path(def))
 	DirAccess.remove_absolute(LapRecords.dir.path_join("medals"))
 	DirAccess.remove_absolute(LapRecords.dir)
 	LapRecords.dir = old_dir
@@ -990,7 +988,7 @@ func test_medal_times() -> void:
 	for id in TrackLibrary.ORDER:
 		var def := TrackLibrary.get_def(id)
 		check(MedalTimes.TIMES.get(id, {}).get("hash", "") == LapRecords.track_hash(def), "medal times of %s are up to date (else run tools/medal_times.gd)" % id)
-		check(LapRecords.gold_time(id, def, false) > 20.0 and LapRecords.gold_time(id, def, true) > 20.0, "medal times of %s" % id)
+		check(LapRecords.gold_time(id, def) > 20.0, "medal times of %s" % id)
 
 
 ## All notices waiting, in short: "3" = a player came (3 online), "ANN" = her offer.
@@ -2785,7 +2783,7 @@ func _drive_share(d: Drivetrain, v: float) -> float:
 ## flat, where it meets drag and rolling resistance, is reached in top gear.
 func test_wheel_force() -> void:
 	var r: float = CarModel.WHEEL_R[2]
-	var tops := [[CarTuning.standard(), 43.17, 58.11], [CarTuning.super_league(), 47.84, 63.97]]
+	var tops := [[CarTuning.standard(), 43.17, 58.11]]
 	for c in tops:
 		var t: CarTuning = c[0]
 		for boost in 2:

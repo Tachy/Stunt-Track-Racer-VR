@@ -4,7 +4,6 @@ class_name AiProfile
 ## the geometry: curve radius, crests, braking distances and jump speeds).
 
 const VMAX := 62.0
-const VMAX_SUPER := 70.0
 const LAT_ACCEL := 10.0
 ## deg/s of road twist the driver accepts (banking in/out of curves)
 const MAX_ROLL_RATE := 30.0
@@ -17,9 +16,9 @@ const ACCEL_PLAN := 3.0
 const LOOP_CAP := 1.04
 
 
-static func compute(path: TrackPath, super_league := false) -> PackedFloat32Array:
+static func compute(path: TrackPath) -> PackedFloat32Array:
 	var n := path.n
-	var vmax := VMAX_SUPER if super_league else VMAX
+	var vmax := VMAX
 	var v := PackedFloat32Array()
 	v.resize(n)
 	var twists := {}         # corkscrew piece -> entry speed
@@ -83,9 +82,9 @@ static func compute(path: TrackPath, super_league := false) -> PackedFloat32Arra
 
 ## Minimum speeds that must not be scaled down by driver skill:
 ## jump approaches and the drawbridge.
-static func floors(path: TrackPath, super_league := false) -> PackedFloat32Array:
+static func floors(path: TrackPath) -> PackedFloat32Array:
 	var n := path.n
-	var vmax := VMAX_SUPER if super_league else VMAX
+	var vmax := VMAX
 	var f := PackedFloat32Array()
 	f.resize(n)
 	var js := jumps(path)
@@ -334,5 +333,5 @@ static func jump_speed(path: TrackPath, i0: int, i1: int) -> float:
 	var dh := (p1.y - p0.y) + 0.4
 	var denom := 2.0 * cos(theta) * cos(theta) * (dist * tan(theta) - dh)
 	if denom <= 0.0:
-		return VMAX_SUPER
+		return VMAX
 	return sqrt(G * dist * dist / denom)

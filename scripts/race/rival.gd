@@ -41,12 +41,12 @@ var finish_time := -1.0       # race time at the end of the last lap
 var gone := false             # taken off the road for good
 
 
-func _init(r: Race, who: Dictionary, super_league: bool, is_remote: bool, at_s: float) -> void:
+func _init(r: Race, who: Dictionary, is_remote: bool, at_s: float) -> void:
 	race = r
 	driver = who
 	car = PlayerCar.new()
 	car.name = "Opponent"
-	var tuning := CarTuning.super_league() if super_league else CarTuning.standard()
+	var tuning := CarTuning.standard()
 	tuning.max_steer_deg = r.tuning.max_steer_deg
 	car.setup(tuning, 0)
 	r.add_child(car, true)

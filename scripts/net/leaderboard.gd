@@ -7,7 +7,7 @@ extends Node
 ## sent.json beside the best laps. Protocol: docs/net-protocol.md.
 
 signal list_changed                     # list
-signal placed(track: String, super_league: bool, place: int, count: int)
+signal placed(track: String, place: int, count: int)
 signal drive_loaded(drive: LapDrive)    # null: it did not arrive
 
 const PART_INTERVAL := 0.02      # s between two parts of a drive ...
@@ -17,24 +17,24 @@ const RETRY := 70.0              # s, when the server has had too much at once
 
 static var key_file := "user://player.key"
 
-## The list asked for last: {track, super, count, place, time, lines}
+## The list asked for last: {track, count, place, time, lines}
 ## (NetCodec EV_BOARD), {} while it is on its way.
 var list := {}
-## The ghost picked from a list: {track, super, name, time, drive}, {} for the
+## The ghost picked from a list: {track, name, time, drive}, {} for the
 ## player's own best lap.
 var ghost := {}
 
 var _net: Node                   # Net
 var _key := PackedByteArray()
-var _want: Array = []            # [track id, super] of the list asked for
-var _todo: Array = []            # [track id, super], laps to look at
-var _lap := {}                   # the one being sent: {track, super, hash, time, assist, data, at}
+var _want := ""                  # track id of the list asked for
+var _todo: Array = []            # track ids, laps to look at
+var _lap := {}                   # the one being sent: {track, hash, time, assist, data, at}
 var _sending := false            # its drive is wanted
 var _wait := 0.0                 # s since the last answer or part
 var _pause := 0.0
 var _part_t := 0.0
 var _task := -1
-var _asked := {}                 # drive asked for: {track, super, line}
+var _asked := {}                 # drive asked for: {track, line}
 var _asked_wait := 0.0
 var _drive_in := PackedByteArray()
 var _drive_parts := 0
@@ -56,24 +56,22 @@ func restart() -> void:
 	_pause = 0.0
 	if Settings.leaderboard == Settings.Board.ON:
 		for id in TrackLibrary.ORDER:
-			for s in [false, true]:
-				add(id, s)
-	if list.is_empty() and not _want.is_empty():
+			add(id)
+	if list.is_empty() and _want != "":
 		_ask()
 
 
 ## The best lap of the track has changed (or might have).
-func add(id: String, super_league: bool) -> void:
-	if not [id, super_league] in _todo and TrackLibrary.ORDER.has(id):
-		_todo.append([id, super_league])
+func add(id: String) -> void:
+	if not id in _todo and TrackLibrary.ORDER.has(id):
+		_todo.append(id)
 
 
 ## Is there a lap that could go on a list?
 static func has_laps() -> bool:
 	for id in TrackLibrary.ORDER:
-		for s in [false, true]:
-			if FileAccess.file_exists(LapRecords._best_path(id, s)):
-				return true
+		if FileAccess.file_exists(LapRecords._best_path(id)):
+			return true
 	return false
 
 
@@ -102,15 +100,15 @@ func _key_or_none() -> PackedByteArray:
 # --- requests ------------------------------------------------------------------------
 
 ## Asks for a list (list_changed); not signed in yet: as soon as we are.
-func ask_list(id: String, super_league: bool) -> void:
+func ask_list(id: String) -> void:
 	list = {}
-	_want = [id, super_league]
+	_want = id
 	if _net.is_online():
 		_ask()
 
 
 func _ask() -> void:
-	_net.send_event(NetCodec.EV_ASK_BOARD, NetCodec.ev_ask_board(_want[0], _want[1], _hash(_want[0]), _key_or_none()))
+	_net.send_event(NetCodec.EV_ASK_BOARD, NetCodec.ev_ask_board(_want, false, _hash(_want), _key_or_none()))
 
 
 static func _hash(id: String) -> String:
@@ -119,11 +117,11 @@ static func _hash(id: String) -> String:
 
 ## Fetches the drive of a line of the list (drive_loaded).
 func ask_drive(line: Dictionary) -> void:
-	_asked = {"track": list["track"], "super": list["super"], "line": line}
+	_asked = {"track": list["track"], "line": line}
 	_asked_wait = 0.0
 	_drive_in = PackedByteArray()
 	_drive_parts = 0
-	_net.send_event(NetCodec.EV_ASK_DRIVE, NetCodec.ev_ask_drive(list["track"], list["super"], _hash(list["track"]), line["id"]))
+	_net.send_event(NetCodec.EV_ASK_DRIVE, NetCodec.ev_ask_drive(list["track"], false, _hash(list["track"]), line["id"]))
 
 
 func is_loading() -> bool:
@@ -139,8 +137,8 @@ func forget() -> void:
 
 
 ## The ghost picked for a practice on the track, null: none.
-func ghost_drive(id: String, super_league: bool) -> LapDrive:
-	return ghost["drive"] if ghost.get("track", "") == id and ghost.get("super", false) == super_league else null
+func ghost_drive(id: String) -> LapDrive:
+	return ghost["drive"] if ghost.get("track", "") == id else null
 
 
 # --- sending laps --------------------------------------------------------------------
@@ -189,20 +187,20 @@ func _wait_task() -> void:
 
 
 ## In a worker: the stored best lap, if the server has not settled it yet.
-func _read(what: Array, dir: String) -> void:
-	var def := TrackLibrary.get_def(what[0])
-	var b := LapRecords.load_packed(what[0], def, what[1])
+func _read(id: String, dir: String) -> void:
+	var def := TrackLibrary.get_def(id)
+	var b := LapRecords.load_packed(id, def)
 	if b.is_empty():
 		return
 	var hash := LapRecords.track_hash(def)
-	if LapRecords._read(dir.path_join("sent.json")).get(_name(what[0], what[1]), "") == _mark(hash, b["time"]):
+	if LapRecords._read(dir.path_join("sent.json")).get(_name(id), "") == _mark(hash, b["time"]):
 		return
-	b.merge({"track": what[0], "super": what[1], "hash": hash, "at": 0})
+	b.merge({"track": id, "hash": hash, "at": 0})
 	_offer.call_deferred(b)
 
 
-static func _name(id: String, super_league: bool) -> String:
-	return "%s.%s" % [id, LapRecords._class(super_league)]
+static func _name(id: String) -> String:
+	return id + ".std"
 
 
 static func _mark(hash: String, time: float) -> String:
@@ -215,7 +213,7 @@ func _offer(b: Dictionary) -> void:
 	_lap = b
 	_wait = 0.0
 	_sending = false
-	_net.send_event(NetCodec.EV_RECORD, NetCodec.ev_record(b["track"], b["super"], b["hash"], key(), b["time"], not b["assist"],
+	_net.send_event(NetCodec.EV_RECORD, NetCodec.ev_record(b["track"], false, b["hash"], key(), b["time"], not b["assist"],
 		NetCodec.drive_parts(b["data"].size())))
 
 
@@ -223,7 +221,7 @@ func _offer(b: Dictionary) -> void:
 func _settled() -> void:
 	var file := LapRecords.dir.path_join("sent.json")
 	var sent := LapRecords._read(file)
-	sent[_name(_lap["track"], _lap["super"])] = _mark(_lap["hash"], _lap["time"])
+	sent[_name(_lap["track"])] = _mark(_lap["hash"], _lap["time"])
 	LapRecords._write(file, sent)
 
 
@@ -239,11 +237,11 @@ func forget_sent() -> void:
 func handle(e: Dictionary) -> void:
 	match e["kind"]:
 		NetCodec.EV_BOARD:
-			if [e["track"], e["super"]] == _want:
+			if e["track"] == _want and not e["super"]:
 				list = e
 				list_changed.emit()
 		NetCodec.EV_PLACE:
-			if not _lap.is_empty() and e["track"] == _lap["track"] and e["super"] == _lap["super"]:
+			if not _lap.is_empty() and e["track"] == _lap["track"]:
 				_on_place(e)
 		NetCodec.EV_DRIVE:
 			if _asked.is_empty():
@@ -266,19 +264,19 @@ func _on_place(e: Dictionary) -> void:
 	print("[Net] lap %.3f on %s: status %d, place %d of %d" % [_lap["time"], e["track"], e["status"], e["place"], e["count"]])
 	if e["status"] == NetCodec.PLACE_LATER:
 		_pause = RETRY
-		add(_lap["track"], _lap["super"])
+		add(_lap["track"])
 	else:
 		_settled()
 	_lap = {}
 	_sending = false
 	if e["status"] == NetCodec.PLACE_ON:
-		placed.emit(e["track"], e["super"], e["place"], e["count"])
+		placed.emit(e["track"], e["place"], e["count"])
 
 
 func _drive_done(d: LapDrive) -> void:
 	if d:
 		var line: Dictionary = _asked["line"]
-		ghost = {"track": _asked["track"], "super": _asked["super"], "name": line["name"], "time": line["time"], "drive": d}
+		ghost = {"track": _asked["track"], "name": line["name"], "time": line["time"], "drive": d}
 	_asked = {}
 	_drive_in = PackedByteArray()
 	drive_loaded.emit(d)

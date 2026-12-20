@@ -4,11 +4,10 @@ extends Node
 const SAVE_PATH := "user://save.json"
 
 var league: League
-## {track, opponent (driver index or -1 for none), league (bool), super (bool), holes}
+## {track, opponent (driver index or -1 for none), league (bool), holes}
 var request := {}
 var last_result := {}
 ## Practice menu choice: Super League cars (offered once unlocked).
-var practice_super := false
 
 
 func _ready() -> void:
@@ -32,23 +31,18 @@ func league_request() -> Dictionary:
 		save_game()
 	var r := league.next_race()
 	return {"track": r["track"], "opponent": r["opponent"], "league": true,
-		"super": league.super_active(), "holes": league.holes, "pitch_assist": Settings.pitch_assist}
+		"holes": league.holes, "pitch_assist": Settings.pitch_assist}
 
 
-## The Super League has been unlocked (won Division 1 once).
-func super_unlocked() -> bool:
-	return league != null and league.super_league
-
-
-## opponents: how many (0..8); with_super: Super League cars, if unlocked.
-func practice_request(track: String, opponents: int, with_super := false) -> Dictionary:
+## opponents: how many (0..8).
+func practice_request(track: String, opponents: int) -> Dictionary:
 	var div := TrackLibrary.division_of(track)
 	var opp := -1
 	if opponents == 1:
 		# a rival from the track's division
 		opp = [9, 10, 6, 7, 3, 4, 0, 1][(4 - div) * 2 + randi() % 2]
 	var req := {"track": track, "opponent": opp, "league": false,
-		"super": with_super and super_unlocked(), "holes": 0, "pitch_assist": Settings.pitch_assist}
+		"holes": 0, "pitch_assist": Settings.pitch_assist}
 	if opponents > 1:
 		var rng := RandomNumberGenerator.new()
 		rng.randomize()
@@ -58,7 +52,7 @@ func practice_request(track: String, opponents: int, with_super := false) -> Dic
 
 ## A race against other online players (Net.matched info).
 func online_request(info: Dictionary) -> Dictionary:
-	return {"track": info["track"], "opponent": -1, "league": false, "super": info["super"], "holes": 0,
+	return {"track": info["track"], "opponent": -1, "league": false, "holes": 0,
 		"pitch_assist": info.get("pitch_assist", true),
 		"online": {"slot": info["slot"], "host": info["host"], "cars": info["cars"]}}
 

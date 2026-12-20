@@ -9,7 +9,8 @@ const VERSION := 6
 ## Places in a room, and the driver of a car that a player drives.
 const MAX_CARS := 9
 const HUMAN := 255
-## Race rules byte (set by whoever offers the race): super league, flight
+## Race rules byte (set by whoever offers the race): super league (reserved;
+## the game has one car class now and always sends false), flight
 ## pitch assist switched off.
 const RULE_SUPER := 1
 const RULE_NO_PITCH_ASSIST := 2

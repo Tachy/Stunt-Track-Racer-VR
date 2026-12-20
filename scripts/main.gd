@@ -5,7 +5,6 @@ extends Node
 ##   --track=<id>        start a race directly (ids: see TrackLibrary.ORDER)
 ##   --opponent=<n>      opponent driver index 0..10 (default none)
 ##   --opponents=<n>     a field of n drawn opponents (--seed=<n>: another draw)
-##   --super             super league car/AI
 ##   --autopilot         the player car drives itself (testing)
 ##   --no-xr             force desktop mode
 ##   --quit-after=<sec>  quit after some seconds (testing)
@@ -80,13 +79,13 @@ func _ready() -> void:
 	elif _args.has("car-photos"):
 		_swap(CarPhotos.new())   # debug: close-ups of the car model, then quit
 	elif _args.has("medal-run"):
-		_start_race({"track": _args["medal-run"], "opponent": -1, "league": false, "super": _args.has("super"),
+		_start_race({"track": _args["medal-run"], "opponent": -1, "league": false,
 			"holes": 0, "pitch_assist": true})
 	elif _args.has("online"):
 		_start_online()
 	elif _args.has("track"):
 		var req := {"track": _args["track"], "opponent": int(_args.get("opponent", "-1")),
-			"league": false, "super": _args.has("super"), "holes": 0,
+			"league": false, "holes": 0,
 			"pitch_assist": not _args.has("no-pitch-assist")}
 		if _args.has("opponents"):
 			var rng := RandomNumberGenerator.new()
@@ -153,12 +152,12 @@ func _start_online() -> void:
 	elif _args.has("offer"):
 		# --cars=<2..9> [--no-computers]; starts with --players=<n> in the room
 		var cars := int(_args.get("cars", 2))
-		Net.welcomed.connect(func(): Net.offer(track, _args.has("super"), not _args.has("no-pitch-assist"), cars, not _args.has("no-computers")), CONNECT_ONE_SHOT)
+		Net.welcomed.connect(func(): Net.offer(track, not _args.has("no-pitch-assist"), cars, not _args.has("no-computers")), CONNECT_ONE_SHOT)
 		Net.room_changed.connect(func():
 			if cars > 2 and Net.room["cars"].size() == int(_args.get("players", 2)):
 				Net.go(range(cars - 2)))
 	else:
-		Net.welcomed.connect(func(): Net.join(NetCodec.JOIN_QUICK, "", track, _args.has("super"), not _args.has("no-pitch-assist")), CONNECT_ONE_SHOT)
+		Net.welcomed.connect(func(): Net.join(NetCodec.JOIN_QUICK, "", track, not _args.has("no-pitch-assist")), CONNECT_ONE_SHOT)
 	if not Net.connect_to(_args["online"], nm, Settings.player_color):
 		push_error("[Main] cannot connect to %s" % _args["online"])
 		get_tree().quit(1)
@@ -184,7 +183,7 @@ const MEDAL_RUN_SPEED := 10.0
 
 func _end_medal_run(best: float) -> void:
 	var r: Race = current
-	LapRecords.save_gold(r.def, _args.has("super"), maxf(best, 0.0))
+	LapRecords.save_gold(r.def, maxf(best, 0.0))
 	print("[Medal] %s %.3f" % [_args["medal-run"], maxf(best, 0.0)])
 	get_tree().quit()
 

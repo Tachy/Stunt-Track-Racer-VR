@@ -903,7 +903,7 @@ func _act_test() -> void:
 		id = model.official
 	elif admin and _example != "":
 		id = TrackLibrary.EXAMPLE_PREFIX + _example
-	var req := {"track": id, "opponent": -1, "league": false, "super": false, "holes": 0, "from_editor": id}
+	var req := {"track": id, "opponent": -1, "league": false, "holes": 0, "from_editor": id}
 	# a point selected (blue) in the height stage: the drive starts before it
 	if _mode == "height" and _h3d.point > 0 and _h3d.point < model.points().size() - 1:
 		req["start_x"] = float(model.points()[_h3d.point][0])

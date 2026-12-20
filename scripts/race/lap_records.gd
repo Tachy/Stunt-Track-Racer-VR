@@ -8,6 +8,7 @@ class_name LapRecords
 const SILVER := 1.05
 const BRONZE := 1.15
 ## What shapes the drive; name, theme and division do not.
+## (boost_super is unused, but part of every stored hash)
 const LAYOUT := ["pieces", "heights", "waves", "base", "boost", "boost_super"]
 const MEDAL_NAMES := ["", "BRONZE", "SILVER", "GOLD"]
 const MEDAL_COLORS := [Color.WHITE, Color("#d08a4a"), Color("#c8d0d8"), Color("#ffd23c")]
@@ -42,20 +43,16 @@ static func _plain(v: Variant) -> String:
 	return "" if v == null or (v is bool and not v) else str(v)
 
 
-static func _class(super_league: bool) -> String:
-	return "super" if super_league else "std"
-
-
-static func _best_path(id: String, super_league: bool) -> String:
-	return dir.path_join("%s.%s.json" % [id.replace("/", "_"), _class(super_league)])
+static func _best_path(id: String) -> String:
+	return dir.path_join("%s.std.json" % id.replace("/", "_"))
 
 
 # --- best lap ------------------------------------------------------------------------
 
 ## {time, assist, data (the packed drive)}, {} if there is none for the track
 ## as it is.
-static func load_packed(id: String, def: Dictionary, super_league: bool) -> Dictionary:
-	var data := _read(_best_path(id, super_league))
+static func load_packed(id: String, def: Dictionary) -> Dictionary:
+	var data := _read(_best_path(id))
 	if str(data.get("hash", "")) != track_hash(def) or not data.get("time") is float or not data.get("drive") is String:
 		return {}
 	var raw := Marshalls.base64_to_raw(data["drive"])
@@ -65,8 +62,8 @@ static func load_packed(id: String, def: Dictionary, super_league: bool) -> Dict
 
 
 ## {time, assist, drive (LapDrive)}, {} if there is none for the track as it is.
-static func load_best(id: String, def: Dictionary, super_league: bool) -> Dictionary:
-	var p := load_packed(id, def, super_league)
+static func load_best(id: String, def: Dictionary) -> Dictionary:
+	var p := load_packed(id, def)
 	if p.is_empty():
 		return {}
 	var drive := LapDrive.from_bytes((p["data"] as PackedByteArray).decompress_dynamic(MAX_DRIVE, FileAccess.COMPRESSION_DEFLATE))
@@ -75,42 +72,40 @@ static func load_best(id: String, def: Dictionary, super_league: bool) -> Dictio
 	return {"time": p["time"], "assist": p["assist"], "drive": drive}
 
 
-static func save_best(id: String, def: Dictionary, super_league: bool, time: float, assist: bool, drive: LapDrive) -> bool:
-	return _write(_best_path(id, super_league), {"hash": track_hash(def), "time": time, "assist": assist,
+static func save_best(id: String, def: Dictionary, time: float, assist: bool, drive: LapDrive) -> bool:
+	return _write(_best_path(id), {"hash": track_hash(def), "time": time, "assist": assist,
 		"drive": Marshalls.raw_to_base64(drive.to_bytes().compress(FileAccess.COMPRESSION_DEFLATE))})
 
 
-## The track file was renamed: its best laps go along.
+## The track file was renamed: its best lap goes along.
 static func rename(old_id: String, new_id: String) -> void:
 	erase(new_id)
-	for s in [false, true]:
-		if FileAccess.file_exists(_best_path(old_id, s)):
-			DirAccess.rename_absolute(_best_path(old_id, s), _best_path(new_id, s))
+	if FileAccess.file_exists(_best_path(old_id)):
+		DirAccess.rename_absolute(_best_path(old_id), _best_path(new_id))
 
 
 static func erase(id: String) -> void:
-	for s in [false, true]:
-		if FileAccess.file_exists(_best_path(id, s)):
-			DirAccess.remove_absolute(_best_path(id, s))
+	if FileAccess.file_exists(_best_path(id)):
+		DirAccess.remove_absolute(_best_path(id))
 
 
 # --- medals --------------------------------------------------------------------------
 
-static func _gold_path(def: Dictionary, super_league: bool) -> String:
-	return dir.path_join("medals/%s.%s.json" % [track_hash(def), _class(super_league)])
+static func _gold_path(def: Dictionary) -> String:
+	return dir.path_join("medals/%s.std.json" % track_hash(def))
 
 
 ## The computer's best lap: -1 not driven yet, 0 it does not manage the track.
-static func gold_time(id: String, def: Dictionary, super_league: bool) -> float:
+static func gold_time(id: String, def: Dictionary) -> float:
 	var m: Dictionary = MedalTimes.TIMES.get(id, {})
 	if m.get("hash", "") == track_hash(def):
-		return m[_class(super_league)]
-	var data := _read(_gold_path(def, super_league))
+		return m["gold"]
+	var data := _read(_gold_path(def))
 	return data["gold"] if data.get("gold") is float else -1.0
 
 
-static func save_gold(def: Dictionary, super_league: bool, time: float) -> bool:
-	return _write(_gold_path(def, super_league), {"gold": time})
+static func save_gold(def: Dictionary, time: float) -> bool:
+	return _write(_gold_path(def), {"gold": time})
 
 
 ## Times to beat [gold, silver, bronze], to the tenth as they are shown.

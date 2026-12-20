@@ -7,7 +7,7 @@ signal welcomed
 signal room_changed                       # room
 signal room_closed                        # the host gave up, or we were too slow
 signal lobby_changed                      # players_online / offers
-signal matched(info: Dictionary)          # {slot, host, track, super, pitch_assist, cars}
+signal matched(info: Dictionary)          # {slot, host, track, pitch_assist, cars}
                                           # (a shared track: track = TrackLibrary.SHARED_ID)
 signal start_at(server_s: float)          # drop time on the server clock
 signal opponent_event(slot: int, what: int, laps: int, race_s: float)
@@ -36,7 +36,7 @@ var rtt := 0.0
 var states := {}
 var states_received := 0
 ## LOBBY (while watching): players on the server and the open races
-## [{id, name, color, track, super, players, size, fill}], oldest first.
+## [{id, name, color, track, players, size, fill}], oldest first.
 var players_online := 0
 var offers: Array = []
 
@@ -171,7 +171,7 @@ func _reset_race() -> void:
 
 # --- requests ------------------------------------------------------------------------
 
-func join(mode: int, code: String, track: String, super_league: bool, pitch_assist := true) -> void:
+func join(mode: int, code: String, track: String, pitch_assist := true) -> void:
 	slot = -1
 	match_info = {}
 	room = {}
@@ -179,7 +179,7 @@ func join(mode: int, code: String, track: String, super_league: bool, pitch_assi
 	_reset_race()
 	if mode != NetCodec.JOIN_CODE:
 		_send_track(track)
-	_event(NetCodec.EV_JOIN, NetCodec.ev_join(mode, code, track, super_league, pitch_assist))
+	_event(NetCodec.EV_JOIN, NetCodec.ev_join(mode, code, track, false, pitch_assist))
 
 
 func is_watching() -> bool:
@@ -197,16 +197,16 @@ func watch(on: bool) -> void:
 
 ## Puts an open race on the track into the LOBBY list (replaces one of our own).
 ## A track from the editor goes along: the one who takes the race gets it.
-## Its rules (super league, pitch assist) are ours: they hold for both.
+## Its rule (pitch assist) is ours: it holds for all.
 ## size: cars in the race; fill: computer drivers take the free places.
-func offer(track: String, super_league: bool, pitch_assist := true, size := 2, fill := false) -> void:
+func offer(track: String, pitch_assist := true, size := 2, fill := false) -> void:
 	slot = -1
 	match_info = {}
 	room = {}
 	_wants_room = true
 	_reset_race()
 	_send_track(track)
-	_event(NetCodec.EV_OFFER, NetCodec.ev_offer(track, super_league, pitch_assist, size, fill))
+	_event(NetCodec.EV_OFFER, NetCodec.ev_offer(track, false, pitch_assist, size, fill))
 
 
 ## Joins the open race offer_id of another player: ROOM follows (or ERROR).

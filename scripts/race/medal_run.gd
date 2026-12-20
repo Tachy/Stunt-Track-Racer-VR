@@ -12,10 +12,10 @@ static var current: MedalRun
 
 var _main: Node
 var _pid := -1
-var _busy := []              # [id, super, layout hash] being driven
+var _busy := []              # [id, layout hash] being driven
 var _wanted := []
 var _wait := 0.0
-var _tried := {}             # hash + class: no second try in this session
+var _tried := {}             # layout hash: no second try in this session
 
 
 func _init(main: Node) -> void:
@@ -40,19 +40,15 @@ func _stop() -> void:
 	_busy = []
 
 
-static func _key(job: Array) -> String:
-	return "%s.%s" % [job[2], job[1]]
-
-
 ## The menu shows track id, which has no medal time. True: it is being
 ## driven or will be.
-static func want(id: String, def: Dictionary, super_league: bool) -> bool:
+static func want(id: String, def: Dictionary) -> bool:
 	if current == null:
 		return false
-	var job := [id, super_league, LapRecords.track_hash(def)]
+	var job := [id, LapRecords.track_hash(def)]
 	if current._busy == job:
 		return true
-	if current._tried.has(_key(job)):
+	if current._tried.has(job[1]):
 		return false
 	if current._wanted != job:
 		current._wanted = job
@@ -74,7 +70,7 @@ func _process(delta: float) -> void:
 		return
 	if _pid >= 0:
 		if not OS.is_process_running(_pid):
-			_tried[_key(_busy)] = true
+			_tried[_busy[1]] = true
 			_pid = -1
 			_busy = []
 		return
@@ -94,10 +90,8 @@ func _start() -> void:
 	if OS.has_feature("editor"):
 		args.append_array(["--path", ProjectSettings.globalize_path("res://")])
 	args.append_array(["--", "--autopilot", "--medal-run=%s" % _busy[0], "--records=%s" % ProjectSettings.globalize_path(LapRecords.dir)])
-	if _busy[1]:
-		args.append("--super")
 	_pid = OS.create_process(OS.get_executable_path(), args)
-	print("[Medal] the computer drives %s%s" % [_busy[0], " (super)" if _busy[1] else ""])
+	print("[Medal] the computer drives %s" % _busy[0])
 	if _pid < 0:
-		_tried[_key(_busy)] = true
+		_tried[_busy[1]] = true
 		_busy = []

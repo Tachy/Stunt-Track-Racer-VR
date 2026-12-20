@@ -165,7 +165,6 @@ func _ready() -> void:
 			_view_wall = a.get_slice("=", 1) if "=" in a else "1"
 	Sfx.stop_music()
 	def = TrackLibrary.get_def(req["track"])
-	var super_league: bool = req.get("super", false)
 	path = TrackPath.new(def)
 	_align = JumpAlign.new(path)
 	track = TrackNode.new().build(path)
@@ -178,13 +177,13 @@ func _ready() -> void:
 	_sun_energy = _sun.light_energy
 	_ambient_energy = _world_env.ambient_light_energy
 
-	tuning = CarTuning.super_league() if super_league else CarTuning.standard()
+	tuning = CarTuning.standard()
 	tuning.max_steer_deg = Settings.max_wheel_angle_deg
 	car = PlayerCar.new()
 	car.name = "PlayerCar"
 	car.setup(tuning, int(req.get("holes", 0)))
 	add_child(car)
-	car.boost_units = def["boost_super"] if super_league else def["boost"]
+	car.boost_units = def["boost"]
 	car.pitch_assist = req.get("pitch_assist", Settings.pitch_assist)
 	car_model = CarModel.new().build(Palette.PLAYER_BODY, true)
 	_lit_by_tunnel_lamps(car_model)
@@ -221,8 +220,8 @@ func _ready() -> void:
 	_chute = ChuteSlot.new(pc)
 
 	car.verbose = true
-	var profile := AiProfile.compute(path, super_league)
-	var floors := AiProfile.floors(path, super_league)
+	var profile := AiProfile.compute(path)
+	var floors := AiProfile.floors(path)
 	var start_s := START_S
 	if req.has("start_x"):
 		start_s = path.recovery_s(path.s_arr[path._index_at_x(float(req["start_x"]))] - TEST_RUNUP)
@@ -242,7 +241,7 @@ func _ready() -> void:
 			who.append(Drivers.get_driver(k))
 	if who.size() == 1:
 		lat = start_lat if online and _my_slot == 1 else -start_lat
-		opp = Rival.new(self, who[0], super_league, online, START_S)
+		opp = Rival.new(self, who[0], online, START_S)
 		rivals.append(opp)
 		if online:
 			opp.slot = who[0]["slot"]
@@ -257,7 +256,7 @@ func _ready() -> void:
 		for k in _grid.size() - 1:
 			var at: Array = _grid[k if k < mine else k + 1]
 			var human: bool = online and who[k].get("driver", -1) == NetCodec.HUMAN
-			var rv := Rival.new(self, who[k], super_league, online and (human or int(req["online"]["host"]) != _my_slot), at[0])
+			var rv := Rival.new(self, who[k], online and (human or int(req["online"]["host"]) != _my_slot), at[0])
 			rivals.append(rv)
 			rv.slot = who[k].get("slot", -1)
 			_crane_lift(rv.car, rv.crane, at[0], at[1], 1.0)
@@ -297,7 +296,7 @@ func _ready() -> void:
 		Net.disconnected.connect(_on_net_lost)
 		Net.send_ready()
 		message = Lang.t("WAITING FOR OPPONENT" if opp else "WAITING FOR THE OTHERS")
-	print("[Race] %s vs %s (super=%s, pitch assist=%s%s)" % [def["name"], ", ".join(rivals.map(func(rv: Rival) -> String: return rv.shown_name())) if not rivals.is_empty() else "-", super_league, car.pitch_assist, ", online" if online else ""])
+	print("[Race] %s vs %s (pitch assist=%s%s)" % [def["name"], ", ".join(rivals.map(func(rv: Rival) -> String: return rv.shown_name())) if not rivals.is_empty() else "-", car.pitch_assist, ", online" if online else ""])
 
 
 ## Best laps count in every race of the player over the whole lap - not the
@@ -313,11 +312,11 @@ func _setup_records() -> void:
 		return
 	_keep_laps = true
 	Net.board.placed.connect(_on_placed)
-	_best = LapRecords.load_best(req["track"], def, req.get("super", false))
-	_gold = LapRecords.gold_time(req["track"], def, req.get("super", false))
+	_best = LapRecords.load_best(req["track"], def)
+	_gold = LapRecords.gold_time(req["track"], def)
 	_medal = LapRecords.medal(_best.get("time", -1.0), _gold)
 	if rivals.is_empty() and Settings.ghost:
-		_ghost_of = Net.board.ghost_drive(req["track"], req.get("super", false))
+		_ghost_of = Net.board.ghost_drive(req["track"])
 		_ghost = GhostCar.new(path, Palette.PLAYER_BODY if _ghost_of == null else Palette.LIGHT_BLUE, tuning.suspension_rest)
 		add_child(_ghost)
 
@@ -347,8 +346,7 @@ func _keep_lap(time: float) -> String:
 	_best = {"time": time, "assist": car.pitch_assist, "drive": _lap_drive}
 	# in a worker: packing and writing it must not hold up a frame
 	_wait_saved()
-	_save_task = WorkerThreadPool.add_task(_save_lap.bind(req["track"], def, req.get("super", false),
-		time, car.pitch_assist, _lap_drive))
+	_save_task = WorkerThreadPool.add_task(_save_lap.bind(req["track"], def, time, car.pitch_assist, _lap_drive))
 	var was := _medal
 	_medal = LapRecords.medal(time, _gold)
 	if _medal > was:
@@ -356,14 +354,14 @@ func _keep_lap(time: float) -> String:
 	return Lang.t("NEW BEST LAP %s") % Dashboard.fmt_time(time)
 
 
-static func _save_lap(id: String, d: Dictionary, sup: bool, time: float, assist: bool, drive: LapDrive) -> void:
-	if LapRecords.save_best(id, d, sup, time, assist, drive):
-		Net.board.add.call_deferred(id, sup)
+static func _save_lap(id: String, d: Dictionary, time: float, assist: bool, drive: LapDrive) -> void:
+	if LapRecords.save_best(id, d, time, assist, drive):
+		Net.board.add.call_deferred(id)
 
 
 ## A lap of ours got onto the leaderboard.
-func _on_placed(track_id: String, sup: bool, place: int, count: int) -> void:
-	if track_id == req["track"] and sup == req.get("super", false):
+func _on_placed(track_id: String, place: int, count: int) -> void:
+	if track_id == req["track"]:
 		_flash(Lang.t("LEADERBOARD: PLACE %d OF %d") % [place, count])
 
 
@@ -1064,7 +1062,7 @@ func _coast() -> void:
 	if rivals.size() < 2:
 		return
 	if _ap == null:
-		_ap = AiDriver.new(ptrack, AiProfile.compute(path, req.get("super", false)), AiProfile.floors(path, req.get("super", false)), 0.85, [])
+		_ap = AiDriver.new(ptrack, AiProfile.compute(path), AiProfile.floors(path), 0.85, [])
 		_ap.prepare_field()
 		_ap.race_time = race_time
 	_ap.finished = true
