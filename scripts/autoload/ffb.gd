@@ -101,8 +101,8 @@ func _physics_process(dt: float) -> void:
 	var dir := 1.0
 	if InputManager.calibrated and InputManager.steer_max < InputManager.steer_min:
 		dir = -1.0
-	_pipe.store_string("F %.4f %.4f %.4f %.4f %.1f\n" % [float(f["constant"]) * dir, f["spring"], f["damper"],
-		f["rumble"], f["rumble_hz"]])
+	_pipe.store_string("F %.4f %.4f %.4f %.4f %.1f %.4f %.1f\n" % [float(f["constant"]) * dir, f["spring"], f["damper"],
+		f["rumble"], f["rumble_hz"], f["engine"], f["engine_hz"]])
 	_pipe.flush()
 	if _log and Engine.get_physics_frames() % 60 == 0:
 		print("[FFB] %s" % [f])
@@ -120,7 +120,7 @@ func _forces() -> Dictionary:
 	if not is_instance_valid(car) or get_tree().paused:
 		return FfbMath.idle()
 	var active_car := car.controls_enabled and not car.freeze and not car.is_wrecked()
-	return FfbMath.drive({
+	var f := FfbMath.drive({
 		"speed": car.speed,
 		"grounded": car.grounded,
 		"side_force": car.front_side_force,
@@ -130,6 +130,10 @@ func _forces() -> Dictionary:
 		"off_road": car.off_road,
 		"active": active_car,
 	})
+	# (also in the air and on the crane, as long as it runs)
+	if car.engine_on and not car.is_wrecked():
+		f.merge(FfbMath.engine(car.drivetrain.rpm, car.drivetrain.load, car.tuning.boost_factor if car.boosting else 1.0))
+	return f
 
 
 func _notification(what: int) -> void:

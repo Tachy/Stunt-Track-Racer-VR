@@ -11,11 +11,12 @@
 // Thrustmaster T80) are simply left alone.
 //
 // stdin, one command per line (forces are -1..1, + pushes the rim to the right):
-//   F <constant> <spring> <damper> <rumble> <rumble_hz>
+//   F <constant> <spring> <damper> <rumble> <rumble_hz> <engine> <engine_hz>
 //     constant   constant force on the rim
 //     spring     centring spring strength 0..1 (centre = straight wheel)
 //     damper     damper strength 0..1
-//     rumble     sine vibration amplitude 0..1, at rumble_hz
+//     rumble     sine vibration amplitude 0..1, at rumble_hz (the road)
+//     engine     a second one, at engine_hz (the engine)
 //   Q            stop all forces and exit
 // stdout: "READY <device name>", "NODEVICE", "ERROR <stage> <hresult>", "BYE".
 //
@@ -44,6 +45,9 @@
 #pragma comment(lib, "user32.lib")
 
 static const DWORD WATCHDOG_MS = 300;
+// The engine's revs change all the time: its effect is sent again at most this
+// often, so that the steering force never waits behind it.
+static const DWORD ENGINE_MS = 25;
 // DirectInput constant force sign: a positive magnitude turns the rim to the
 // left (measured with --test on a Logitech G923), the protocol uses + = right.
 static const LONG FORCE_SIGN = -1;
@@ -54,6 +58,8 @@ struct Params {
     float damper = 0.0f;
     float rumble = 0.0f;
     float rumble_hz = 20.0f;
+    float engine = 0.0f;
+    float engine_hz = 50.0f;
 };
 
 static std::mutex g_mutex;
@@ -128,8 +134,9 @@ static std::string narrow(const std::wstring &w) {
 // --- effects ------------------------------------------------------------------
 
 struct Effects {
-    LPDIRECTINPUTEFFECT constant = nullptr, spring = nullptr, damper = nullptr, sine = nullptr;
+    LPDIRECTINPUTEFFECT constant = nullptr, spring = nullptr, damper = nullptr, sine = nullptr, engine = nullptr;
     Params applied;
+    DWORD engine_sent = 0;
     bool first = true;
 };
 
@@ -202,10 +209,18 @@ static bool create_effects(Effects &fx) {
     if (FAILED(make_effect(GUID_Damper, &c, sizeof(c), &fx.damper))) fx.damper = nullptr;
     DIPERIODIC p = periodic(0.0f, 20.0f);
     if (FAILED(make_effect(GUID_Sine, &p, sizeof(p), &fx.sine))) fx.sine = nullptr;
+    if (FAILED(make_effect(GUID_Sine, &p, sizeof(p), &fx.engine))) fx.engine = nullptr;
     return true;
 }
 
 static bool changed(float a, float b) { return fabsf(a - b) > 0.002f; }
+
+static bool engine_due(const Effects &fx, const Params &p) {
+    const Params &a = fx.applied;
+    if (fx.first || (p.engine <= 0.0f && a.engine > 0.0f)) return true;
+    if (GetTickCount() - fx.engine_sent < ENGINE_MS) return false;
+    return fabsf(p.engine - a.engine) > 0.005f || fabsf(p.engine_hz - a.engine_hz) > 0.01f * a.engine_hz;
+}
 
 static void apply(Effects &fx, const Params &p) {
     HRESULT hr = S_OK;
@@ -225,19 +240,29 @@ static void apply(Effects &fx, const Params &p) {
         DIPERIODIC per = periodic(p.rumble, p.rumble_hz);
         set_specific(fx.sine, &per, sizeof(per));
     }
+    float engine = fx.applied.engine, engine_hz = fx.applied.engine_hz;
+    if (engine_due(fx, p)) {
+        DIPERIODIC per = periodic(p.engine, p.engine_hz);
+        set_specific(fx.engine, &per, sizeof(per));
+        fx.engine_sent = GetTickCount();
+        engine = p.engine;
+        engine_hz = p.engine_hz;
+    }
     fx.applied = p;
+    fx.applied.engine = engine;
+    fx.applied.engine_hz = engine_hz;
     fx.first = false;
     if (hr == DIERR_INPUTLOST || hr == DIERR_NOTACQUIRED || hr == DIERR_NOTEXCLUSIVEACQUIRED) {
         // lost the device (e.g. another program took it): take it back
         g_dev->Acquire();
         fx.first = true;
-        for (auto e : {fx.constant, fx.spring, fx.damper, fx.sine})
+        for (auto e : {fx.constant, fx.spring, fx.damper, fx.sine, fx.engine})
             if (e) e->Start(1, 0);
     }
 }
 
 static void release_effects(Effects &fx) {
-    for (auto *e : {&fx.constant, &fx.spring, &fx.damper, &fx.sine}) {
+    for (auto *e : {&fx.constant, &fx.spring, &fx.damper, &fx.sine, &fx.engine}) {
         if (*e) {
             (*e)->Stop();
             (*e)->Unload();
@@ -255,7 +280,8 @@ static void reader() {
         if (line[0] == 'Q') break;
         if (line[0] == 'F') {
             Params p;
-            if (sscanf_s(line + 1, "%f %f %f %f %f", &p.constant, &p.spring, &p.damper, &p.rumble, &p.rumble_hz) >= 3) {
+            if (sscanf_s(line + 1, "%f %f %f %f %f %f %f", &p.constant, &p.spring, &p.damper, &p.rumble, &p.rumble_hz,
+                         &p.engine, &p.engine_hz) >= 3) {
                 std::lock_guard<std::mutex> lk(g_mutex);
                 g_params = p;
                 g_last_cmd = GetTickCount();
@@ -294,6 +320,9 @@ static void test_sequence(Effects &fx) {
         {"push-", {-0.35f, 0.0f, 0.1f, 0.0f, 20.0f}, 700},
         {"spring", {0.0f, 0.6f, 0.1f, 0.0f, 20.0f}, 1200},
         {"rumble", {0.0f, 0.6f, 0.1f, 0.4f, 25.0f}, 800},
+        {"idle", {0.0f, 0.3f, 0.1f, 0.0f, 20.0f, 0.04f, 60.0f}, 1500},
+        {"3000 rpm", {0.0f, 0.3f, 0.1f, 0.0f, 20.0f, 0.15f, 200.0f}, 1500},
+        {"6000 rpm", {0.0f, 0.3f, 0.1f, 0.0f, 20.0f, 0.25f, 400.0f}, 1500},
         {"off", {}, 200},
     };
     for (auto &s : steps) {

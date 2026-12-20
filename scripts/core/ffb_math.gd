@@ -16,6 +16,10 @@ const LIGHT_KEEP := 0.25
 ## Kick on landings / impacts: alternating push, period and length (s).
 const KICK_PERIOD := 0.045
 const KICK_TIME := 0.16
+## Engine vibration: at idle, and added at full power (the boost gives more).
+const ENGINE_IDLE := 0.04
+const ENGINE_POWER := 0.22
+const ENGINE_MAX := 0.5
 
 
 ## Forces while driving. s: speed (m/s, signed), grounded (wheels on the
@@ -47,6 +51,14 @@ static func drive(s: Dictionary) -> Dictionary:
 	return {"constant": align, "spring": spring, "damper": damper, "rumble": rumble, "rumble_hz": hz}
 
 
+## The running V8 in the rim: as strong as the power it is asked for, at the
+## frequency of its firing (the one heard, V8Model). load: 0..1 as the
+## cylinders feel it, boost: factor on the power.
+static func engine(rpm: float, load: float, boost := 1.0) -> Dictionary:
+	var power := clampf(load, 0.0, 1.0) * Drivetrain.power(rpm) * boost
+	return {"engine": minf(ENGINE_IDLE + ENGINE_POWER * power, ENGINE_MAX), "engine_hz": V8Model.firing_hz(rpm)}
+
+
 ## Menus and pauses: a gentle centring spring.
 static func idle() -> Dictionary:
 	return {"constant": 0.0, "spring": 0.35, "damper": 0.1, "rumble": 0.0, "rumble_hz": 20.0}
@@ -74,4 +86,6 @@ static func scaled(f: Dictionary, strength: float) -> Dictionary:
 		"damper": clampf(float(f["damper"]) * k, 0.0, 1.0),
 		"rumble": clampf(float(f["rumble"]) * k, 0.0, 1.0),
 		"rumble_hz": float(f["rumble_hz"]),
+		"engine": clampf(float(f.get("engine", 0.0)) * k, 0.0, 1.0),
+		"engine_hz": float(f.get("engine_hz", 50.0)),
 	}
