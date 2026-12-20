@@ -18,5 +18,14 @@ const LIST := [
 ]
 
 
+## count different drivers in random order.
+static func draw(count: int, rng: RandomNumberGenerator) -> Array:
+	var left := range(LIST.size())
+	var out := []
+	while out.size() < count and not left.is_empty():
+		out.append(left.pop_at(rng.randi() % left.size()))
+	return out
+
+
 static func get_driver(index: int) -> Dictionary:
 	return LIST[clampi(index, 0, LIST.size() - 1)]

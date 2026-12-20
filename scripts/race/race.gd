@@ -1,9 +1,10 @@
 class_name Race
 extends Node3D
-## One race: track, player car, optional opponent, crane start ("DROP START"),
+## One race: track, player car, opponents, crane start ("DROP START"),
 ## lap counting, falling off + crane recovery, damage, boost and the cockpit
-## viewpoint for VR. The opponent is the same physical car (PlayerCar) as the
-## player's, driven by an AiDriver instead of wheel and pedals - or, online
+## viewpoint for VR. Opponents (Rival) are the same physical cars (PlayerCar)
+## as the player's, driven by an AiDriver instead of wheel and pedals - one
+## (request "opponent") or a field of up to 8 ("opponents") - or, online
 ## (req["online"]), by the other player's car state over the network
 ## (RemoteDriver); the server sets the drop time and decides the winner.
 
@@ -24,8 +25,11 @@ const CRANE_SIDE_LAT := 1.6
 const CRANE_BESIDE := 3.2
 const CRANE_MAX_LAT := 3.4
 const END_DELAY := 4.5
-const AI_CRANE_DELAY := 1.2
-const AI_DROP_DELAY := 1.2
+## A field: held cars are soft (the others drive under them) until no car is
+## this close; nobody is dropped with one coming along within ROAD_FREE m.
+const SOFT_DIST := 5.0
+const SOFT_SIDE := 2.7
+const ROAD_FREE := 45.0
 
 var req: Dictionary
 var def: Dictionary
@@ -44,18 +48,13 @@ var _wind_pos := Vector3.INF      # car position last frame (its speed through t
 var squeal: TyreSquealSynth
 var ptrack: CarTracker
 
-# opponent: identical physics, AI driver
-var opp_car: PlayerCar
-var opp_model: CarModel
-var opp_track: CarTracker
-var opp_ai: AiDriver
-var opp_crane: Crane
-var opp_engine: EngineSynth
-var opp_squeal: TyreSquealSynth
-var opp_driver := {}
-var opp_state := "held"       # held, racing, falling, craned, finished, wrecked
-var opp_state_time := 0.0
-var _opp_slow_time := 0.0
+## The opponents (Rival): none, one, or a field (request "opponents").
+var rivals: Array[Rival] = []
+## The only one of a race one against one (also online), else null.
+var opp: Rival
+var _grid: Array = []         # places of a field (StartGrid), the player's last
+var _trackers: Array[CarTracker] = []      # of all cars, the player's first
+var _soft: Array[PlayerCar] = []           # dropped, but not solid yet (a car too close)
 
 # online: req["online"] = {slot, opp_name, opp_color}
 var online := false
@@ -80,10 +79,8 @@ var message := ""
 ## Jump assist of the player (its button held in the last metres before a
 ## take-off: steering onto the road, then straight).
 var _align: JumpAlign
-## The parachutes of the player (its button in the air) and the opponent
-## (the AI's rule; online: as the other game sends it).
+## The player's parachute (its button in the air).
 var _chute: ChuteSlot
-var _opp_chute: ChuteSlot
 const CHUTE_CUT_TIME := 0.3
 
 
@@ -101,6 +98,7 @@ class ChuteSlot:
 ## A car this far (m) below the road beside it has fallen off it.
 const FALL_BELOW := 1.5
 var opp_finished_first := false
+var _player_finish := -1.0     # race time at the end of the player's last lap
 var result := {}
 var autopilot := false
 var _chase := OS.get_cmdline_user_args().has("--chase")
@@ -216,59 +214,44 @@ func _ready() -> void:
 	car.verbose = true
 	var profile := AiProfile.compute(path, super_league)
 	var floors := AiProfile.floors(path, super_league)
-	var opp_index: int = req.get("opponent", -1)
 	var start_s := START_S
 	if req.has("start_x"):
 		start_s = path.recovery_s(path.s_arr[path._index_at_x(float(req["start_x"]))] - TEST_RUNUP)
 	var lat := 0.0
 	var start_lat := minf(START_LAT, path.half_width[path.index_at_s(start_s)] * 0.5)
-	if opp_index >= 0 or online:
-		lat = -start_lat
+	var who := []
+	if online:
+		who = [{"name": req["online"]["opp_name"], "color": req["online"]["opp_color"]}]
+	else:
+		for k in req.get("opponents", [req["opponent"]] if int(req.get("opponent", -1)) >= 0 else []):
+			who.append(Drivers.get_driver(k))
+	if who.size() == 1:
+		lat = start_lat if online and int(req["online"]["slot"]) == 1 else -start_lat
+		opp = Rival.new(self, who[0], super_league, online, START_S)
+		rivals.append(opp)
 		if online:
-			var net: Dictionary = req["online"]
-			opp_driver = {"name": net["opp_name"], "color": net["opp_color"]}
-			if int(net["slot"]) == 1:
-				lat = start_lat
+			_remote = RemoteDriver.new(opp.car)
 		else:
-			opp_driver = Drivers.get_driver(opp_index)
-		opp_car = PlayerCar.new()
-		opp_car.name = "Opponent"
-		var opp_tuning := CarTuning.super_league() if super_league else CarTuning.standard()
-		opp_tuning.max_steer_deg = tuning.max_steer_deg
-		opp_car.setup(opp_tuning, 0)
-		add_child(opp_car)
-		opp_car.boost_units = car.boost_units
-		opp_car.pitch_assist = car.pitch_assist   # same physics for both
-		opp_model = CarModel.new().build(Color(opp_driver.get("color", "#2266dd")), false)
-		_lit_by_tunnel_lamps(opp_model)
-		opp_car.add_child(opp_model)
-		opp_engine = EngineSynth.new().setup(true, -3.0)
-		opp_car.add_child(opp_engine)
-		opp_squeal = TyreSquealSynth.new().setup(true, 4.0)
-		opp_car.add_child(opp_squeal)
-		opp_car.damage.wrecked.connect(_on_opponent_wrecked)
-		if not online:
-			opp_car.landed.connect(func(_v: float) -> void: _stall_on_ground(opp_car, opp_track))
-			opp_car.impacted.connect(func(_v: float) -> void: _stall_on_ground(opp_car, opp_track))
-		opp_crane = Crane.new()
-		add_child(opp_crane)
-		var opc := Parachute.new(opp_car)
-		opc.visual_only = online
-		add_child(opc)
-		_opp_chute = ChuteSlot.new(opc)
-		opp_track = CarTracker.new(path, opp_car, START_S)
-		if not online:
-			_crane_lift(opp_car, opp_crane, START_S, -lat, 1.0)
-		if online:
-			_remote = RemoteDriver.new(opp_car)
-		else:
-			opp_ai = AiDriver.new(opp_track, profile, floors, opp_driver.get("skill", 0.85), opp_driver.get("flags", []))
-			opp_ai.lat = -lat      # its lane: where it is dropped, not beside the road
-			opp_ai.lat_target = -lat
+			_crane_lift(opp.car, opp.crane, START_S, -lat, 1.0)
+			opp.drive(profile, floors, -lat)
+	elif who.size() > 1:
+		_grid = StartGrid.places(path, who.size() + 1)
+		start_s = _grid[-1][0]
+		lat = _grid[-1][1]
+		for k in _grid.size() - 1:
+			var rv := Rival.new(self, who[k], super_league, false, _grid[k][0])
+			rivals.append(rv)
+			_crane_lift(rv.car, rv.crane, _grid[k][0], _grid[k][1], 1.0)
+			rv.car.collision_layer = 0
+			rv.drive(profile, floors, _grid[k][1])
+		car.collision_layer = 0
 
 	_crane_lift(car, crane, start_s, lat, 1.0)
 	_held_xf = car.global_transform
 	ptrack = CarTracker.new(path, car, start_s)
+	_trackers.append(ptrack)
+	for rv in rivals:
+		_trackers.append(rv.tracker)
 	if autopilot:
 		_ap = AiDriver.new(ptrack, profile, floors, 0.95, [])
 		_ap.lat = lat
@@ -289,7 +272,7 @@ func _ready() -> void:
 		Net.disconnected.connect(_on_net_lost)
 		Net.send_ready()
 		message = Lang.t("WAITING FOR OPPONENT")
-	print("[Race] %s vs %s (super=%s, pitch assist=%s%s)" % [def["name"], opp_driver.get("name", "-"), super_league, car.pitch_assist, ", online" if online else ""])
+	print("[Race] %s vs %s (super=%s, pitch assist=%s%s)" % [def["name"], ", ".join(rivals.map(func(rv: Rival) -> String: return rv.shown_name())) if not rivals.is_empty() else "-", super_league, car.pitch_assist, ", online" if online else ""])
 
 
 ## Best laps count in every race of the player over the whole lap - not the
@@ -307,7 +290,7 @@ func _setup_records() -> void:
 	_best = LapRecords.load_best(req["track"], def, req.get("super", false))
 	_gold = LapRecords.gold_time(req["track"], def, req.get("super", false))
 	_medal = LapRecords.medal(_best.get("time", -1.0), _gold)
-	if opp_car == null and Settings.ghost:
+	if rivals.is_empty() and Settings.ghost:
 		_ghost = GhostCar.new(path, Palette.PLAYER_BODY, tuning.suspension_rest)
 		add_child(_ghost)
 
@@ -397,6 +380,8 @@ func _crane_lift(c: PlayerCar, cr: Crane, s: float, lat: float, fallback_side: f
 	var f := _crane_frames(s, lat, side)
 	c.teleport(f[1])
 	c.hold(true)
+	if rivals.size() > 1:
+		c.collision_layer = 0
 	c.engine_on = false      # started when the crane swings it in over the road
 	var hw := path.half_width[path.index_at_s(s)]
 	cr.start(f[0], f[1], c.mass, Vector2(-hw - lat, hw - lat), _crane_travel(s, f[0], side))
@@ -463,13 +448,13 @@ func _ai_wants_chute(c: PlayerCar, t: CarTracker) -> bool:
 ## Online: the other player's parachute, as its game sends it (drawn only).
 func _remote_chute(s: Dictionary, dt: float) -> void:
 	var on: bool = s.get("chute", false)
-	if on and not _opp_chute.chute.active():
-		_opp_chute.chute.fire()
+	if on and not opp.chute.chute.active():
+		opp.chute.chute.fire()
 		if PlayerCar.debug:
-			print("[Race] remote opponent parachute at y=%.1f" % opp_car.global_position.y)
-	elif not on and _opp_chute.chute.active():
-		_opp_chute.chute.cut()
-	_opp_chute.chute.step(dt)
+			print("[Race] remote opponent parachute at y=%.1f" % opp.car.global_position.y)
+	elif not on and opp.chute.chute.active():
+		opp.chute.chute.cut()
+	opp.chute.chute.step(dt)
 
 
 ## The crane lets go: c falls with the velocity of its swing.
@@ -478,6 +463,8 @@ func _crane_drop(c: PlayerCar, cr: Crane) -> void:
 	c.hold(false)
 	c.engine_on = true
 	c.crane_drop = true
+	if rivals.size() > 1:
+		_soft.append(c)
 	c.linear_velocity = v[0]
 	c.angular_velocity = v[1]
 	cr.release()
@@ -488,7 +475,7 @@ func _crane_drop(c: PlayerCar, cr: Crane) -> void:
 func _physics_process(dt: float) -> void:
 	if autopilot:
 		_ap.track_time = track.time
-	car.input = _ap.compute(dt, opp_track) if autopilot else InputManager.get_drive()
+	car.input = _ap.compute(dt, opp.tracker if opp else null, traffic_for(ptrack), rivals.size() > 1) if autopilot else InputManager.get_drive()
 	car.drivetrain.mode = (Drivetrain.Mode.AUTO if autopilot else InputManager.shift_mode()) as Drivetrain.Mode
 	if car.drivetrain.refused != _refused:
 		_refused = car.drivetrain.refused
@@ -502,17 +489,19 @@ func _physics_process(dt: float) -> void:
 	var want_chute: bool = _ai_wants_chute(car, ptrack) if autopilot else car.input.get("chute", false)
 	if _chute_step(car, _chute, state == "racing", want_chute, dt):
 		Sfx.play("thump", -8.0, 1.6)
-	if opp_car and not online:
-		_chute_step(opp_car, _opp_chute, opp_state == "racing", _ai_wants_chute(opp_car, opp_track), dt)
+	if not online:
+		for rv in rivals:
+			_chute_step(rv.car, rv.chute, rv.state == "racing", _ai_wants_chute(rv.car, rv.tracker), dt)
 	if not online or state != "hold" or _lifting():
 		_crane_step(car, crane, dt)
 	if car.freeze:
 		_held_xf = car.global_transform
-	if opp_car:
-		if online:
-			_update_remote(dt)
-		else:
-			_update_opponent(dt)
+	if online:
+		_update_remote(dt)
+	else:
+		for rv in rivals:
+			rv.step(dt)
+	_harden()
 	state_time += dt
 	match state:
 		"hold" when online:
@@ -528,7 +517,7 @@ func _physics_process(dt: float) -> void:
 		"hold":
 			# both cars at the first chance (mirrored start: the same moment)
 			message = "DROP START"
-			if crane.droppable() and (opp_crane == null or opp_crane.droppable()):
+			if crane.droppable() and (online or rivals.all(func(rv: Rival) -> bool: return rv.crane.droppable())):
 				_drop_start()
 		"racing":
 			race_time += dt
@@ -577,92 +566,90 @@ func _physics_process(dt: float) -> void:
 		if Engine.get_physics_frames() % 4 == 0:   # 30 Hz
 			Net.send_state(RemoteDriver.capture(car, race_time, state))
 		if PlayerCar.debug and Engine.get_physics_frames() % 120 == 0:
-			print("[Net] t=%.1f rtt=%d ms opp states=%d err=%.2f m opp=%s | %s" % [race_time, Net.rtt * 1000.0, Net.opp_states_received, _remote.error, opp_state, "  ".join(_status_lines())])
+			print("[Net] t=%.1f rtt=%d ms opp states=%d err=%.2f m opp=%s | %s" % [race_time, Net.rtt * 1000.0, Net.opp_states_received, _remote.error, opp.state, "  ".join(_status_lines())])
 	_accept_pressed = false
 	if _keep_laps and state in ["racing", "falling", "craned"] and Engine.get_physics_frames() % 4 == 0:
 		_record_lap()
 
 
-## The opponent runs the same crane / lap / off-track cycle as the player,
-## just without fade and with automatic drops.
-func _update_opponent(dt: float) -> void:
-	opp_state_time += dt
-	var idle := {"steer": 0.0, "throttle": 0.0, "brake": 0.0, "boost": false}
-	match opp_state:
-		"held":
-			opp_car.input = idle
-			_crane_step(opp_car, opp_crane, dt)
-		"racing", "finished":
-			opp_track.update_position()
-			opp_ai.race_time = race_time
-			opp_ai.track_time = track.time
-			opp_car.input = opp_ai.compute(dt, ptrack)
-			if opp_track.update_laps(race_time) and opp_state == "racing":
-				_on_opponent_lap()
-			_opp_slow_time = _opp_slow_time + dt if absf(opp_car.speed) < 0.5 else 0.0
-			if opp_track.check_off(dt) or _opp_slow_time > 4.0:
-				print("[Race] opponent off track at s=%.1f piece=%d %s" % [opp_track.s, path.piece_of[opp_track.idx], _piece_desc(path.piece_of[opp_track.idx])])
-				_opp_slow_time = 0.0
-				opp_state = "falling"
-				opp_state_time = 0.0
-		"falling":
-			opp_track.update_position()
-			opp_car.input = idle
-			if opp_state_time > AI_CRANE_DELAY:
-				var rs := path.recovery_s(opp_track.off_s())
-				var fell := opp_track.lateral()
-				opp_track.move_to(rs)
-				var lat := 0.0
-				if car.freeze and absf(path.delta_s(ptrack.s, rs)) < CRANE_NEAR:
-					# the player hangs on the crane here: set down beside it (the
-					# player's view is not moved)
-					var plat := _crane_lat(crane)
-					var side := -signf(plat) if absf(plat) > 0.1 else 1.0
-					lat = clampf(plat + side * CRANE_BESIDE, -CRANE_MAX_LAT, CRANE_MAX_LAT)
-				_crane_lift(opp_car, opp_crane, rs, lat, fell)
-				opp_state = "craned"
-				opp_state_time = 0.0
-		"craned":
-			opp_car.input = idle
-			_crane_step(opp_car, opp_crane, dt)
-			if opp_crane.arrived() and opp_state_time > opp_crane.duration() + AI_DROP_DELAY:
-				_crane_drop(opp_car, opp_crane)
-				opp_state = "finished" if opp_ai.finished else "racing"
-				opp_state_time = 0.0
-		"wrecked":
-			opp_car.input = {"steer": 0.0, "throttle": 0.0, "brake": 1.0, "boost": false}
+## The other cars on the road as a computer driver at t sees them; empty
+## one against one (it knows its one rival).
+func traffic_for(t: CarTracker) -> Array[CarTracker]:
+	var out: Array[CarTracker] = []
+	if rivals.size() > 1:
+		for o in _trackers:
+			if o != t and not o.car.freeze and not o.car.off_road:
+				out.append(o)
+	return out
+
+
+## A field: where the crane may set down the car of t, wanted at s: further
+## back as long as another car hangs there.
+func free_spot(s: float, t: CarTracker) -> float:
+	for _k in 12:
+		var taken := false
+		for o in _trackers:
+			taken = taken or (o != t and o.car.freeze and o.car.visible and absf(path.delta_s(o.s, s)) < CRANE_NEAR)
+		if not taken:
+			break
+		s = path.recovery_s(s - CRANE_NEAR)
+	return s
+
+
+## A field: no car is below the one of t on its crane or comes along.
+func road_free(t: CarTracker) -> bool:
+	for o in _trackers:
+		if o == t or o.car.freeze:
+			continue
+		var d := path.delta_s(o.s, t.s)      # this far ahead of o
+		if absf(d) < SOFT_DIST * 1.5 or d > 0.0 and d < ROAD_FREE and o.car.speed > 5.0:
+			return false
+	return true
+
+
+## A field: dropped cars become solid as soon as none is inside another one.
+func _harden() -> void:
+	for c in _soft.duplicate():
+		var alone := true
+		for o in _trackers:
+			if o.car != c and not o.car.freeze:
+				var d: Vector3 = c.global_transform.affine_inverse() * o.car.global_position
+				alone = alone and (absf(d.z) > SOFT_DIST or absf(d.x) > SOFT_SIDE or absf(d.y) > SOFT_SIDE)
+		if alone or c.freeze:
+			_soft.erase(c)
+			c.collision_layer = 0 if c.freeze else TrackNode.LAYER_CAR
 
 
 ## Online: the opponent's car follows the received state (RemoteDriver);
 ## held = on its crane at the transmitted pose.
 func _update_remote(dt: float) -> void:
-	opp_state_time += dt
+	opp.state_time += dt
 	var s: Dictionary = Net.opp_state
 	if s.is_empty() or _opp_gone:
 		return
 	if s["held"]:
 		var xf := RemoteDriver.target(s, float(s["t"]))
-		if not opp_car.freeze or opp_car.global_position.distance_to(xf.origin) > 2.0:
-			opp_car.teleport(xf)
-			opp_car.hold(true)
-			opp_track.move_to(path.s_of(xf.origin, path.nearest(xf.origin)))
+		if not opp.car.freeze or opp.car.global_position.distance_to(xf.origin) > 2.0:
+			opp.car.teleport(xf)
+			opp.car.hold(true)
+			opp.tracker.move_to(path.s_of(xf.origin, path.nearest(xf.origin)))
 		else:
 			# 30 states a second: glide between them (the car swings on its crane)
-			opp_car.global_transform = opp_car.global_transform.interpolate_with(xf, minf(1.0, dt * 15.0))
-		if not opp_crane.covers(xf.origin):
+			opp.car.global_transform = opp.car.global_transform.interpolate_with(xf, minf(1.0, dt * 15.0))
+		if not opp.crane.covers(xf.origin):
 			_remote_crane(xf.origin)
-		opp_crane.hang(opp_car.global_transform)
-	elif opp_car.freeze:
-		opp_car.hold(false)
-		opp_crane.release()
+		opp.crane.hang(opp.car.global_transform)
+	elif opp.car.freeze:
+		opp.car.hold(false)
+		opp.crane.release()
 	# the shared clock also runs on after our own finish
 	_remote.update(s, Net.server_time() - _net_drop if _net_drop >= 0.0 else race_time, dt)
 	_remote_chute(s, dt)
 	_measure_latency(s)
-	opp_track.update_position()
+	opp.tracker.update_position()
 	var st: String = s["state"]
-	if opp_state != "finished" and opp_state != "wrecked":
-		opp_state = "held" if st == "hold" else st
+	if opp.state != "finished" and opp.state != "wrecked":
+		opp.state = "held" if st == "hold" else st
 	if st == "wrecked":
 		_remote_wrecked()
 
@@ -705,7 +692,7 @@ func _remote_crane(pos: Vector3) -> void:
 	if absf(lat) > path.half_width[i]:
 		lat = side * minf(START_LAT, path.half_width[i] * 0.5)
 	var f := _crane_frames(s, lat, side)
-	opp_crane.setup(f[0], f[1], _crane_travel(s, f[0], side))
+	opp.crane.setup(f[0], f[1], _crane_travel(s, f[0], side))
 
 
 ## Lateral offset of the drop pose of a crane (where its car hangs or will).
@@ -715,10 +702,10 @@ func _crane_lat(cr: Crane) -> float:
 
 
 func _remote_wrecked() -> void:
-	if opp_car.damage.is_wrecked:
+	if opp.car.damage.is_wrecked:
 		return
-	opp_car.damage.is_wrecked = true
-	opp_car.damage.wrecked.emit()
+	opp.car.damage.is_wrecked = true
+	opp.car.damage.wrecked.emit()
 
 
 func _on_net_start(server_s: float) -> void:
@@ -741,7 +728,7 @@ func _on_net_opponent(what: int, laps: int, race_s: float) -> void:
 				_opp_best = lap
 			print("[Race] opponent lap %d: %s" % [laps, Dashboard.fmt_time(lap)])
 		NetCodec.EV_FINISH:
-			opp_state = "finished"
+			opp.state = "finished"
 			if state == "racing" or state == "falling" or state == "craned":
 				opp_finished_first = true
 				_flash(Lang.t("OPPONENT FINISHED"))
@@ -770,11 +757,11 @@ func _opponent_gone(text: String) -> void:
 	if _opp_gone:
 		return
 	_opp_gone = true
-	opp_state = "wrecked"
-	opp_car.hold(true)
-	opp_car.visible = false
-	opp_car.collision_layer = 0
-	opp_crane.visible = false
+	opp.state = "wrecked"
+	opp.car.hold(true)
+	opp.car.visible = false
+	opp.car.collision_layer = 0
+	opp.crane.visible = false
 	if state != "finished" and state != "wrecked":
 		_flash(text)
 	# still on the crane: "hold" drops alone once the car hangs over the road
@@ -782,7 +769,7 @@ func _opponent_gone(text: String) -> void:
 
 ## The opponent hangs on its crane close to s.
 func _opp_held_near(s: float) -> bool:
-	return opp_car != null and opp_car.freeze and absf(path.delta_s(opp_track.s, s)) < CRANE_NEAR
+	return opp != null and opp.car.freeze and absf(path.delta_s(opp.tracker.s, s)) < CRANE_NEAR
 
 
 func _drop_start() -> void:
@@ -790,10 +777,11 @@ func _drop_start() -> void:
 		# the shared race clock starts at the drop (both cranes run alike)
 		_net_drop = Net.server_time() if Net.is_online() else -1.0
 	_crane_drop(car, crane)
-	if opp_car and not online:
-		_crane_drop(opp_car, opp_crane)
-		opp_state = "racing"
-		opp_state_time = 0.0
+	if not online:
+		for rv in rivals:
+			_crane_drop(rv.car, rv.crane)
+			rv.state = "racing"
+			rv.state_time = 0.0
 	Sfx.play("drop")
 	message = ""
 	state = "racing"
@@ -827,26 +815,28 @@ func _crane_reposition() -> void:
 		return
 	var rs := path.recovery_s(ptrack.off_s())
 	var fell := ptrack.lateral()
+	if rivals.size() > 1:
+		rs = free_spot(rs, ptrack)
 	ptrack.move_to(rs)
 	var lat := 0.0
 	var opp_beside := _opp_held_near(rs)
 	if opp_beside and online:
 		# the other player's car is theirs: set down beside it
-		var olat := _crane_lat(opp_crane)
+		var olat := _crane_lat(opp.crane)
 		var side := -signf(olat) if absf(olat) > 0.1 else 1.0
 		lat = clampf(olat + side * CRANE_BESIDE, -CRANE_MAX_LAT, CRANE_MAX_LAT)
 		opp_beside = false
 	elif opp_beside:
 		# both on the crane at the same spot: one left, one right (the
 		# opponent is moved, the player is placed during the fade)
-		var olat := _crane_lat(opp_crane)
+		var olat := _crane_lat(opp.crane)
 		lat = (-signf(olat) if absf(olat) > 0.1 else -1.0) * CRANE_SIDE_LAT
 	_crane_lift(car, crane, rs, lat, fell)
 	_held_xf = car.global_transform
 	if opp_beside:
 		# the opponent starts its lift anew on the other side
-		_crane_lift(opp_car, opp_crane, opp_track.s, -lat, -lat)
-		opp_state_time = 0.0
+		_crane_lift(opp.car, opp.crane, opp.tracker.s, -lat, -lat)
+		opp.state_time = 0.0
 	Sfx.play("clank")
 	state = "craned"
 	state_time = 0.0
@@ -861,19 +851,20 @@ func _finish(retired: bool) -> void:
 		return
 	state = "finished"
 	state_time = 0.0
+	_player_finish = race_time if not retired else -1.0
 	car.controls_enabled = false
 	if online:
 		if retired:
 			Net.leave()
 		else:
 			Net.send_finish(race_time, ptrack.best_lap)
-	var opp_best := opp_track.best_lap if opp_track else -1.0
+	var opp_best := _rivals_best()
 	if online:
 		opp_best = _opp_best
 	var best_lap := ptrack.best_lap
 	var won := not opp_finished_first and not retired
 	var fastest := best_lap > 0.0 and (opp_best < 0.0 or best_lap <= opp_best) and not retired
-	if opp_car == null or (online and _opp_gone and not opp_finished_first):
+	if rivals.is_empty() or (online and _opp_gone and not opp_finished_first):
 		won = not retired
 	if online and not _net_result.is_empty() and not retired:
 		won = int(_net_result["winner"]) == int(req["online"]["slot"])
@@ -881,12 +872,12 @@ func _finish(retired: bool) -> void:
 		"won": won, "player_fastest": fastest, "wrecked": false, "retired": retired,
 		"holes": car.damage.holes, "player_best": best_lap, "opp_best": opp_best,
 		"race_time": race_time, "track": req["track"], "record": _best.get("time", -1.0), "medal": _medal,
-		"opponent_name": opp_driver.get("name", ""), "online": online,
+		"opponent_name": opp.shown_name() if opp else "", "online": online, "standings": standings(),
 	}
 	if retired:
 		message = Lang.t("RETIRED")
 	else:
-		message = Lang.t("YOU WIN!") if won else Lang.t("YOU LOSE")
+		message = Lang.t("YOU WIN!") if won else (place_text(result["standings"]) if rivals.size() > 1 else Lang.t("YOU LOSE"))
 		Sfx.play("beep_low" if not won else "beep", 0.0, 1.0 if won else 0.8)
 	_flash(message)
 
@@ -904,28 +895,65 @@ func _on_wrecked() -> void:
 	_flash(Lang.t("CAR WRECKED!"))
 	result = {
 		"won": false, "player_fastest": false, "wrecked": true, "retired": false,
-		"holes": car.damage.holes, "player_best": ptrack.best_lap, "opp_best": opp_track.best_lap if opp_track else -1.0,
+		"holes": car.damage.holes, "player_best": ptrack.best_lap, "opp_best": _rivals_best(),
 		"race_time": race_time, "track": req["track"], "record": _best.get("time", -1.0), "medal": _medal,
-		"opponent_name": opp_driver.get("name", ""), "online": online,
+		"opponent_name": opp.shown_name() if opp else "", "online": online, "standings": standings(),
 	}
 
 
-func _on_opponent_lap() -> void:
-	print("[Race] opponent lap %d: %s" % [opp_track.laps_done(), Dashboard.fmt_time(opp_track.last_lap)])
-	if opp_track.laps_done() >= LAPS and not opp_ai.finished:
-		opp_ai.finished = true
-		opp_state = "finished"
-		if state == "racing" or state == "falling" or state == "craned":
-			opp_finished_first = true
-			_flash(Lang.t("OPPONENT FINISHED"))
+func _rivals_best() -> float:
+	var best := -1.0
+	for rv in rivals:
+		if rv.tracker.best_lap > 0.0 and (best < 0.0 or rv.tracker.best_lap < best):
+			best = rv.tracker.best_lap
+	return best
 
 
-func _on_opponent_wrecked() -> void:
-	opp_state = "wrecked"
-	opp_car.controls_enabled = false
-	print("[Race] opponent wrecked")
-	if state == "racing" or state == "falling" or state == "craned":
-		_flash(Lang.t("OPPONENT WRECKED!"))
+## The order of all cars (indices: 0 the player, then the rivals), the leader first.
+func _order() -> Array:
+	var out := state == "wrecked" or state == "finished" and _player_finish < 0.0
+	var cars := [{"finish": _player_finish, "progress": ptrack.progress, "out": out}]
+	for rv in rivals:
+		cars.append({"finish": rv.finish_time, "progress": rv.tracker.progress, "out": rv.state == "wrecked"})
+	return Standings.order(cars)
+
+
+## A field as it stands: [{name ("": the player), best, out}], the leader
+## first; empty one against one.
+func standings() -> Array:
+	var list := []
+	if rivals.size() > 1:
+		for k in _order():
+			if k == 0:
+				list.append({"name": "", "best": ptrack.best_lap, "out": state == "wrecked" or state == "finished" and _player_finish < 0.0})
+			else:
+				var rv := rivals[k - 1]
+				list.append({"name": rv.shown_name(), "best": rv.tracker.best_lap, "out": rv.state == "wrecked" and rv.finish_time < 0.0})
+	return list
+
+
+## "PLACE 3 OF 9": the player's in standings().
+static func place_text(field: Array) -> String:
+	for k in field.size():
+		if field[k]["name"] == "":
+			return Lang.t("PLACE %d OF %d") % [k + 1, field.size()]
+	return ""
+
+
+func _under_way() -> bool:
+	return state == "racing" or state == "falling" or state == "craned"
+
+
+func _on_rival_finished(rv: Rival) -> void:
+	if _under_way() and not opp_finished_first:
+		opp_finished_first = true
+		_flash(Lang.t("OPPONENT FINISHED") if opp else Lang.t("%s FINISHED") % rv.shown_name().to_upper())
+
+
+func _on_rival_wrecked(rv: Rival) -> void:
+	print("[Race] opponent wrecked (%s)" % rv.shown_name())
+	if _under_way():
+		_flash(Lang.t("OPPONENT WRECKED!") if opp else Lang.t("%s WRECKED!") % rv.shown_name().to_upper())
 
 
 ## A car comes down (or crashes) on the ground after a fall off the road,
@@ -1034,10 +1062,18 @@ func _process(delta: float) -> void:
 		"status": _status_lines(),
 		"gear": "R" if car.reverse else str(car.drivetrain.gear + 1), "rpm": car.drivetrain.rpm,
 	}
-	if opp_car:
-		data["gap"] = ptrack.progress - opp_track.progress
-		opp_model.update_wheels(opp_car.wheel_comp, opp_car.steer_angle, opp_car.wheel_spin, opp_car.tuning.suspension_rest, delta)
-		opp_model.set_boost(opp_car.boosting)
+	if opp:
+		data["gap"] = ptrack.progress - opp.tracker.progress
+	elif not rivals.is_empty():
+		var order := _order()
+		var at := order.find(0)
+		data["place"] = at + 1
+		data["cars"] = order.size()
+		# to the car ahead; the leader: to the one behind
+		data["gap"] = ptrack.progress - _trackers[order[at - 1 if at > 0 else 1]].progress
+	for rv in rivals:
+		rv.model.update_wheels(rv.car.wheel_comp, rv.car.steer_angle, rv.car.wheel_spin, rv.car.tuning.suspension_rest, delta)
+		rv.model.set_boost(rv.car.boosting)
 	if _ghost:
 		_update_ghost(data, delta)
 	dashboard.set_data(data)
@@ -1049,9 +1085,9 @@ func _process(delta: float) -> void:
 		engine.width = absf(cam.global_basis.x.dot(car.global_basis.x))
 	_update_wind(delta)
 	_update_squeal(squeal, car)
-	if opp_car:
-		_update_engine(opp_engine, opp_car)
-		_update_squeal(opp_squeal, opp_car)
+	for rv in rivals:
+		_update_engine(rv.engine, rv.car)
+		_update_squeal(rv.squeal, rv.car)
 
 
 ## The ghost between two physics steps, as the player's car is drawn, and

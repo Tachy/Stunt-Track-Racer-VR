@@ -23,7 +23,8 @@ var items: Array = []
 var panel: Panel3D
 var base := Transform3D.IDENTITY
 var _practice_track := 0
-var _practice_opponent := true
+var _room_of := ""          # track the next one belongs to
+var _room := 0              # opponents its start has room for
 var _best_of := ""          # track and car class the next two belong to
 var _best_def := {}
 var _best_time := -1.0
@@ -340,9 +341,9 @@ func _screen_practice(sc: PixelScreen) -> void:
 	_best_lines(sc, id)
 	items = [
 		{"label": Lang.t("TRACK: ") + TrackLibrary.display_name(id), "side": _side_track},
-		{"label": Lang.t("OPPONENT: ") + (Lang.t("YES") if _practice_opponent else Lang.t("NO")), "side": _side_opponent},
+		{"label": _opponents_label(id), "side": _side_opponents},
 	]
-	if not _practice_opponent:
+	if Settings.opponents == 0:
 		items.append({"label": Lang.t("GHOST: ") + (Lang.t("ON") if Settings.ghost else Lang.t("OFF")), "side": _side_ghost})
 	if GameState.super_unlocked():
 		items.append({"label": Lang.t("SUPER LEAGUE: ") + (Lang.t("YES") if GameState.practice_super else Lang.t("NO")),
@@ -351,6 +352,18 @@ func _screen_practice(sc: PixelScreen) -> void:
 		{"label": "START", "do": _act_practice_start},
 		{"label": Lang.t("BACK"), "do": func(): open("main")},
 	])
+
+
+## The opponents chosen - and how many of them the start has room for.
+func _opponents_label(id: String) -> String:
+	var label := Lang.t("OPPONENTS: %d") % Settings.opponents
+	if Settings.opponents > 1:
+		if _room_of != id:
+			_room_of = id
+			_room = StartGrid.places(TrackPath.new(TrackLibrary.get_def(id)), Rival.MOST + 1).size() - 1
+		if _room < Settings.opponents:
+			label += Lang.t(" (ROOM FOR %d)") % _room
+	return label
 
 
 ## Best lap with its medal, and the medal times, of the practice track.
@@ -412,14 +425,21 @@ func _screen_result(sc: PixelScreen) -> void:
 	elif r.get("won", false):
 		title = Lang.t("YOU WIN!")
 		col = Palette.GREEN
+	elif not r.get("standings", []).is_empty():
+		title = Race.place_text(r["standings"])
+		col = Palette.YELLOW
 	else:
 		title = Lang.t("YOU LOSE")
 		col = Palette.RED
 	sc.text_centered(100, title, col, 6.0)
 	sc.text_centered(180, TrackLibrary.display_name(r.get("track", "first_flight")), Palette.LIGHT_BLUE, 4.0)
-	sc.text_centered(240, Lang.t("YOUR BEST LAP: ") + Dashboard.fmt_time(r.get("player_best", -1.0)), Palette.WHITE, 3.0)
 	var medal: int = r.get("medal", 0)
-	if medal > 0:
+	var field: Array = r.get("standings", [])
+	if field.is_empty():
+		sc.text_centered(240, Lang.t("YOUR BEST LAP: ") + Dashboard.fmt_time(r.get("player_best", -1.0)), Palette.WHITE, 3.0)
+	else:
+		_standings_list(sc, field)
+	if medal > 0 and field.is_empty():
 		sc.text_centered(350, "%s: %s" % [Lang.t(LapRecords.MEDAL_NAMES[medal]), Dashboard.fmt_time(r["record"])], LapRecords.MEDAL_COLORS[medal], 3.0)
 	if r.get("opponent_name", "") != "":
 		sc.text_centered(280, "%s: %s" % [str(r["opponent_name"]).to_upper(), Dashboard.fmt_time(r.get("opp_best", -1.0))], Palette.WHITE, 3.0)
@@ -431,6 +451,18 @@ func _screen_result(sc: PixelScreen) -> void:
 	items = [
 		{"label": Lang.t("CONTINUE"), "do": func(): open(next)},
 	]
+
+
+## The order of a field: place, name, best lap.
+func _standings_list(sc: PixelScreen, field: Array) -> void:
+	for k in field.size():
+		var e: Dictionary = field[k]
+		var own: bool = e["name"] == ""
+		var col := Palette.YELLOW if own else Palette.WHITE
+		var y := 230.0 + k * 36.0
+		sc.text_right(PX.x * 0.5 - 200.0, y, "%d" % (k + 1), col, 3.0)
+		sc.text(PX.x * 0.5 - 170.0, y, Lang.t("YOU") if own else str(e["name"]).to_upper(), col, 3.0)
+		sc.text_right(PX.x * 0.5 + 220.0, y, Lang.t("WRECKED") if e["out"] else Dashboard.fmt_time(e["best"]), col, 3.0)
 
 
 func _screen_online(sc: PixelScreen) -> void:
@@ -1004,7 +1036,7 @@ func _act_new_league() -> void:
 
 
 func _act_practice_start() -> void:
-	start_race.emit(GameState.practice_request(_practice_ids()[_practice_track], _practice_opponent, GameState.practice_super))
+	start_race.emit(GameState.practice_request(_practice_ids()[_practice_track], Settings.opponents, GameState.practice_super))
 
 
 func _practice_ids() -> Array:
@@ -1227,8 +1259,9 @@ func _side_track(d: int) -> void:
 	_practice_track = wrapi(_practice_track + d, 0, _practice_ids().size())
 
 
-func _side_opponent(_d: int) -> void:
-	_practice_opponent = not _practice_opponent
+func _side_opponents(d: int) -> void:
+	Settings.opponents = wrapi(Settings.opponents + d, 0, Rival.MOST + 1)
+	Settings.save_settings()
 
 
 func _side_ghost(_d: int) -> void:

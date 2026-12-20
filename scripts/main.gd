@@ -4,6 +4,7 @@ extends Node
 ## Command line (after `--`):
 ##   --track=<id>        start a race directly (ids: see TrackLibrary.ORDER)
 ##   --opponent=<n>      opponent driver index 0..10 (default none)
+##   --opponents=<n>     a field of n drawn opponents (--seed=<n>: another draw)
 ##   --super             super league car/AI
 ##   --autopilot         the player car drives itself (testing)
 ##   --no-xr             force desktop mode
@@ -83,6 +84,10 @@ func _ready() -> void:
 		var req := {"track": _args["track"], "opponent": int(_args.get("opponent", "-1")),
 			"league": false, "super": _args.has("super"), "holes": 0,
 			"pitch_assist": not _args.has("no-pitch-assist")}
+		if _args.has("opponents"):
+			var rng := RandomNumberGenerator.new()
+			rng.seed = int(_args.get("seed", "1"))
+			req["opponents"] = Drivers.draw(int(_args["opponents"]), rng)
 		if _args.has("start-x"):
 			req["start_x"] = float(_args["start-x"])      # debug: as a test drive from a point
 		_start_race(req)
@@ -156,7 +161,9 @@ func _report_and_quit() -> void:
 		print("[Main] quit: state=%s laps=%d progress=%.1f crack=%.3f holes=%d boost=%d time=%.1f best=%s opp=%s" % [
 			r.state, r.ptrack.laps_done(), r.ptrack.progress, r.car.damage.crack, r.car.damage.holes,
 			r.car.boost_units, r.race_time, Dashboard.fmt_time(r.ptrack.best_lap),
-			("%s laps=%d crack=%.2f best=%s" % [r.opp_state, r.opp_track.laps_done(), r.opp_car.damage.crack, Dashboard.fmt_time(r.opp_track.best_lap)]) if r.opp_car else "-"])
+			("%s laps=%d crack=%.2f best=%s" % [r.opp.state, r.opp.tracker.laps_done(), r.opp.car.damage.crack, Dashboard.fmt_time(r.opp.tracker.best_lap)]) if r.opp else "-"])
+		for rv in r.rivals if not r.opp else []:
+			print("[Main]   %s: %s laps=%d progress=%.0f crack=%.2f best=%s" % [rv.shown_name(), rv.state, rv.tracker.laps_done(), rv.tracker.progress, rv.car.damage.crack, Dashboard.fmt_time(rv.tracker.best_lap)])
 		print("[Main] wheel check: rolled on radius %.1f m vs driven on ground %.1f m (%.2f %%)" % [r.car.rolled_distance, r._ground_dist, 100.0 * (r.car.rolled_distance - r._ground_dist) / maxf(r._ground_dist, 1.0)])
 	Sfx.silence()
 	get_tree().quit()

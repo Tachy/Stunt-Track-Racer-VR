@@ -8,8 +8,11 @@ var next_piece := 1
 var laps_done := 0
 
 
-func _init(count: int, start_piece := 0) -> void:
+## before_line: started behind the start line - crossing it the first time
+## completes no lap (laps_done is -1 until then).
+func _init(count: int, start_piece := 0, before_line := false) -> void:
 	piece_count = count
+	laps_done = -1 if before_line else 0
 	next_piece = (start_piece + 1) % count
 
 
@@ -24,5 +27,5 @@ func update(piece: int) -> bool:
 			next_piece = (piece + 1) % piece_count
 			if completed:
 				laps_done += 1
-			return completed
+			return completed and laps_done > 0
 	return false

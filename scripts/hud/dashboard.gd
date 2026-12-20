@@ -56,7 +56,7 @@ func _redraw() -> void:
 	var d := _data
 	var s := 4.0
 	sc.frame(Rect2(0, 0, PX.x, PX.y), Palette.DARK_BLUE, 4)
-	# row 1: lap, boost, gap + leader flag
+	# row 1: lap, boost, gap + leader flag (in a field: the place)
 	sc.text(16, 12, "L%d/%d" % [d.get("lap", 1), d.get("laps", 3)], Palette.YELLOW, s)
 	sc.text(170, 12, "B%02d" % d.get("boost", 0), Palette.LIGHT_BLUE if not d.get("boosting", false) else Palette.WHITE, s)
 	if d.has("gear"):
@@ -69,10 +69,13 @@ func _redraw() -> void:
 	if d.has("gap"):
 		var gap: float = d["gap"]
 		var col := Palette.GREEN if gap >= 0.0 else Palette.RED
-		sc.text_right(560, 12, "%+dM" % int(gap), col, s)
-		# leader flag
-		sc.rect(Rect2(580, 10, 42, 26), col)
-		sc.rect(Rect2(576, 10, 4, 36), Palette.WHITE)
+		sc.text_right(544 if d.has("place") else 560, 12, "%+dM" % int(gap), col, s)
+		if d.has("place"):
+			sc.text_right(626, 16, "P%d/%d" % [d["place"], d["cars"]], Palette.GREEN if d["place"] == 1 else Palette.YELLOW, 3.0)
+		else:
+			# leader flag
+			sc.rect(Rect2(580, 10, 42, 26), col)
+			sc.rect(Rect2(576, 10, 4, 36), Palette.WHITE)
 
 	# row 2: lap time and best lap - or a blinking message in their place
 	var msg: String = d.get("message", "")

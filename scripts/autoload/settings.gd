@@ -37,6 +37,8 @@ var player_color := Palette.PLAYER_BODY
 var online_notices := true
 ## Practice without an opponent: the own best lap drives along.
 var ghost := true
+## Computer opponents in practice (0..8).
+var opponents := 1
 var recenter_offset := Transform3D.IDENTITY
 var has_recenter := false
 
@@ -70,6 +72,7 @@ func load_settings() -> void:
 	player_name = cfg.get_value("online", "player_name", player_name)
 	player_color = cfg.get_value("online", "player_color", player_color)
 	ghost = cfg.get_value("game", "ghost", ghost)
+	opponents = clampi(cfg.get_value("game", "opponents", opponents), 0, Rival.MOST)
 	online_notices = cfg.get_value("online", "notices", online_notices)
 	apply_volume()
 
@@ -95,6 +98,7 @@ func save_settings() -> void:
 	cfg.set_value("online", "player_color", player_color)
 	cfg.set_value("online", "notices", online_notices)
 	cfg.set_value("game", "ghost", ghost)
+	cfg.set_value("game", "opponents", opponents)
 	cfg.save(PATH)
 
 

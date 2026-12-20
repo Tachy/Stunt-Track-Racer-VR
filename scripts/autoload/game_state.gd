@@ -40,15 +40,20 @@ func super_unlocked() -> bool:
 	return league != null and league.super_league
 
 
-## with_super: Super League cars, if unlocked.
-func practice_request(track: String, with_opponent: bool, with_super := false) -> Dictionary:
+## opponents: how many (0..8); with_super: Super League cars, if unlocked.
+func practice_request(track: String, opponents: int, with_super := false) -> Dictionary:
 	var div := TrackLibrary.division_of(track)
 	var opp := -1
-	if with_opponent:
+	if opponents == 1:
 		# a rival from the track's division
 		opp = [9, 10, 6, 7, 3, 4, 0, 1][(4 - div) * 2 + randi() % 2]
-	return {"track": track, "opponent": opp, "league": false,
+	var req := {"track": track, "opponent": opp, "league": false,
 		"super": with_super and super_unlocked(), "holes": 0, "pitch_assist": Settings.pitch_assist}
+	if opponents > 1:
+		var rng := RandomNumberGenerator.new()
+		rng.randomize()
+		req["opponents"] = Drivers.draw(opponents, rng)
+	return req
 
 
 ## A race against the other online player (Net.matched info).

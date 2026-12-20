@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_lap_drive", "test_medal_times", "test_net_golden", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -3067,3 +3067,70 @@ func test_editor_crossing_heights() -> void:
 	p = TrackPath.new(m.to_def("t"))
 	crossings = m.problems(p).filter(func(o): return o["kind"] == "crossing")
 	check(crossings.is_empty(), "no crossing problem once 16 m apart (%d)" % crossings.size())
+
+
+func test_before_the_line() -> void:
+	var l := LapTracker.new(4, 3, true)
+	check(not l.update(0) and l.laps_done == 0, "crossing the line after the start is no lap")
+	for k in [1, 2, 3]:
+		check(not l.update(k), "under way")
+	check(l.update(0) and l.laps_done == 1, "then a lap counts")
+
+
+func test_start_grid() -> void:
+	for id in TrackLibrary.ORDER:
+		var p := TrackPath.new(TrackLibrary.get_def(id))
+		var g := StartGrid.places(p, 9)
+		check(g.size() >= 7, "%s: room for a field (%d)" % [id, g.size()])
+		var run_up := StartGrid.first_stunt(p) - float(g[0][0])
+		check(run_up >= minf(TrackPath.JUMP_RUNUP, StartGrid.first_stunt(p) - StartGrid.FIRST) - 0.01, "%s: run-up of the front row" % id)
+		for k in g.size():
+			var e: Array = g[k]
+			check(p._crane_spot(p.index_at_s(e[0])), "%s: crane at place %d" % [id, k])
+			check(absf(e[1]) < p.half_width[p.index_at_s(e[0])] - 1.2, "%s: place %d on the road" % [id, k])
+			for m in k:
+				var apart := absf(float(g[m][0]) - float(e[0]))
+				check(apart >= StartGrid.ROW - 0.01 or apart < 0.01 and absf(g[m][1] - e[1]) > 2.7, "%s: places %d and %d apart" % [id, m, k])
+	var two := StartGrid.places(TrackPath.new(TrackLibrary.get_def("first_flight")), 3)
+	check(two.size() == 3 and is_equal_approx(two[2][0], StartGrid.FIRST), "the last row stands where a single car starts")
+
+
+func test_standings() -> void:
+	var cars := [
+		{"finish": -1.0, "progress": 900.0, "out": false},
+		{"finish": 80.0, "progress": 3000.0, "out": false},
+		{"finish": -1.0, "progress": 2500.0, "out": true},
+		{"finish": 75.0, "progress": 3000.0, "out": true},
+		{"finish": -1.0, "progress": 1200.0, "out": false},
+	]
+	check(Standings.order(cars) == [3, 1, 4, 0, 2], "finished by time, then by progress, wrecks last: %s" % [Standings.order(cars)])
+
+
+func test_traffic() -> void:
+	var far := 1000.0
+	var d := Traffic.decide(40.0, 0.0, 0.0, 45.0, far, 3.4, [])
+	check(d["lane"] == 0.0 and not is_finite(d["cap"]), "free road")
+	var slow := {"ahead": 20.0, "v": 30.0, "lat": 1.0}
+	d = Traffic.decide(40.0, 1.0, 0.0, 45.0, far, 3.4, [slow])
+	check(d["lane"] < -1.5, "passes on the side with more room: %.1f" % d["lane"])
+	d = Traffic.decide(40.0, 1.0, 0.0, 45.0, far, 3.4, [slow, {"ahead": 15.0, "v": 30.0, "lat": -2.2}])
+	check(d["lane"] > -0.5 and d["cap"] < 40.0, "no way past: follows")
+	d = Traffic.decide(40.0, 0.0, 0.0, 45.0, 100.0, 3.4, [{"ahead": 15.0, "v": 38.0, "lat": 0.0}])
+	check(absf(d["lane"]) == Traffic.HALF and d["cap"] < 38.0, "before a jump: no pass, opens the gap")
+	d = Traffic.decide(40.0, 0.5, 0.0, 45.0, 60.0, 3.4, [{"ahead": 40.0, "v": 0.0, "lat": 0.5}])
+	check(absf(d["lane"] - 0.5) > 2.6, "around a car that stands, even before a jump")
+	d = Traffic.decide(40.0, 1.0, 0.0, 45.0, far, 3.4, [{"ahead": 1.0, "v": 40.0, "lat": -1.5}])
+	check(d["lane"] >= 1.5, "keeps room to a car alongside")
+	d = Traffic.decide(40.0, 0.0, 0.0, 45.0, 60.0, 3.4, [{"ahead": 1.0, "v": 40.0, "lat": -3.0}, {"ahead": -1.0, "v": 40.0, "lat": 3.0}])
+	check(d["cap"] < 40.0, "three abreast before a jump: the middle one gives way")
+
+
+func test_draw_drivers() -> void:
+	var rng := RandomNumberGenerator.new()
+	for k in 20:
+		rng.seed = k
+		var who := Drivers.draw(8, rng)
+		var once := {}
+		for w in who:
+			once[w] = true
+		check(who.size() == 8 and once.size() == 8, "8 different drivers")
