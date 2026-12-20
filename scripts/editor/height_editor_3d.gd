@@ -61,6 +61,7 @@ const PICK_PX := 12.0                   # a click this near a point takes it ...
 const OCCLUDE_MARGIN := 0.2             # ... unless another road hides it (by more than this, m;
 const SKY_DEPTH := 2000.0               # VR pointer over nothing: this far (m)
 const OWN_ROAD := 20.0                  # a road this near along the lap is its own)
+const ROAD_CHUNK := 32                  # road segments per box (_road_hit_ray)
 const CLICK_SLOP := 4.0                 # px a right click may move (else: turning)
 const XRAY_ALPHA := 0.35                # line and points through walls and ground
 const FOCUS_DIST := 140.0               # camera distance onto a selection
@@ -73,6 +74,9 @@ var view: EditorView
 ## The track as built last (lags behind a dragged point) and its height surface.
 var path: TrackPath
 var ribbon: HeightRibbon
+## Box around every ROAD_CHUNK road segments of `path`: a mouse ray only has
+## to look at the segments whose box it meets.
+var _road_boxes: Array[AABB] = []
 var point := -1                   # selected point (index in model.points())
 ## All marked points (indices in model.points(), with `point`); more than one:
 ## they move together. _mark_anchor: where Shift+click marks from.
@@ -196,7 +200,7 @@ static func _build(def: Dictionary, m: TrackEditorModel, full: bool) -> Dictiona
 	node.name = "Track3D"
 	node.add_child(TrackNode.new().build(p, true))
 	EnvironmentBuilder.build(node, 0, p.bounds(), p.ground_holes(), TrackNode.SEE_THROUGH_ALPHA)
-	var out := {"path": p, "node": node}
+	var out := {"path": p, "node": node, "boxes": road_boxes(p)}
 	if full:
 		var probs := m.problems(p)
 		for o in probs:
@@ -222,6 +226,7 @@ func _take(out: Dictionary) -> void:
 	_content = out["node"]
 	add_child(_content)
 	path = out["path"]
+	_road_boxes = out["boxes"]
 	if out.has("problems"):
 		problems = out["problems"]
 	_line_dirty = true
@@ -868,12 +873,34 @@ func _road_hit(pos: Vector2) -> Variant:
 	return _road_hit_ray(r[0], r[1])
 
 
+static func road_boxes(p: TrackPath) -> Array[AABB]:
+	var out: Array[AABB] = []
+	for first in range(0, p.n, ROAD_CHUNK):
+		var box := AABB(p.center[first], Vector3.ZERO)
+		for k in range(first, mini(first + ROAD_CHUNK, p.n) + 1):     # with the end of the last segment
+			var i := k % p.n
+			var side := p.right[i] * p.half_width[i]
+			box = box.expand(p.center[i] - side).expand(p.center[i] + side)
+		out.append(box.grow(0.1))
+	return out
+
+
+## Road segments a ray may meet (by the boxes around them).
+func _segments_on_ray(from: Vector3, dir: Vector3) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for b in _road_boxes.size():
+		if _road_boxes[b].has_point(from) or _road_boxes[b].intersects_ray(from, dir) != null:
+			for i in range(b * ROAD_CHUNK, mini((b + 1) * ROAD_CHUNK, path.n)):
+				out.append(i)
+	return out
+
+
 ## The first road a ray from `from` along dir meets: [world point, sample
 ## index] or null.
 func _road_hit_ray(from: Vector3, dir: Vector3) -> Variant:
 	var best: Variant = null
 	var best_d := INF
-	for i in path.n:
+	for i in _segments_on_ray(from, dir):
 		# no road: gaps, and the vertical walls of pits and jumps (the
 		# segment across a wall would stand in the wall and hide its foot point)
 		if path.road[i] == 0 or path.step[i] == 1:

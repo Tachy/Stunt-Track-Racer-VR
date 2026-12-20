@@ -76,6 +76,21 @@ func lap_distance(x: float, y: float) -> float:
 	return minf(d, length - d)
 
 
+## Segments within `reach` of x along the lap (it wraps at the start).
+func _segments_near(x: float, reach: float) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var next := 0
+	for wrap: float in [-length, 0.0, length]:
+		var a := x - reach + wrap
+		var b := x + reach + wrap
+		if b < 0.0 or a > length:
+			continue
+		for k in range(maxi(next, _segment(a)), _segment(b) + 1):
+			out.append(k)
+			next = k + 1
+	return out
+
+
 ## Where a mouse ray meets the surface: Vector2(x, h), the hit within
 ## `window` of x_hint (along the lap) nearest to it; none there: the
 ## vertical plane along the lap at x_hint. null if the ray misses that too.
@@ -85,9 +100,7 @@ func hit(from: Vector3, dir: Vector3, x_hint: float, window := HIT_WINDOW) -> Va
 	var best: Variant = null
 	var best_d := INF
 	if d.length_squared() > 1e-8:
-		for k in _xs.size() - 1:
-			if lap_distance(_xs[k], x_hint) > window + 2.0 and lap_distance(_xs[k + 1], x_hint) > window + 2.0:
-				continue
+		for k in _segments_near(x_hint, window + 2.0):
 			var a := _ps[k]
 			var e := _ps[k + 1] - a
 			var det := d.cross(e)

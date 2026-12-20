@@ -70,6 +70,9 @@ var _cut: Dictionary = {}
 ## Undo snapshots of moved stretches and start lines (move_block(),
 ## move_start()): [start, start_dir, pieces, base, heights, next group, waves].
 var _plan_undo: Array = []
+## crossings() of the layout with this hash.
+var _crossings := PackedVector2Array()
+var _crossings_key := -1
 
 
 # --- geometry (mirrors TrackPath._layout) ------------------------------------------
@@ -998,7 +1001,17 @@ func _place_heights(bound: Array) -> void:
 # --- checks ----------------------------------------------------------------------------
 
 ## Points where the layout crosses itself (to be resolved by heights later).
+##
+## Asked for at every mouse move: kept until the layout changes.
 func crossings() -> PackedVector2Array:
+	var key := [start, start_dir, pieces, closed, tail, tail_pos, tail_dir].hash()
+	if key != _crossings_key:
+		_crossings_key = key
+		_crossings = _find_crossings()
+	return _crossings
+
+
+func _find_crossings() -> PackedVector2Array:
 	var pts := PackedVector2Array()
 	var ss := PackedFloat32Array()
 	var in_loop := PackedByteArray()   # a loop passes over its own entry: wanted
@@ -1023,21 +1036,42 @@ func crossings() -> PackedVector2Array:
 		dir = e[1]
 		s += l
 	var total := s
+	# only points in the same or a neighbouring cell can be a road width apart
+	var cells := {}
+	for i in pts.size():
+		if in_loop[i] == 1:
+			continue
+		var c := Vector2i((pts[i] / TrackPath.ROAD_WIDTH).floor())
+		if not cells.has(c):
+			cells[c] = []
+		(cells[c] as Array).append(i)
+	var around_lap := closed or has_gap()
 	var found := PackedVector2Array()
 	for i in pts.size():
-		for j in range(i + 1, pts.size()):
-			var ds := absf(ss[j] - ss[i])
-			if ds < 40.0 or ((closed or has_gap()) and total - ds < 40.0) or in_loop[i] == 1 or in_loop[j] == 1:
-				continue
-			if pts[i].distance_to(pts[j]) < TrackPath.ROAD_WIDTH:
-				var m := (pts[i] + pts[j]) * 0.5
-				var dup := false
-				for f in found:
-					if f.distance_to(m) < 20.0:
-						dup = true
-						break
-				if not dup:
-					found.append(m)
+		if in_loop[i] == 1:
+			continue
+		var at := Vector2i((pts[i] / TrackPath.ROAD_WIDTH).floor())
+		var near := PackedInt32Array()
+		for cx in range(at.x - 1, at.x + 2):
+			for cy in range(at.y - 1, at.y + 2):
+				for j: int in cells.get(Vector2i(cx, cy), []):
+					if j <= i:
+						continue
+					var ds := absf(ss[j] - ss[i])
+					if ds < 40.0 or (around_lap and total - ds < 40.0):
+						continue
+					if pts[i].distance_to(pts[j]) < TrackPath.ROAD_WIDTH:
+						near.append(j)
+		near.sort()     # along the lap: which of several close spots is kept depends on it
+		for j in near:
+			var m := (pts[i] + pts[j]) * 0.5
+			var dup := false
+			for f in found:
+				if f.distance_to(m) < 20.0:
+					dup = true
+					break
+			if not dup:
+				found.append(m)
 	return found
 
 

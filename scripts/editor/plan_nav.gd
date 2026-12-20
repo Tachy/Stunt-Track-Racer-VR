@@ -22,11 +22,19 @@ var _panning := false
 var _for_path: TrackPath          # the path the cache below was made for
 var _plan := PackedVector2Array() # plan point of every sample
 var _order := PackedInt32Array()  # road samples (every second), low to high
+## What moves with the camera, drawn every frame over the plan; the plan
+## itself only when something in it changed (_shown: what it was drawn for).
+var _overlay := Control.new()
+var _shown: Array = []
 
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
+	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_overlay.draw.connect(_draw_overlay)
+	add_child(_overlay)
 
 
 ## Shows the whole track.
@@ -49,12 +57,14 @@ func _cache() -> void:
 	_plan.resize(path.n)
 	for i in path.n:
 		_plan[i] = model.path_to_plan(path.center[i])
-	var order := []
+	var by_height := PackedVector2Array()     # (height, sample)
 	for i in range(0, path.n, 2):
 		if path.road[i] == 1:
-			order.append(i)
-	order.sort_custom(func(p, q): return path.center[p].y < path.center[q].y)
-	_order = PackedInt32Array(order)
+			by_height.append(Vector2(path.center[i].y, i))
+	by_height.sort()
+	_order.resize(by_height.size())
+	for k in by_height.size():
+		_order[k] = int(by_height[k].y)
 
 
 func to_screen(w: Vector2) -> Vector2:
@@ -79,8 +89,13 @@ func piece_at(w: Vector2) -> int:
 
 
 func _process(_dt: float) -> void:
-	if is_visible_in_tree():
-		queue_redraw()     # the camera moves
+	if not is_visible_in_tree() or editor3d == null:
+		return
+	_overlay.queue_redraw()     # the camera moves
+	var now := [editor3d.path, editor3d.problems, editor3d.piece, zoom, center, size]
+	if now != _shown:
+		_shown = now
+		queue_redraw()
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -116,21 +131,31 @@ func _draw() -> void:
 	var path := editor3d.path
 	# drawn from low to high: at crossings the upper road covers the lower one
 	var width := maxf(2.0, TrackPath.ROAD_WIDTH * zoom)
+	var lines := PackedVector2Array()
+	var cols := PackedColorArray()
 	for i in _order:
 		var j := i + 2 if i + 2 < path.n else 0
-		var col := HeightEditor3D.PIECE_ON if path.piece_of[i] == editor3d.piece else HeightEditor3D.line_color(path.center[i].y)
-		draw_line(to_screen(_plan[i]), to_screen(_plan[j]), col, width)
+		lines.append(to_screen(_plan[i]))
+		lines.append(to_screen(_plan[j]))
+		cols.append(HeightEditor3D.PIECE_ON if path.piece_of[i] == editor3d.piece else HeightEditor3D.line_color(path.center[i].y))
+	if not cols.is_empty():
+		draw_multiline_colors(lines, cols, width)
 	for o in editor3d.problems:
 		draw_arc(to_screen(o["pos"]), maxf(6.0, TrackPath.ROAD_WIDTH * zoom), 0.0, TAU, 20,
 			HeightEditor3D.PROBLEM_CROSSING if o["kind"] == "crossing" else HeightEditor3D.PROBLEM_STEEP, 2.0)
+
+
+func _draw_overlay() -> void:
+	if editor3d == null or editor3d.path == null:
+		return
 	# the selected point
 	if editor3d.point >= 0:
 		var pp := editor3d.point_pos(editor3d.point)
-		draw_circle(to_screen(model.path_to_plan(pp)), 4.0, CAMERA)
+		_overlay.draw_circle(to_screen(model.path_to_plan(pp)), 4.0, CAMERA)
 	# start
 	var s := to_screen(model.start)
 	var n := model.start_dir.rotated(PI * 0.5) * maxf(6.0, TrackPath.HALF_WIDTH * zoom)
-	draw_line(s - n, s + n, Color.WHITE, 2.0)
+	_overlay.draw_line(s - n, s + n, Color.WHITE, 2.0)
 	# the camera: where it stands and where it looks
 	var e := editor3d.eye()
 	var ce := to_screen(model.path_to_plan(e))
@@ -138,8 +163,8 @@ func _draw() -> void:
 	if look.length() > 1.0:
 		var d := look.normalized()
 		var side := d.orthogonal() * 7.0
-		draw_colored_polygon(PackedVector2Array([ce + d * 12.0, ce + side, ce - side]), CAMERA)
-		draw_line(ce, ce + look, Color(CAMERA, 0.4), 1.0)
+		_overlay.draw_colored_polygon(PackedVector2Array([ce + d * 12.0, ce + side, ce - side]), CAMERA)
+		_overlay.draw_line(ce, ce + look, Color(CAMERA, 0.4), 1.0)
 	else:
-		draw_circle(ce, 5.0, CAMERA)
-	draw_rect(Rect2(Vector2.ZERO, size), FRAME, false, 1.0)
+		_overlay.draw_circle(ce, 5.0, CAMERA)
+	_overlay.draw_rect(Rect2(Vector2.ZERO, size), FRAME, false, 1.0)

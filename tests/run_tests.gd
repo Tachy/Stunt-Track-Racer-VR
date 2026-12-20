@@ -1300,6 +1300,10 @@ func test_editor_crossings() -> void:
 			TrackEditorModel.straight(220)]:
 		m.place(m.group_for(p))
 	check(m.crossings().size() >= 1, "crossing found (%d)" % m.crossings().size())
+	m.undo()
+	check(m.crossings().is_empty(), "crossing gone with the piece that crossed")
+	m.redo()
+	check(m.crossings().size() >= 1, "crossing back with the piece")
 
 
 ## Marked pieces deleted in the middle of a closed lap; the gap drawn anew
