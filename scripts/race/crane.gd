@@ -99,7 +99,7 @@ var _x_range := Vector2.ZERO      # crane x the trolley travels (min, max)
 
 var _top: Node3D                  # jib
 var _trolley: Node3D
-var _mast: MeshInstance3D
+var _mast: Node3D
 var _hook: MeshInstance3D
 var _chains: Array = []           # [main chain, 4 slings]: {n, end, pts, prev, seg}
 var _links: MultiMeshInstance3D
@@ -116,15 +116,11 @@ func _init() -> void:
 	add_child(_top)
 	_trolley = Node3D.new()
 	_top.add_child(_trolley)
-	var kit := MeshKit.new()
-	kit.box(Vector3(0, 0.25, 0), Vector3(1.0, 0.5, 1.4), Palette.CRANE.darkened(0.2))
-	for x in [-0.4, 0.4]:
-		kit.cylinder(Vector3(x, 0.55, 0), Vector3(0, 0, 1), 0.12, 1.2, 10, Palette.CHAIN)
-	_trolley.add_child(kit.build_instance())
+	_trolley.add_child(CraneModel.trolley())
 	_motor = CraneMotorSynth.new().setup(-4.0)
 	_motor.position = Vector3(0, 0.3, 0)
 	_trolley.add_child(_motor)
-	kit = MeshKit.new()
+	var kit := MeshKit.new()
 	kit.box(Vector3.ZERO, Vector3(0.45, 0.4, 0.3), Palette.CRANE)
 	_hook = kit.build_instance()
 	_hook.top_level = true
@@ -241,44 +237,11 @@ func _build_structure(g: Vector3, side: float) -> void:
 		_mast.queue_free()
 	var tx := g.x + side * TOWER_OUT
 	var ground_y := g.y - CarModel.RIDE_HEIGHT
-	var col := Palette.CRANE
-	var dark := Palette.CRANE.darkened(0.3)
-	var kit := MeshKit.new()
-	_lattice(kit, Vector3(tx, ground_y, 0), _jib_y + 0.8 - ground_y, 1.6, col, dark)
-	kit.box(Vector3(tx, ground_y + 0.15, 0), Vector3(3.0, 0.3, 3.0), dark)
-	_mast = kit.build_instance()
+	_mast = CraneModel.mast(_jib_y + CraneModel.MAST_TOP - ground_y)
+	_mast.position = Vector3(tx, ground_y, 0)
 	add_child(_mast)
 	_top.position = Vector3(0, _jib_y, 0)
-	kit = MeshKit.new()
-	var x0 := tx + side * COUNTER_JIB
-	var x1 := -side * JIB_OVER
-	var mid := (x0 + x1) * 0.5
-	var y := 1.2
-	kit.box(Vector3(mid, y, 0), Vector3(absf(x0 - x1), 0.8, 0.8), col)
-	var steps := int(absf(x0 - x1) / 2.0)
-	for k in steps:
-		var xa := lerpf(x0, x1, float(k) / steps)
-		var xb := lerpf(x0, x1, float(k + 1) / steps)
-		kit.bar(Vector3(xa, y - 0.4, -0.4), Vector3(xb, y + 0.4, -0.4), 0.08, dark)
-		kit.bar(Vector3(xa, y - 0.4, 0.4), Vector3(xb, y + 0.4, 0.4), 0.08, dark)
-	kit.box(Vector3(x0 - side * 1.0, y - 0.6, 0), Vector3(2.0, 1.6, 1.6), Palette.CRANE.darkened(0.45))
-	_top.add_child(kit.build_instance())
-
-
-## A square lattice mast of width w from base up by height h.
-static func _lattice(kit: MeshKit, base: Vector3, h: float, w: float, col: Color, dark: Color) -> void:
-	var r := w * 0.5
-	var corners := [Vector3(-r, 0, -r), Vector3(r, 0, -r), Vector3(r, 0, r), Vector3(-r, 0, r)]
-	for c in corners:
-		kit.bar(base + c, base + c + Vector3(0, h, 0), 0.14, col)
-	var levels := maxi(1, int(h / 2.0))
-	for k in levels:
-		var y0 := h * k / levels
-		var y1 := h * (k + 1) / levels
-		for e in 4:
-			var a: Vector3 = corners[e]
-			var b: Vector3 = corners[(e + 1) % 4]
-			kit.bar(base + a + Vector3(0, y0, 0), base + b + Vector3(0, y1, 0), 0.06, dark)
+	_top.add_child(CraneModel.top(tx, tx + side * COUNTER_JIB, -side * JIB_OVER))
 
 
 ## Car at ground (world pose beside the road), to be set down at target: the
