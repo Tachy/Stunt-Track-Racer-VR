@@ -180,7 +180,7 @@ if (-not $NoServer) {
         }
         $env:GOOS = "linux"; $env:GOARCH = "amd64"; $env:CGO_ENABLED = "0"
         try {
-            $out = Run $Go @("build", "-trimpath", "-ldflags=-s -w", "-o", $serverBin, ".")
+            $out = Run $Go @("build", "-trimpath", "-ldflags=-s -w -X main.minGame=$($fileVersion -replace '\.0$', '')", "-o", $serverBin, ".")
         } finally {
             Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED -ErrorAction SilentlyContinue
         }

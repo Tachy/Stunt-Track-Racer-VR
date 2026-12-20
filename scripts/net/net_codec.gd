@@ -32,6 +32,9 @@ const STATE := 5
 const EVENT := 6
 const ACK := 7
 const BYE := 8
+# outside a session and the same in every protocol version (UpdateCheck)
+const ASK_VERSION := 9
+const VERSION_NEEDED := 10
 
 # reliable events
 const EV_JOIN := 1

@@ -53,8 +53,10 @@ func goldenLines() []BoardLine {
 
 func goldenPackets() map[string][]byte {
 	return map[string][]byte{
-		"state": Packet(Header{Type: PktState, Seq: 65535, Ack: 2, Token: 0xDEADBEEF}, JoinStates([]SlotState{{Slot: 3, Raw: EncodeState(goldenState())}, {Slot: 0, Raw: EncodeState(goldenState())}})),
-		"hello": Packet(Header{Type: PktHello, Seq: 1}, EncodeHello(Hello{Version: Version, Color: [3]byte{255, 128, 0}, Name: "Jöhn"})),
+		"state":      Packet(Header{Type: PktState, Seq: 65535, Ack: 2, Token: 0xDEADBEEF}, JoinStates([]SlotState{{Slot: 3, Raw: EncodeState(goldenState())}, {Slot: 0, Raw: EncodeState(goldenState())}})),
+		"askversion": Packet(Header{Type: PktAskVersion}, nil),
+		"version":    Packet(Header{Type: PktVersion}, []byte("\x061.12.3")),
+		"hello":      Packet(Header{Type: PktHello, Seq: 1}, EncodeHello(Hello{Version: Version, Color: [3]byte{255, 128, 0}, Name: "Jöhn"})),
 		"join": Packet(Header{Type: PktEvent, Seq: 7, Ack: 0, Token: 42},
 			EncodeEvent(Event{ID: 1, Kind: EvJoin, Mode: JoinCreate, Code: "abcd", Track: "camel_back", Rules: RuleSuper})),
 		"match": Packet(Header{Type: PktEvent, Seq: 9, Ack: 4, Token: 42},

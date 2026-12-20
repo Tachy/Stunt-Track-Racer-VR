@@ -142,6 +142,7 @@ type Server struct {
 	lobbySent  time.Time
 	send       func(addr string, data []byte)
 	Verbose    bool
+	MinGame    string // oldest game version that may be played ("": any)
 }
 
 func NewServer(start time.Time, seed int64, send func(addr string, data []byte)) *Server {
@@ -202,6 +203,12 @@ func (sv *Server) Handle(data []byte, addr string, now time.Time) {
 	}
 	if h.Type == PktHello {
 		sv.hello(body, addr, now)
+		return
+	}
+	if h.Type == PktAskVersion {
+		w := Writer{}
+		w.Str(sv.MinGame)
+		sv.send(addr, Packet(Header{Type: PktVersion}, w.B))
 		return
 	}
 	s := sv.sessions[h.Token]

@@ -13,6 +13,10 @@ import (
 	"time"
 )
 
+// minGame is the oldest game version that may be played: the release the
+// server was built for (-ldflags "-X main.minGame=1.2.3"). Empty: any.
+var minGame = ""
+
 type inPacket struct {
 	data []byte
 	addr *net.UDPAddr
@@ -24,6 +28,7 @@ func main() {
 	simLatency := flag.Duration("sim-latency", 0, "testing: delay every packet the server sends")
 	simLoss := flag.Float64("sim-loss", 0, "testing: drop this share (0..1) of the packets the server sends")
 	data := flag.String("data", os.Getenv("STATE_DIRECTORY"), "folder of the leaderboards; empty: lost at the end")
+	oldest := flag.String("min-game", minGame, "oldest game version (x.y.z) that may be played; older ones ask for the update and end; empty: any")
 	flag.Parse()
 
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: *port})
@@ -50,6 +55,10 @@ func main() {
 	}
 	sv := NewServer(time.Now(), time.Now().UnixNano(), send)
 	sv.Verbose = *verbose
+	sv.MinGame = *oldest
+	if *oldest != "" {
+		log.Printf("oldest game version: %s", *oldest)
+	}
 	boards, err := NewBoards(*data, time.Now().UnixNano())
 	if err != nil {
 		log.Fatalf("leaderboards in %q: %v", *data, err)

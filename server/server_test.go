@@ -612,3 +612,17 @@ func TestNotReady(t *testing.T) {
 		t.Fatalf("the slow one: %+v", o)
 	}
 }
+
+// The oldest game version is told to everybody, without a session.
+func TestAskVersion(t *testing.T) {
+	var got []byte
+	sv := NewServer(time.Unix(1000, 0), 1, func(addr string, data []byte) { got = data })
+	sv.MinGame = "1.12.3"
+	sv.Handle(goldenPackets()["askversion"], "a", time.Unix(1001, 0))
+	if !bytes.Equal(got, goldenPackets()["version"]) {
+		t.Fatalf("got %x", got)
+	}
+	if len(sv.sessions) != 0 {
+		t.Fatal("a session was opened")
+	}
+}

@@ -42,6 +42,10 @@ const (
 	PktEvent   = 6
 	PktAck     = 7
 	PktBye     = 8
+	// Outside a session and the same in every protocol version: which game
+	// version is needed at least?
+	PktAskVersion = 9
+	PktVersion    = 10
 )
 
 // reliable events

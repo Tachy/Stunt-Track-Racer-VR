@@ -68,7 +68,9 @@ sudo install -m 755 /tmp/stunt-racer-server /usr/local/bin/ && sudo systemctl re
 
 The leaderboards are kept in `/var/lib/stunt-racer` (one JSON file per track and class, the drives in `drives/`, at most about 8 MB per list). To remove a lap by hand: stop the service, delete its entry in the JSON file, start it again.
 
-Only needed when the server or the protocol changes. On a version mismatch the game shows "SERVER VERSION DIFFERS".
+The server also tells which game version may be played at least: the release it was built for, or `-min-game 1.2.3` in the `ExecStart` line of the service (`-min-game ""`: any). Older games ask for the update and end.
+
+Only needed when the server or the protocol changes, or when older games shall be updated. On a version mismatch the game shows "SERVER VERSION DIFFERS".
 
 ## Alternatives to steps 1–2
 

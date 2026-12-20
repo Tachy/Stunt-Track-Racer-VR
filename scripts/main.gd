@@ -24,6 +24,8 @@ extends Node
 ##   --name=<name>       online player name for this run
 ##   --notices           online notices and medal runs in test runs too (they
 ##                       go without, see _is_players_game)
+##   --update-check      ask the server for the version needed in every run
+##                       (else only the installed game does)
 ##   --board             best laps go onto the leaderboards (testing)
 ##   --records=<folder>  best laps and medal times there; the autopilot's
 ##                       laps count too (testing)
@@ -72,6 +74,13 @@ func _ready() -> void:
 	if _is_players_game():
 		add_child(OnlineNotices.new(self))
 		add_child(MedalRun.new(self))
+	# (a game run from the project is not asked to be updated)
+	if _args.has("update-check") or _is_players_game() and not OS.has_feature("editor"):
+		var check := UpdateCheck.new()
+		check.outdated.connect(func():
+			if current is Menu:
+				(current as Menu).open("update"))
+		add_child(check)
 	if _args.has("editor"):
 		var ed: String = _args["editor"]
 		# an official or example track by its id (admin), else an own one by its file name

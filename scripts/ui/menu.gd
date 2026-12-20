@@ -142,8 +142,11 @@ func _process(delta: float) -> void:
 func open(s: String) -> void:
 	_best_of = ""
 	MedalRun.forget()
+	if UpdateCheck.needed != "":
+		s = "update"         # nothing else any more
+		Net.leave()
 	# before the first best lap goes online the player is asked, once a start
-	if s in ["main", "practice"] and Settings.leaderboard == Settings.Board.ASK and not _board_asked and Leaderboard.has_laps():
+	elif s in ["main", "practice"] and Settings.leaderboard == Settings.Board.ASK and not _board_asked and Leaderboard.has_laps():
 		_board_asked = true
 		_board_next = s
 		s = "board_ask"
@@ -201,6 +204,8 @@ func _refresh() -> void:
 			_screen_board(sc)
 		"board_ask":
 			_screen_board_ask(sc)
+		"update":
+			_screen_update(sc)
 		"edit":
 			_screen_edit(sc)
 		"credits":
@@ -440,6 +445,20 @@ func _act_board_back() -> void:
 	if not Settings.online_notices:
 		Net.disconnect_from()
 	open("practice")
+
+
+## This version is too old (UpdateCheck): all that is left is to end the game.
+func _screen_update(sc: PixelScreen) -> void:
+	sc.text_centered(110, Lang.t("UPDATE NEEDED"), Palette.LIGHT_BLUE, 5.0)
+	sc.text_centered(210, Lang.t("THIS IS VERSION %s.") % GameVersion.VERSION, Palette.WHITE, 3.0)
+	sc.text_centered(250, Lang.t("TO PLAY ON YOU NEED VERSION %s OR NEWER.") % UpdateCheck.needed, Palette.WHITE, 3.0)
+	sc.text_centered(290, Lang.t("THE GAME WILL BE CLOSED NOW."), Palette.WHITE, 3.0)
+	items = [
+		{"label": Lang.t("OPEN THE DOWNLOAD PAGE AND QUIT"), "do": func():
+			OS.shell_open(UpdateCheck.URL)
+			get_tree().quit()},
+		{"label": Lang.t("QUIT"), "do": func(): get_tree().quit()},
+	]
 
 
 ## The question before anything goes onto the leaderboards.
@@ -1204,6 +1223,8 @@ func _on_back() -> void:
 			_act_board_back()
 		"board_ask":
 			open(_board_next)
+		"update":
+			get_tree().quit()
 		"online_setup":
 			open("online")
 		"online":

@@ -2,7 +2,8 @@
 #   1. go vet + go test (stop on a failure)
 #   2. protocol version against the last release's game (stop if it differs,
 #      unless -Force: the released game could no longer play online)
-#   3. Linux build (amd64)
+#   3. Linux build (amd64); the last release becomes the oldest game version
+#      that may be played (older games ask for the update and end)
 #   4. copy binary + systemd unit to the host
 #   5. install (old binary kept as stunt-racer-server.prev), unit only if
 #      changed, restart, check that it runs and listens
@@ -77,6 +78,9 @@ try {
     $serverVersion = [int]$Matches[1]
     Run "git" @("fetch", "--tags", "-q") | Out-Null
     $tag = (Run "git" @("tag", "--sort=-v:refname") | Select-Object -First 1)
+    $minGame = ""
+    if ($tag -match '^v(\d+\.\d+\.\d+)$') { $minGame = $Matches[1] }
+    elseif ($tag) { throw "Unexpected release tag: $tag" }
     if ($tag) {
         $codec = Run "git" @("show", "${tag}:scripts/net/net_codec.gd")
         $cline = $codec | Where-Object { $_ -match 'const VERSION' } | Select-Object -First 1
@@ -96,12 +100,13 @@ try {
     Step "Linux build"
     $env:GOOS = "linux"; $env:GOARCH = "amd64"; $env:CGO_ENABLED = "0"
     try {
-        $out = Run $Go @("build", "-trimpath", "-ldflags=-s -w", "-o", "stunt-racer-server", ".")
+        $out = Run $Go @("build", "-trimpath", "-ldflags=-s -w -X main.minGame=$minGame", "-o", "stunt-racer-server", ".")
     } finally {
         Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED -ErrorAction SilentlyContinue
     }
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $Binary)) { Show $out; throw "Build failed." }
     Write-Host ("stunt-racer-server: {0:N1} MB" -f ((Get-Item $Binary).Length / 1MB))
+    Write-Host "Oldest game version that may be played: $(if ($minGame) { $minGame } else { 'any' })"
 } finally {
     Pop-Location
 }
@@ -133,7 +138,7 @@ if ! systemctl is-active --quiet stunt-racer; then
 fi
 echo "service: active"
 ss -ulpn | grep 27015 || { echo "NOT LISTENING ON 27015"; exit 4; }
-journalctl -u stunt-racer -n 3 --no-pager
+journalctl -u stunt-racer -n 4 --no-pager
 '@ -replace "`r", ""
     $out = Run "ssh" ($SshOpts + @("-p", $Port, $HostName, $remote))
     Show $out

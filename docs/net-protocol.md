@@ -36,6 +36,12 @@ it: its player's, or the host's for a computer car.
 | 6 | EVENT | both | u16 event_id, u8 event type, data (reliable) |
 | 7 | ACK | both | empty: only the header `ack` |
 | 8 | BYE | C→S | empty: leave the server |
+| 9 | ASK_VERSION | C→S | empty, without a session: which game version is needed? |
+| 10 | VERSION | S→C | str oldest game version that may be played ("1.2.3"; empty: any) |
+
+ASK_VERSION and VERSION must stay the same in every protocol version: games
+of any age ask at their start, and an older one only tells the player to
+update and ends.
 
 `str` = u8 length + UTF-8 bytes (max 32). Times are milliseconds; the
 server clock (`server_ms`) counts from server start.

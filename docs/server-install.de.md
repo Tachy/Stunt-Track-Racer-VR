@@ -68,7 +68,9 @@ sudo install -m 755 /tmp/stunt-racer-server /usr/local/bin/ && sudo systemctl re
 
 Die Bestenlisten liegen in `/var/lib/stunt-racer` (eine JSON-Datei je Strecke und Klasse, die Fahrten in `drives/`, höchstens etwa 8 MB je Liste). Eine Runde von Hand entfernen: Dienst stoppen, den Eintrag in der JSON-Datei löschen, Dienst starten.
 
-Nötig nur, wenn sich Server oder Protokoll ändern. Passt die Version nicht, zeigt das Spiel „SERVER-VERSION PASST NICHT“.
+Der Server gibt auch vor, welche Spielversion mindestens nötig ist: die Version, für die er gebaut wurde, oder `-min-game 1.2.3` in der `ExecStart`-Zeile des Dienstes (`-min-game ""`: jede). Ältere Spiele verlangen das Update und beenden sich.
+
+Nötig nur, wenn sich Server oder Protokoll ändern oder ältere Spiele aktualisiert werden sollen. Passt die Version nicht, zeigt das Spiel „SERVER-VERSION PASST NICHT“.
 
 ## Alternativen zu Schritt 1–2
 
