@@ -5,6 +5,10 @@ class_name Corkscrew
 ## up, then over to the side, down at the top ...): the car is pressed into
 ## the road all the way if it is fast enough. Were the exit in line with the
 ## entry, the road would have to start off sideways, away from the wheels.
+##
+## The turn sets in and fades out gently - except where another corkscrew
+## turning the same way follows directly: there the road turns on as evenly
+## as at the top.
 
 const HEIGHT := 12.0
 const SHIFT := 40.0             # (on the plan's grid)
@@ -17,39 +21,95 @@ const L_STEP := 10.0
 const EASE := 0.2
 const N := 800
 
-static var _side := PackedFloat64Array()      # sideways 0..1 and height 0..1 at k / N
-static var _high := PackedFloat64Array()
-static var _stretch := Vector2.ONE            # (height, sideways) of the plain curve
-static var _by_way := {}                      # length -> [u at k / N of the way, way]
+static var _shapes := {}                      # (length, before, after) -> Corkscrew
+static var _lock := Mutex.new()               # (the editor builds tracks in a thread)
+
+var length: float                             # in the direction of travel
+var way: float                                # length of the road itself
+var _phi := PackedFloat64Array()              # all at k / N of the length
+var _high := PackedFloat64Array()
+var _side := PackedFloat64Array()
+var _climb := PackedFloat64Array()            # stretch of the plain curve: upwards ...
+var _stretch := 1.0                           # ... and sideways
+var _us := PackedFloat64Array()               # u at k / N of the way
 
 
-## Share of the full turn done at u (0..1 of the length): even in the middle,
-## smoothstep flanks.
-static func turn(u: float) -> float:
-	if u > 0.5:
-		return 1.0 - turn(1.0 - u)
-	var t := minf(u / EASE, 1.0)
-	return (EASE * (t * t * t - 0.5 * t * t * t * t) + maxf(u - EASE, 0.0)) / (1.0 - EASE)
+## The corkscrew `l` metres long; before / after: length of the corkscrew
+## turning the same way that joins there directly (0: none).
+static func shape(l: float, before := 0.0, after := 0.0) -> Corkscrew:
+	var key := Vector3(l, before, after)
+	_lock.lock()
+	var c: Corkscrew = _shapes.get(key)
+	if c == null:
+		c = Corkscrew.new(l, before, after)
+		_shapes[key] = c
+	_lock.unlock()
+	return c
 
 
-static func _build() -> void:
-	var y := 0.0
-	var z := 0.0
-	var ys := PackedFloat64Array([0.0])
-	var zs := PackedFloat64Array([0.0])
+## The shape of piece k in a list of track pieces (lap: the last one is
+## followed by the first).
+static func of(pieces: Array, k: int, lap: bool) -> Corkscrew:
+	var size := pieces.size()
+	var before := _joined(pieces, k, posmod(k - 1, size)) if lap or k > 0 else 0.0
+	var after := _joined(pieces, k, (k + 1) % size) if lap or k < size - 1 else 0.0
+	return shape(float(pieces[k].get("l", L_DEFAULT)), before, after)
+
+
+static func _joined(pieces: Array, k: int, other: int) -> float:
+	var q: Dictionary = pieces[other]
+	if other == k or q.get("t", "S") != "K" or signf(float(q.get("side", 1))) != signf(float(pieces[k].get("side", 1))):
+		return 0.0
+	return float(q.get("l", L_DEFAULT))
+
+
+func _init(l: float, before: float, after: float) -> void:
+	length = l
+	# turns per length: at the ends (0, or between those of the two that join), in the middle
+	var first := 0.5 * (1.0 + l / before) if before > 0.0 else 0.0
+	var last := 0.5 * (1.0 + l / after) if after > 0.0 else 0.0
+	var mid := (1.0 - 0.5 * EASE * (first + last)) / (1.0 - EASE)
+	var turned := PackedFloat64Array([0.0])
 	for k in N:
-		var phi := TAU * turn((k + 0.5) / N)
-		y += sin(phi)
-		z += 1.0 - cos(phi)
-		ys.append(y)
-		zs.append(z)
-	_stretch = Vector2(HEIGHT / ys[N / 2], SHIFT / z)
-	var top := ys[N / 2]
+		var u := (k + 0.5) / N
+		turned.append(turned[k] + lerpf(first, mid, smoothstep(0.0, EASE, u)) + lerpf(0.0, last - mid, smoothstep(1.0 - EASE, 1.0, u)))
 	for k in N + 1:
-		ys[k] /= top
-		zs[k] /= z
-	_high = ys
-	_side = zs
+		_phi.append(TAU * turned[k] / turned[N])
+	# The climb's stretch goes smoothly from a to a + b, so that the top is
+	# HEIGHT high and the exit level with the entry.
+	var up := Vector2.ZERO          # climb to the top for a = 1 and for b = 1
+	var down := Vector2.ZERO
+	var across := 0.0
+	for k in N:
+		var phi := 0.5 * (_phi[k] + _phi[k + 1])
+		var part := Vector2(1.0, smoothstep(0.0, 1.0, (k + 0.5) / N)) * sin(phi) / N
+		if phi < PI:
+			up += part
+		else:
+			down += part
+		across += (1.0 - cos(phi)) / N
+	var det := up.x * down.y - up.y * down.x
+	var a := HEIGHT * (down.y + up.y) / det
+	var b := -HEIGHT * (up.x + down.x) / det
+	_stretch = SHIFT / across
+	_high.append(0.0)
+	_side.append(0.0)
+	for k in N:
+		var phi := 0.5 * (_phi[k] + _phi[k + 1])
+		_high.append(_high[k] + (a + b * smoothstep(0.0, 1.0, (k + 0.5) / N)) * sin(phi) / N)
+		_side.append(_side[k] + _stretch * (1.0 - cos(phi)) / N)
+	for k in N + 1:
+		_climb.append(a + b * smoothstep(0.0, 1.0, float(k) / N))
+	var sum := PackedFloat64Array([0.0])
+	for k in N:
+		sum.append(sum[k] + point(float(k) / N, 1.0).distance_to(point(float(k + 1) / N, 1.0)))
+	way = sum[N]
+	var j := 0
+	for k in N + 1:
+		var want := way * k / N
+		while j < N - 1 and sum[j + 1] < want:
+			j += 1
+		_us.append((j + clampf((want - sum[j]) / (sum[j + 1] - sum[j]), 0.0, 1.0)) / N)
 
 
 static func _at(table: PackedFloat64Array, u: float) -> float:
@@ -59,42 +119,17 @@ static func _at(table: PackedFloat64Array, u: float) -> float:
 
 
 ## Place relative to the start, at u: (forward, up, sideways).
-static func point(u: float, length: float, side: float) -> Vector3:
-	if _side.is_empty():
-		_build()
-	return Vector3(length * u, HEIGHT * _at(_high, u), side * SHIFT * _at(_side, u))
+func point(u: float, side: float) -> Vector3:
+	return Vector3(length * u, _at(_high, u), side * _at(_side, u))
 
 
 ## Which way the road is bent at u, across the direction of travel: (up,
 ## sideways) - where its "up" points, too.
-static func lift(u: float, side: float) -> Vector2:
-	if _side.is_empty():
-		_build()
-	var phi := TAU * turn(u)
-	return Vector2(_stretch.x * cos(phi), side * _stretch.y * sin(phi)).normalized()
-
-
-static func _way(length: float) -> Array:
-	if not _by_way.has(length):
-		var sum := PackedFloat64Array([0.0])
-		for k in N:
-			sum.append(sum[k] + point(float(k) / N, length, 1.0).distance_to(point(float(k + 1) / N, length, 1.0)))
-		var us := PackedFloat64Array()
-		var j := 0
-		for k in N + 1:
-			var want := sum[N] * k / N
-			while j < N - 1 and sum[j + 1] < want:
-				j += 1
-			us.append((j + clampf((want - sum[j]) / (sum[j + 1] - sum[j]), 0.0, 1.0)) / N)
-		_by_way[length] = [us, sum[N]]
-	return _by_way[length]
-
-
-## Length of the road itself.
-static func way(length: float) -> float:
-	return _way(length)[1]
+func lift(u: float, side: float) -> Vector2:
+	var phi := _at(_phi, u)
+	return Vector2(_at(_climb, u) * cos(phi), side * _stretch * sin(phi)).normalized()
 
 
 ## u where the share w (0..1) of the road is driven.
-static func u_at(w: float, length: float) -> float:
-	return _at(_way(length)[0], w)
+func u_at(w: float) -> float:
+	return _at(_us, w)

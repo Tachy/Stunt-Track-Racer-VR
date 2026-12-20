@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -2042,6 +2042,36 @@ func test_corkscrew() -> void:
 			for i in range(int(p.pieces[1]["i0"]) - 5, int(p.pieces[1]["i1"]) + 5):
 				kink = maxf(kink, rad_to_deg(p.up[i].angle_to(p.up[i + 1])))
 			check(p.pieces[2]["type"] == "R" and kink < 8.0, "%s: straight into a curve (%.1f deg/m)" % [what, kink])
+
+
+## Corkscrews turning the same way join seamlessly: at the joint the road
+## turns and bends on as it does at the top; next to one turning the other
+## way (and at the free ends) the turn comes to rest.
+func test_corkscrews_in_a_row() -> void:
+	for lengths in [[100.0, 100.0], [100.0, 100.0, 100.0], [80.0, 160.0]]:
+		for side in [1, -1]:
+			var what := "corkscrews %s %s" % [lengths, "right" if side > 0 else "left"]
+			var pieces := [{"t": "S", "l": 200.0}]
+			for l in lengths:
+				pieces.append({"t": "K", "side": side, "l": l})
+			pieces.append({"t": "S", "l": 100.0})
+			var first := Corkscrew.of(pieces, 1, true)
+			var second := Corkscrew.of(pieces, 2, true)
+			check(near(first.point(1.0, side).z, side * Corkscrew.SHIFT, 0.01) and near(first.point(1.0, side).y, 0.0, 0.001), "%s: ends where it did" % what)
+			var top := 0.0
+			for q in 201:
+				top = maxf(top, first.point(q / 200.0, side).y)
+			check(near(top, Corkscrew.HEIGHT, 0.02), "%s: %.2f m high" % [what, top])
+			var d := 1.0      # metres ahead
+			var turn_a := rad_to_deg(absf(first.lift(1.0 - d / first.length, side).angle_to(first.lift(1.0, side))))
+			var turn_b := rad_to_deg(absf(second.lift(0.0, side).angle_to(second.lift(d / second.length, side))))
+			check(turn_a > 2.0 and turn_b > 2.0 and near(turn_a, turn_b, 3.0), "%s: turns on over the joint (%.1f, %.1f deg/m)" % [what, turn_a, turn_b])
+			if lengths[0] == lengths[1]:
+				check(near(turn_a, turn_b, 0.2), "%s: evenly (%.2f, %.2f deg/m)" % [what, turn_a, turn_b])
+			var free := rad_to_deg(absf(first.lift(0.0, side).angle_to(first.lift(d / first.length, side))))
+			check(free < 0.5, "%s: sets in gently (%.2f deg/m)" % [what, free])
+			pieces[2]["side"] = -side
+			check(Corkscrew.of(pieces, 1, true) == Corkscrew.shape(lengths[0]), "%s: the other way round does not join" % what)
 
 
 ## The road surface (collision) is straight across everywhere in a corkscrew:

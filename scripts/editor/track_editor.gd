@@ -588,7 +588,7 @@ func _draw() -> void:
 		var col := ROAD_AUTO if p.get("auto", false) else (ROAD_A if k % 2 == 0 else ROAD_B)
 		if k >= _marked.x and k <= _marked.y:
 			col = MARKED
-		_draw_piece(pos, dir, p, col)
+		_draw_piece(pos, dir, p, col, model.shape_of(k))
 		var e := TrackEditorModel.advance(pos, dir, p)
 		pos = e[0]
 		dir = e[1]
@@ -687,8 +687,8 @@ func _draw_grid() -> void:
 		y += step
 
 
-func _draw_piece(pos: Vector2, dir: Vector2, p: Dictionary, col: Color) -> void:
-	var pts := TrackEditorModel.sample(pos, dir, p, maxf(1.0, 3.0 / zoom))
+func _draw_piece(pos: Vector2, dir: Vector2, p: Dictionary, col: Color, joined: Corkscrew = null) -> void:
+	var pts := TrackEditorModel.sample(pos, dir, p, maxf(1.0, 3.0 / zoom), joined)
 	var scr := PackedVector2Array()
 	for q in pts:
 		scr.append(to_screen(q))

@@ -134,7 +134,8 @@ func _layout() -> void:
 	var s := 0.0
 	var x := 0.0
 	var h: float = def.get("base", 5.0)
-	for raw in def["pieces"]:
+	for k in (def["pieces"] as Array).size():
+		var raw: Dictionary = def["pieces"][k]
 		var p := {}
 		p["type"] = raw.get("t", "S")
 		p["start"] = pos
@@ -168,7 +169,8 @@ func _layout() -> void:
 			p["run"] = float(raw.get("l", Corkscrew.L_DEFAULT))
 			p["h1"] = h
 			p["profile"] = "lin"
-			length = Corkscrew.way(p["run"])
+			p["shape"] = Corkscrew.of(def["pieces"], k, true)
+			length = (p["shape"] as Corkscrew).way
 			pos += dir * float(p["run"]) + dir.rotated(PI * 0.5) * float(p["side"]) * Corkscrew.SHIFT
 		else:
 			var r := float(raw.get("r", DEFAULT_RADIUS))
@@ -216,7 +218,8 @@ static func is_stunt(p: Dictionary) -> bool:
 ## Loop / corkscrew position relative to its start: (forward, up, sideways).
 func _loop_point(p: Dictionary, u: float) -> Vector3:
 	if p["type"] == "K":
-		return Corkscrew.point(Corkscrew.u_at(u, p["run"]), p["run"], p["side"])
+		var shape: Corkscrew = p["shape"]
+		return shape.point(shape.u_at(u), p["side"])
 	var r: float = p["radius"]
 	var phi := TAU * u
 	var side_off: float = float(p["side"]) * float(p["shift"]) * (1.0 - cos(PI * u)) * 0.5
@@ -418,9 +421,10 @@ func _roll_corkscrews() -> void:
 			continue
 		var i0: int = p["i0"]
 		var m := int(p["i1"]) - i0
+		var shape: Corkscrew = p["shape"]
 		for k in m:
 			var i := i0 + k
-			var l := Corkscrew.lift(Corkscrew.u_at(float(k) / m, p["run"]), p["side"])
+			var l := shape.lift(shape.u_at(float(k) / m), p["side"])
 			var rf := right_flat[i]
 			var f := (center[(i + 1) % n] - center[(i - 1 + n) % n]).normalized()
 			var tilt := -asin(clampf(right[i].y, -1.0, 1.0))

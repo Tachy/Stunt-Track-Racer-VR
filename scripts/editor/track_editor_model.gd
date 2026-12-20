@@ -98,8 +98,9 @@ static func advance(pos: Vector2, dir: Vector2, p: Dictionary) -> Array:
 	return [c + (pos - c).rotated(sgn * a), dir.rotated(sgn * a)]
 
 
-## Points along piece p (about every `step` m), including both ends.
-static func sample(pos: Vector2, dir: Vector2, p: Dictionary, step := 2.0) -> PackedVector2Array:
+## Points along piece p (about every `step` m), including both ends. joined:
+## the shape of a corkscrew next to others (shape_of); null: on its own.
+static func sample(pos: Vector2, dir: Vector2, p: Dictionary, step := 2.0, joined: Corkscrew = null) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	var t: String = p.get("t", "S")
 	if t == "S":
@@ -111,8 +112,9 @@ static func sample(pos: Vector2, dir: Vector2, p: Dictionary, step := 2.0) -> Pa
 	if t == "K":
 		var run := float(p.get("l", Corkscrew.L_DEFAULT))
 		var mk := maxi(8, ceili(run / step))
+		var shape := joined if joined != null else Corkscrew.shape(run)
 		for k in mk + 1:
-			var at := Corkscrew.point(float(k) / mk, run, float(p.get("side", 1)))
+			var at := shape.point(float(k) / mk, float(p.get("side", 1)))
 			out.append(pos + dir * at.x + dir.rotated(PI * 0.5) * at.z)
 		return out
 	if t == "O":
@@ -133,12 +135,18 @@ static func sample(pos: Vector2, dir: Vector2, p: Dictionary, step := 2.0) -> Pa
 	return out
 
 
+## The shape of piece k of the lap if it is a corkscrew (it turns on into one
+## next to it), else null.
+func shape_of(k: int) -> Corkscrew:
+	return Corkscrew.of(pieces, k, closed) if pieces[k].get("t", "S") == "K" else null
+
+
 static func piece_length(p: Dictionary) -> float:
 	var t: String = p.get("t", "S")
 	if t == "S":
 		return float(p.get("l", 40.0))
 	if t == "K":
-		return Corkscrew.way(float(p.get("l", Corkscrew.L_DEFAULT)))
+		return Corkscrew.shape(float(p.get("l", Corkscrew.L_DEFAULT))).way
 	if t == "O":
 		return 2.0 * PI * loop_radius(p)
 	return float(p.get("r", TrackPath.DEFAULT_RADIUS)) * deg_to_rad(float(p.get("a", 90.0)))
@@ -395,7 +403,7 @@ func piece_at(w: Vector2) -> int:
 	var best := -1
 	var best_d := TrackPath.ROAD_WIDTH
 	for k in pieces.size():
-		for q in sample(pos, dir, pieces[k], 2.0):
+		for q in sample(pos, dir, pieces[k], 2.0, shape_of(k)):
 			var d := q.distance_to(w)
 			if d < best_d:
 				best_d = d
@@ -1043,7 +1051,7 @@ func _find_crossings() -> PackedVector2Array:
 			dir = tail_dir
 			s += 40.0
 		var p: Dictionary = pieces[kp] if kp < pieces.size() else tail[kp - pieces.size()]
-		var smp := sample(pos, dir, p, 3.0)
+		var smp := sample(pos, dir, p, 3.0, shape_of(kp) if kp < pieces.size() else null)
 		var l := piece_length(p)
 		for k in smp.size():
 			pts.append(smp[k])
