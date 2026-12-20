@@ -38,7 +38,8 @@ humans and AI mixed -> online leaderboard.
 ## Behaviour (decided with the user)
 - About 6 s on screen with a quiet sound; no interruption.
 - Not during an online race.
-- Setting ONLINE NOTICES: ON / OFF, default ON. OFF: the game signs in only in
+- Setting ONLINE NOTICES (MULTIPLAYER > SETTINGS, with name and server; the
+  general settings list is full): ON / OFF, default ON. OFF: the game signs in only in
   the MULTIPLAYER menu, as before.
 
 ## Calls made here
@@ -47,8 +48,8 @@ humans and AI mixed -> online leaderboard.
 - The first LOBBY after signing in gives no "came online" notice. Races
   already open then are announced: that is what you want to know at start.
 - Reconnects must not look like new players: a notice only when the count
-  rises above its highest value of the last 30 s. An offer id is announced once
-  per connection.
+  rises above its highest value of the last 30 s. An open race is announced
+  once, also across our own reconnects.
 - Inside the MULTIPLAYER menu no offer notices (the list is on screen).
 - A lost or failed connection is silent outside the MULTIPLAYER menu; retry
   after 30 s. A version mismatch is silent too and not retried; the

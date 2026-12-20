@@ -52,6 +52,8 @@ var _last_rx := 0
 var _clock: Array = []    # [{rtt, offset}] newest last
 var _offset_ms := 0.0     # server_ms - local ms
 var _watching := false
+var _lookup := IP.RESOLVER_INVALID_ID     # host name being looked up
+var _lookup_port := 0
 var _track_in: Array = [] # TRACK parts received for the next MATCH
 
 
@@ -84,26 +86,55 @@ func connect_to(address: String, player_name: String, color: Color) -> bool:
 	var port: int = hp[1]
 	if host == "":
 		return false
-	var ip := host if host.is_valid_ip_address() else IP.resolve_hostname(host, IP.TYPE_IPV4)
-	if ip == "":
-		push_warning("[Net] cannot resolve %s" % host)
+	_player_name = player_name
+	_color = color
+	_last_rx = local_ms()
+	if host.is_valid_ip_address():
+		return _open(host, port)
+	# looked up in the background: without a network this can take seconds
+	_lookup = IP.resolve_hostname_queue_item(host, IP.TYPE_IPV4)
+	if _lookup == IP.RESOLVER_INVALID_ID:
 		return false
+	_lookup_port = port
+	status = "connecting"
+	return true
+
+
+## Starts the session with the server at ip (HELLO goes out from now on).
+func _open(ip: String, port: int) -> bool:
 	_udp = PacketPeerUDP.new()
 	if _udp.connect_to_host(ip, port) != OK:
 		_udp = null
 		return false
-	_player_name = player_name
-	_color = color
 	status = "connecting"
 	_hello_t = HELLO_RESEND
 	_last_rx = local_ms()
 	if _watching:
 		_event(NetCodec.EV_WATCH, NetCodec.ev_watch(true))
-	print("[Net] connecting to %s:%d as %s" % [ip, port, player_name])
+	print("[Net] connecting to %s:%d as %s" % [ip, port, _player_name])
 	return true
 
 
+func _poll_lookup() -> void:
+	var state := IP.get_resolve_item_status(_lookup)
+	if state == IP.RESOLVER_STATUS_WAITING and local_ms() - _last_rx <= TIMEOUT * 1000.0:
+		return
+	var ip := IP.get_resolve_item_address(_lookup) if state == IP.RESOLVER_STATUS_DONE else ""
+	_end_lookup()
+	if ip == "" or not _open(ip, _lookup_port):
+		print("[Net] server not found")
+		disconnect_from()
+		disconnected.emit("unresolved")
+
+
+func _end_lookup() -> void:
+	if _lookup != IP.RESOLVER_INVALID_ID:
+		IP.erase_resolve_item(_lookup)
+		_lookup = IP.RESOLVER_INVALID_ID
+
+
 func disconnect_from() -> void:
+	_end_lookup()
 	if _udp:
 		if token != 0:
 			_send(NetCodec.BYE)
@@ -139,6 +170,10 @@ func join(mode: int, code: String, track: String, super_league: bool, pitch_assi
 	if mode != NetCodec.JOIN_CODE:
 		_send_track(track)
 	_event(NetCodec.EV_JOIN, NetCodec.ev_join(mode, code, track, super_league, pitch_assist))
+
+
+func is_watching() -> bool:
+	return _watching
 
 
 ## Receive the LOBBY list (kept across reconnects until switched off).
@@ -242,6 +277,8 @@ func _event(kind: int, data := PackedByteArray()) -> void:
 
 
 func _process(delta: float) -> void:
+	if _lookup != IP.RESOLVER_INVALID_ID:
+		_poll_lookup()
 	if _udp == null:
 		return
 	while _udp.get_available_packet_count() > 0:

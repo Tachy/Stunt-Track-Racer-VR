@@ -32,6 +32,9 @@ const DEFAULT_SERVER := "217.160.63.61"
 var server_address := DEFAULT_SERVER
 var player_name := OS.get_environment("USERNAME").to_upper().left(16) if OS.get_environment("USERNAME") != "" else "PLAYER"
 var player_color := Palette.PLAYER_BODY
+## Stay signed in to the race server and tell when somebody comes online or
+## offers a race (OnlineNotices); off: signed in only in the MULTIPLAYER menu.
+var online_notices := true
 var recenter_offset := Transform3D.IDENTITY
 var has_recenter := false
 
@@ -64,6 +67,7 @@ func load_settings() -> void:
 		server_address = DEFAULT_SERVER
 	player_name = cfg.get_value("online", "player_name", player_name)
 	player_color = cfg.get_value("online", "player_color", player_color)
+	online_notices = cfg.get_value("online", "notices", online_notices)
 	apply_volume()
 
 
@@ -86,6 +90,7 @@ func save_settings() -> void:
 	cfg.set_value("online", "server", server_address)
 	cfg.set_value("online", "player_name", player_name)
 	cfg.set_value("online", "player_color", player_color)
+	cfg.set_value("online", "notices", online_notices)
 	cfg.save(PATH)
 
 

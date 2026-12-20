@@ -107,6 +107,11 @@ func active_camera() -> Camera3D:
 	return camera if xr_active else desktop_camera
 
 
+## Hangs a node in front of the eyes: it moves with the view.
+func attach_to_view(node: Node3D) -> void:
+	_head.add_child(node)
+
+
 ## The eye pose last set (see set_base).
 func base_transform() -> Transform3D:
 	return _base

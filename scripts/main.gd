@@ -22,6 +22,8 @@ extends Node
 ##                       --take: race the first open race in the list
 ##   --no-pitch-assist   race (or offer online) without the flight pitch assist
 ##   --name=<name>       online player name for this run
+##   --notices           sign in for the online notices in test runs too (they
+##                       do not by themselves, see _wants_notices)
 ##   --server=<host[:port]>  online server for this run (menu; not saved)
 ##   --car-photos        save close-ups of the car model, then quit
 ##   --editor[=<name>]   open the track editor, optionally a saved track (or
@@ -57,6 +59,8 @@ func _ready() -> void:
 		add_child(VrBench.new())
 	if _args.has("fps-bench"):
 		add_child(FpsBench.new())     # debug: load test, VSync off
+	if _wants_notices():
+		add_child(OnlineNotices.new(self))
 	if _args.has("editor"):
 		var ed: String = _args["editor"]
 		# an official or example track by its id (admin), else an own one by its file name
@@ -97,6 +101,17 @@ func _process(delta: float) -> void:
 			XrManager.save_screenshot("user://screenshots/" + file)
 	if _args.has("quit-after") and _elapsed >= float(_args["quit-after"]):
 		_report_and_quit()
+
+
+## Signed in to the race server from the start on (OnlineNotices): a player's
+## game, no test run.
+func _wants_notices() -> bool:
+	if _args.has("notices"):
+		return true
+	for a in ["online", "autopilot", "quit-after", "screenshot", "car-photos", "vr-bench", "fps-bench"]:
+		if _args.has(a):
+			return false
+	return DisplayServer.get_name() != "headless"
 
 
 ## Command line: connect, quick match, race (testing without the menu).

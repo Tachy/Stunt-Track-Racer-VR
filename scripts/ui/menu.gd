@@ -412,7 +412,7 @@ func _screen_online(sc: PixelScreen) -> void:
 	for k in range(_offer_top, mini(offers.size(), _offer_top + OFFER_ROWS)):
 		var o: Dictionary = offers[k]
 		var known := _can_race(o["track"])
-		var label := "%s  %s" % [str(o["name"]).left(12), _offer_track_name(o["track"])]
+		var label := "%s  %s" % [str(o["name"]).left(12), offer_track_name(o["track"])]
 		if o["super"]:
 			label += "  SUPER"
 		if not o.get("pitch_assist", true):
@@ -463,6 +463,7 @@ func _screen_online_setup(sc: PixelScreen) -> void:
 		{"label": Lang.t("NAME: %s") % Settings.player_name, "do": _act_edit_name},
 		{"label": Lang.t("CAR COLOUR: ") + _color_name(), "side": _side_color},
 		{"label": Lang.t("SERVER: %s") % server, "do": _act_edit_server},
+		{"label": Lang.t("ONLINE NOTICES: ") + (Lang.t("ON") if Settings.online_notices else Lang.t("OFF")), "side": _side_notices},
 		{"label": Lang.t("BACK"), "do": func(): open("online")},
 	]
 
@@ -1011,8 +1012,11 @@ func _act_online_cancel() -> void:
 
 
 func _act_online_back() -> void:
-	Net.watch(false)
-	Net.disconnect_from()
+	if Settings.online_notices:
+		Net.leave()      # an own offer goes; signed in for the notices
+	else:
+		Net.watch(false)
+		Net.disconnect_from()
 	open("main")
 
 
@@ -1127,13 +1131,13 @@ func _online_ids() -> Array:
 
 ## An open race we can take: a built-in track of ours (a newer game version
 ## may have more) or an editor track (it comes along).
-func _can_race(id: String) -> bool:
+static func _can_race(id: String) -> bool:
 	return TrackLibrary.is_custom(id) or TrackLibrary.ORDER.has(id)
 
 
 ## Track of an open race: built-in by its name, an editor track by the name
 ## it has at the other player's (ours of that name may differ).
-func _offer_track_name(id: String) -> String:
+static func offer_track_name(id: String) -> String:
 	if TrackLibrary.is_custom(id):
 		return id.trim_prefix(TrackLibrary.CUSTOM_PREFIX).replace("_", " ").to_upper() + " *"
 	return TrackLibrary.display_name(id) if _can_race(id) else id.to_upper()
@@ -1165,9 +1169,9 @@ func _on_net_failed(code: int) -> void:
 	_refresh()
 
 
-func _on_net_lost(_reason: String) -> void:
+func _on_net_lost(reason: String) -> void:
 	_searching = false
-	_online_msg = Lang.t("CONNECTION LOST")
+	_online_msg = Lang.t("SERVER NOT FOUND") if reason == "unresolved" else Lang.t("CONNECTION LOST")
 	if screen_name == "online":
 		_refresh()
 
@@ -1244,6 +1248,11 @@ func _side_music(_d: int) -> void:
 		Sfx.play_music()
 	else:
 		Sfx.stop_music(0.3)
+
+
+func _side_notices(_d: int) -> void:
+	Settings.online_notices = not Settings.online_notices
+	Settings.save_settings()     # switched off: signed out on leaving the MULTIPLAYER menu
 
 
 func _side_volume(d: int) -> void:
