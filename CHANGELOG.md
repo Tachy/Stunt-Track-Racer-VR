@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.5.0](https://github.com/Tachy/Stunt-Track-Racer-VR/compare/v0.4.0...v0.5.0) (2026-12-20)
+
+
+### Features
+
+* corkscrew piece for the track editor ([ee23661](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/ee2366129e2cc4bee0c27f34f9c096927fa644c3))
+* field of up to 8 computer opponents in practice ([c3f6fa2](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/c3f6fa2a9d7dc3ce37280a964e8165ff0911fb16))
+* ghost car of the best lap and medal times ([2d7ea40](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/2d7ea40fab57d2ea2f333ef1f39828e351ac626e))
+* lattice tower crane ([a08ab05](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/a08ab05d91f623d6532a4d79f3200cbde4c48f7d))
+* notices when a player comes online or offers a race ([42fd030](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/42fd03082444ad1d1cb74175ea8703d2a1828a90))
+* older game versions ask for the update and end ([0a3b184](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/0a3b1847693c8ec8d6e4d6fd038107d15707469c))
+* one car class everywhere, no Super League cars ([8796b3a](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/8796b3aa6f0508a6b4d02e790632a4d277c4cc1e))
+* online leaderboards with the ghosts of other players ([bb0a6f0](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/bb0a6f03ddf558cee1b6b14e2f5efb46d895751c))
+* online races of up to 9 cars, players and computer drivers mixed ([c341c73](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/c341c7328533657c93452dbad631ffa49f872b05))
+* the V8 can be felt in the steering wheel ([a915dd5](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/a915dd597f03da0a4c1ece4785f56b0fc28803ab))
+
+
+### Bug Fixes
+
+* bridge sides upright, corkscrew slabs grow into their walls ([2cc144f](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/2cc144fdfb35cf2874b4ac47ba567701ff40349f))
+* corkscrew road is flat across ([786eca2](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/786eca28c24232705e845f12359a0d7340964e11))
+* corkscrews in a row join seamlessly ([334c835](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/334c835dd05374367a016109b9a5ec5de5bc1da4))
+* crane jib no longer than its trolley's way ([ae417ee](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/ae417ee09adcb20ab9679c804c92b7f7df3e8d6a))
+* no stutter at the start with many cars ([9d5b79f](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/9d5b79fa79b1cf0080fcf791d8364088d3ba0c1e))
+* shadows reach 1000 m instead of 160 m ([a408931](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/a408931de8fe84a46110cb20ec56435211b62c43))
+* track editor stays fluid on complex tracks ([7f23cd7](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/7f23cd766e2fc3625e874b4aa70958e7f84e91d7))
+
 ## [0.4.0](https://github.com/Tachy/Stunt-Track-Racer-VR/compare/v0.3.0...v0.4.0) (2026-12-19)
 
 
