@@ -55,7 +55,7 @@ const CAR_HALF_WIDTH := 1.1       # dropped early only with the car all over the
 const TROLLEY_TIME := 7.5
 const TROLLEY_RAMP := 2.0
 const TOWER_OUT := 4.0            # tower beyond the ground spot
-const JIB_OVER := 4.0             # jib reaches this far beyond the target
+const JIB_OVER := 1.2             # jib beyond the target: half the trolley and a bit
 const COUNTER_JIB := 7.0
 ## After the drop the trolley runs back off the road, over the ground spot.
 const RETURN_DELAY := 1.0
