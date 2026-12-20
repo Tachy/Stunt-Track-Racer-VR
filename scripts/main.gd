@@ -25,6 +25,7 @@ extends Node
 ##   --name=<name>       online player name for this run
 ##   --notices           online notices and medal runs in test runs too (they
 ##                       go without, see _is_players_game)
+##   --board             best laps go onto the leaderboards (testing)
 ##   --records=<folder>  best laps and medal times there; the autopilot's
 ##                       laps count too (testing)
 ##   --medal-run=<id>    the computer drives three laps and leaves its best
@@ -66,6 +67,9 @@ func _ready() -> void:
 		add_child(FpsBench.new())     # debug: load test, VSync off
 	if _args.has("records"):
 		LapRecords.dir = _args["records"]
+		Leaderboard.key_file = LapRecords.dir.path_join("player.key")
+	if _args.has("board"):
+		Settings.leaderboard = Settings.Board.ON     # testing (not saved)
 	if _is_players_game():
 		add_child(OnlineNotices.new(self))
 		add_child(MedalRun.new(self))

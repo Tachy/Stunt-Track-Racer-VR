@@ -38,6 +38,9 @@ var _time := 0.0
 const OFFER_ROWS := 4
 var _online_track := 0
 var _online_msg := ""
+static var _board_asked := false    # the question about the leaderboards, this start
+var _board_next := "main"
+var _delete_sure := false        # DELETE MY LAPS was pressed once
 var _offer_top := 0              # first open race shown
 # text entry ("edit" screen): {title, value, chars, max, done: Callable}
 var _edit := {}
@@ -90,6 +93,8 @@ func _ready() -> void:
 	Net.welcomed.connect(_on_net_change)
 	Net.lobby_changed.connect(_on_net_change)
 	Net.matched.connect(_on_net_matched)
+	Net.board.list_changed.connect(_on_net_change)
+	Net.board.drive_loaded.connect(_on_board_drive)
 	Net.room_changed.connect(_on_net_change)
 	Net.failed.connect(_on_net_failed)
 	Net.disconnected.connect(_on_net_lost)
@@ -108,6 +113,8 @@ func _exit_tree() -> void:
 	Net.welcomed.disconnect(_on_net_change)
 	Net.lobby_changed.disconnect(_on_net_change)
 	Net.matched.disconnect(_on_net_matched)
+	Net.board.list_changed.disconnect(_on_net_change)
+	Net.board.drive_loaded.disconnect(_on_board_drive)
 	Net.room_changed.disconnect(_on_net_change)
 	Net.failed.disconnect(_on_net_failed)
 	Net.disconnected.disconnect(_on_net_lost)
@@ -135,6 +142,12 @@ func _process(delta: float) -> void:
 func open(s: String) -> void:
 	_best_of = ""
 	MedalRun.forget()
+	# before the first best lap goes online the player is asked, once a start
+	if s in ["main", "practice"] and Settings.leaderboard == Settings.Board.ASK and not _board_asked and Leaderboard.has_laps():
+		_board_asked = true
+		_board_next = s
+		s = "board_ask"
+	_delete_sure = false
 	screen_name = s
 	sel = 0
 	if s == "main":
@@ -146,6 +159,10 @@ func open(s: String) -> void:
 		InputManager.capture_mode = true
 	else:
 		InputManager.capture_mode = false
+	if s == "board":
+		_online_msg = ""
+		_online_connect()
+		Net.board.ask_list(_practice_ids()[_practice_track], _practice_super())
 	if s == "online":
 		_online_msg = ""
 		_online_connect()
@@ -180,6 +197,10 @@ func _refresh() -> void:
 			_screen_online(sc)
 		"online_setup":
 			_screen_online_setup(sc)
+		"board":
+			_screen_board(sc)
+		"board_ask":
+			_screen_board_ask(sc)
 		"edit":
 			_screen_edit(sc)
 		"credits":
@@ -196,7 +217,7 @@ func _refresh() -> void:
 func _update_preview() -> void:
 	if _preview == null:
 		return
-	if screen_name == "practice":
+	if screen_name == "practice" or screen_name == "board":
 		_preview.show_track(_practice_ids()[_practice_track])
 	elif screen_name == "online":
 		# the open race under the cursor, else the track we offer / pick
@@ -345,7 +366,9 @@ func _screen_practice(sc: PixelScreen) -> void:
 		{"label": _opponents_label(id), "side": _side_opponents},
 	]
 	if Settings.opponents == 0:
-		items.append({"label": Lang.t("GHOST: ") + (Lang.t("ON") if Settings.ghost else Lang.t("OFF")), "side": _side_ghost})
+		items.append({"label": Lang.t("GHOST: ") + _ghost_label(id), "side": _side_ghost})
+	if TrackLibrary.ORDER.has(id):
+		items.append({"label": Lang.t("LEADERBOARD"), "do": func(): open("board")})
 	if GameState.super_unlocked():
 		items.append({"label": Lang.t("SUPER LEAGUE: ") + (Lang.t("YES") if GameState.practice_super else Lang.t("NO")),
 			"side": _side_super})
@@ -353,6 +376,126 @@ func _screen_practice(sc: PixelScreen) -> void:
 		{"label": "START", "do": _act_practice_start},
 		{"label": Lang.t("BACK"), "do": func(): open("main")},
 	])
+
+
+func _practice_super() -> bool:
+	return GameState.practice_super and GameState.super_unlocked()
+
+
+## Whose lap drives along.
+func _ghost_label(id: String) -> String:
+	if not Settings.ghost:
+		return Lang.t("OFF")
+	if Net.board.ghost_drive(id, _practice_super()):
+		return "%s %s" % [Net.board.ghost["name"], Dashboard.fmt_time(Net.board.ghost["time"])]
+	return Lang.t("OWN BEST LAP")
+
+
+## The first laps of the track's leaderboard; OK on one: its drive is the
+## ghost of the practice.
+func _screen_board(sc: PixelScreen) -> void:
+	var id: String = _practice_ids()[_practice_track]
+	var l := Net.board.list
+	var lines: Array = l.get("lines", [])
+	sc.text_centered(80, "%s: %s%s" % [Lang.t("LEADERBOARD"), TrackLibrary.display_name(id), "  SUPER" if _practice_super() else ""], Palette.LIGHT_BLUE, 3.6)
+	var text := ""
+	if _online_msg != "":
+		text = _online_msg
+	elif Net.board.is_loading():
+		text = Lang.t("LOADING THE DRIVE ...")
+	elif l.is_empty():
+		text = Lang.t("CONNECTING ...")
+	elif lines.is_empty():
+		text = Lang.t("NO LAPS YET - BE THE FIRST")
+	elif int(l["place"]) > 0:
+		text = Lang.t("YOU: PLACE %d OF %d  %s") % [l["place"], l["count"], Dashboard.fmt_time(l["time"])]
+	else:
+		text = Lang.t("%d LAPS") % l["count"]
+	sc.text_centered(124, text, Palette.RED if _online_msg != "" else Palette.YELLOW, 3.0)
+	if lines.any(func(e: Dictionary) -> bool: return e["no_assist"]):
+		sc.text_centered(156, Lang.t("* = WITHOUT PITCH ASSIST"), Palette.ROAD_DARK, 2.2)
+	for k in lines.size():
+		var e: Dictionary = lines[k]
+		var row := {"label": "%2d  %s  %s%s" % [k + 1, str(e["name"]).left(16).rpad(16), Dashboard.fmt_time(e["time"]), " *" if e["no_assist"] else ""],
+			"do": _act_board_ghost.bind(e)}
+		if e["own"]:
+			row["text_color"] = Palette.YELLOW
+		items.append(row)
+	items.append({"label": Lang.t("BACK"), "do": _act_board_back})
+
+
+func _act_board_ghost(e: Dictionary) -> void:
+	if not Net.board.is_loading():
+		_online_msg = ""
+		Net.board.ask_drive(e)
+		_refresh()
+
+
+## The drive is there: back to the practice, where its ghost is chosen.
+func _on_board_drive(d: LapDrive) -> void:
+	if screen_name != "board":
+		return
+	if d == null:
+		_online_msg = Lang.t("THE DRIVE DID NOT ARRIVE")
+		_refresh()
+		return
+	Settings.ghost = true
+	Settings.opponents = 0      # the ghost drives in a practice alone
+	Settings.save_settings()
+	_act_board_back()
+
+
+func _act_board_back() -> void:
+	if not Settings.online_notices:
+		Net.disconnect_from()
+	open("practice")
+
+
+## The question before anything goes onto the leaderboards.
+func _screen_board_ask(sc: PixelScreen) -> void:
+	sc.text_centered(100, Lang.t("ONLINE LEADERBOARDS"), Palette.LIGHT_BLUE, 4.0)
+	var y := 190.0
+	for t in [Lang.t("SHOW YOUR BEST LAPS TO ALL PLAYERS?"), Lang.t("THE SERVER GETS YOUR NAME, YOUR LAP TIMES"), Lang.t("AND THE RECORDED DRIVES. OTHERS CAN RACE"),
+			Lang.t("YOUR GHOST. YOU CAN SWITCH IT OFF AND DELETE"), Lang.t("YOUR LAPS: MULTIPLAYER - SETTINGS.")]:
+		sc.text_centered(y, t, Palette.WHITE, 3.0)
+		y += 40.0
+	items = [
+		{"label": Lang.t("NAME: %s") % Settings.player_name, "do": _act_edit_name.bind("board_ask")},
+		{"label": Lang.t("YES, SHOW THEM"), "do": _act_board_answer.bind(Settings.Board.ON)},
+		{"label": Lang.t("NO"), "do": _act_board_answer.bind(Settings.Board.OFF)},
+	]
+
+
+func _act_board_answer(a: int) -> void:
+	_set_board(a)
+	open(_board_next)
+
+
+func _set_board(a: int) -> void:
+	Settings.leaderboard = a as Settings.Board
+	Settings.save_settings()
+	if a == Settings.Board.ON:
+		Net.board.forget_sent()
+		Net.board.restart()
+
+
+func _side_board(_d: int) -> void:
+	_set_board(Settings.Board.OFF if Settings.leaderboard == Settings.Board.ON else Settings.Board.ON)
+
+
+## Pressed twice: the laps go from the server. Nothing new is sent either,
+## until it is switched on again.
+func _act_board_delete() -> void:
+	if not Net.is_online():
+		_online_connect()
+	elif not _delete_sure:
+		_delete_sure = true
+	else:
+		_delete_sure = false
+		_set_board(Settings.Board.OFF)
+		Net.board.forget()
+		_online_msg = Lang.t("YOUR LAPS ARE DELETED")
+	_refresh()
 
 
 ## The opponents chosen - and how many of them the start has room for.
@@ -574,12 +717,16 @@ func _online_status(sc: PixelScreen) -> void:
 func _screen_online_setup(sc: PixelScreen) -> void:
 	sc.text_centered(90, Lang.t("ONLINE SETTINGS"), Palette.LIGHT_BLUE, 4.0)
 	_online_status(sc)
+	if _online_msg != "":
+		sc.text_centered(190, _online_msg, Palette.YELLOW, 3.0)
 	var server := Settings.server_address if Settings.server_address != "" else "-"
 	items = [
 		{"label": Lang.t("NAME: %s") % Settings.player_name, "do": _act_edit_name},
 		{"label": Lang.t("CAR COLOUR: ") + _color_name(), "side": _side_color},
 		{"label": Lang.t("SERVER: %s") % server, "do": _act_edit_server},
 		{"label": Lang.t("ONLINE NOTICES: ") + (Lang.t("ON") if Settings.online_notices else Lang.t("OFF")), "side": _side_notices},
+		{"label": Lang.t("MY LAPS ON THE LEADERBOARDS: ") + (Lang.t("ON") if Settings.leaderboard == Settings.Board.ON else Lang.t("OFF")), "side": _side_board},
+		{"label": Lang.t("REALLY DELETE THEM? PRESS AGAIN") if _delete_sure else Lang.t("DELETE MY LAPS FROM THE SERVER"), "do": _act_board_delete},
 		{"label": Lang.t("BACK"), "do": func(): open("online")},
 	]
 
@@ -1065,7 +1212,11 @@ func _on_back() -> void:
 		"result":
 			_on_accept()
 		"edit":
-			open("online_setup")
+			open(_edit["back"])
+		"board":
+			_act_board_back()
+		"board_ask":
+			open(_board_next)
 		"online_setup":
 			open("online")
 		"online":
@@ -1137,20 +1288,21 @@ func _act_online_back() -> void:
 	open("main")
 
 
-func _act_edit_name() -> void:
+func _act_edit_name(back := "online_setup") -> void:
 	_open_edit(Lang.t("YOUR NAME"), Settings.player_name, NAME_CHARS, 16, func(v: String):
-		Settings.player_name = v.strip_edges().to_upper() if v.strip_edges() != "" else Settings.player_name)
+		Settings.player_name = v.strip_edges().to_upper() if v.strip_edges() != "" else Settings.player_name, back)
 
 
 func _act_edit_server() -> void:
 	_open_edit(Lang.t("SERVER ADDRESS"), Settings.server_address, ADDRESS_CHARS, 40, func(v: String):
+		Net.board.forget_sent()     # another server has not got our laps
 		Settings.server_address = v.strip_edges().to_lower() if v.strip_edges() != "" else Settings.DEFAULT_SERVER)
 
 
 ## Text entry: typed on the keyboard, or with the wheel (steer = change the
 ## last character, gas = add one).
-func _open_edit(title: String, value: String, chars: String, max_len: int, done: Callable) -> void:
-	_edit = {"title": title, "value": value, "chars": chars, "max": max_len, "done": done}
+func _open_edit(title: String, value: String, chars: String, max_len: int, done: Callable, back := "online_setup") -> void:
+	_edit = {"title": title, "value": value, "chars": chars, "max": max_len, "done": done, "back": back}
 	open("edit")
 
 
@@ -1163,7 +1315,7 @@ func _screen_edit(sc: PixelScreen) -> void:
 		{"label": Lang.t("LETTER: ") + (v.right(1) if v != "" else "-"), "side": _side_edit_char, "do": _act_edit_add},
 		{"label": Lang.t("DELETE LETTER"), "do": _act_edit_delete},
 		{"label": Lang.t("OK"), "do": _act_edit_ok},
-		{"label": Lang.t("CANCEL"), "do": func(): open("online_setup")},
+		{"label": Lang.t("CANCEL"), "do": func(): open(_edit["back"])},
 	]
 
 
@@ -1196,8 +1348,9 @@ func _act_edit_ok() -> void:
 	_edit["done"].call(_edit["value"])
 	Settings.save_settings()
 	Net.disconnect_from()   # name or server changed: connect anew
-	_online_connect()
-	open("online_setup")
+	if _edit["back"] == "online_setup" or Settings.online_notices:
+		_online_connect()
+	open(_edit["back"])
 
 
 ## Keyboard typing on the text entry screen (arrows, Enter, Esc still
@@ -1271,7 +1424,7 @@ static func offer_track_name(id: String) -> String:
 
 
 func _on_net_change() -> void:
-	if screen_name == "online" or screen_name == "online_setup":
+	if screen_name in ["online", "online_setup", "board"]:
 		_refresh()
 
 
@@ -1300,7 +1453,7 @@ func _on_net_failed(code: int) -> void:
 
 func _on_net_lost(reason: String) -> void:
 	_online_msg = Lang.t("SERVER NOT FOUND") if reason == "unresolved" else Lang.t("CONNECTION LOST")
-	if screen_name == "online":
+	if screen_name in ["online", "board"]:
 		_refresh()
 
 
@@ -1315,6 +1468,7 @@ func _act_find_device() -> void:
 
 
 func _side_track(d: int) -> void:
+	Net.board.ghost = {}
 	_practice_track = wrapi(_practice_track + d, 0, _practice_ids().size())
 
 
@@ -1323,12 +1477,17 @@ func _side_opponents(d: int) -> void:
 	Settings.save_settings()
 
 
+## Off, the own best lap, and the one picked from the leaderboard, if any.
 func _side_ghost(_d: int) -> void:
-	Settings.ghost = not Settings.ghost
+	if Settings.ghost and not Net.board.ghost.is_empty():
+		Net.board.ghost = {}
+	else:
+		Settings.ghost = not Settings.ghost
 	Settings.save_settings()
 
 
 func _side_super(_d: int) -> void:
+	Net.board.ghost = {}
 	GameState.practice_super = not GameState.practice_super
 
 

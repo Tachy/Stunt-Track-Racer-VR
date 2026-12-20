@@ -132,6 +132,7 @@ var _best := {}               # {time, assist, drive}
 var _gold := -1.0
 var _medal := 0
 var _ghost: GhostCar
+var _ghost_of: LapDrive       # another player's lap (Leaderboard), null: the own best
 var _lap_from := 0.0          # progress and place on the lap at its start
 var _lap_from_s := 0.0
 var _save_task := -1
@@ -311,11 +312,13 @@ func _setup_records() -> void:
 	if (autopilot and not testing) or req.has("start_x") or req["track"] == TrackLibrary.SHARED_ID:
 		return
 	_keep_laps = true
+	Net.board.placed.connect(_on_placed)
 	_best = LapRecords.load_best(req["track"], def, req.get("super", false))
 	_gold = LapRecords.gold_time(req["track"], def, req.get("super", false))
 	_medal = LapRecords.medal(_best.get("time", -1.0), _gold)
 	if rivals.is_empty() and Settings.ghost:
-		_ghost = GhostCar.new(path, Palette.PLAYER_BODY, tuning.suspension_rest)
+		_ghost_of = Net.board.ghost_drive(req["track"], req.get("super", false))
+		_ghost = GhostCar.new(path, Palette.PLAYER_BODY if _ghost_of == null else Palette.LIGHT_BLUE, tuning.suspension_rest)
 		add_child(_ghost)
 
 
@@ -328,7 +331,7 @@ func _begin_lap() -> void:
 	if _keep_laps:
 		_record_lap()
 	if _ghost:
-		_ghost.restart(_best.get("drive"))
+		_ghost.restart(_ghost_of if _ghost_of else _best.get("drive"))
 
 
 func _record_lap() -> void:
@@ -344,13 +347,24 @@ func _keep_lap(time: float) -> String:
 	_best = {"time": time, "assist": car.pitch_assist, "drive": _lap_drive}
 	# in a worker: packing and writing it must not hold up a frame
 	_wait_saved()
-	_save_task = WorkerThreadPool.add_task(LapRecords.save_best.bind(req["track"], def, req.get("super", false),
+	_save_task = WorkerThreadPool.add_task(_save_lap.bind(req["track"], def, req.get("super", false),
 		time, car.pitch_assist, _lap_drive))
 	var was := _medal
 	_medal = LapRecords.medal(time, _gold)
 	if _medal > was:
 		return "%s! %s" % [Lang.t(LapRecords.MEDAL_NAMES[_medal]), Dashboard.fmt_time(time)]
 	return Lang.t("NEW BEST LAP %s") % Dashboard.fmt_time(time)
+
+
+static func _save_lap(id: String, d: Dictionary, sup: bool, time: float, assist: bool, drive: LapDrive) -> void:
+	if LapRecords.save_best(id, d, sup, time, assist, drive):
+		Net.board.add.call_deferred(id, sup)
+
+
+## A lap of ours got onto the leaderboard.
+func _on_placed(track_id: String, sup: bool, place: int, count: int) -> void:
+	if track_id == req["track"] and sup == req.get("super", false):
+		_flash(Lang.t("LEADERBOARD: PLACE %d OF %d") % [place, count])
 
 
 func _wait_saved() -> void:

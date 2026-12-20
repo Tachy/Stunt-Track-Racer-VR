@@ -12,7 +12,7 @@ import (
 
 const (
 	Magic      = 0xB1
-	Version    = 5
+	Version    = 6
 	MaxOffers  = 20 // entries in one LOBBY
 	HeaderSize = 10
 	StateSize  = 36
@@ -65,6 +65,14 @@ const (
 	EvTrack   = 17
 	EvGo      = 18
 	EvHost    = 19
+	// leaderboards
+	EvAskBoard = 20
+	EvBoard    = 21
+	EvRecord   = 22
+	EvPlace    = 23
+	EvDrive    = 24
+	EvAskDrive = 25
+	EvForget   = 26
 )
 
 const (
@@ -80,6 +88,24 @@ const (
 	ErrOfferGone    = 4
 	ErrRoomClosed   = 5
 )
+
+// What becomes of a lap (PLACE)
+const (
+	PlaceSend    = 0 // it would get onto the list: send the drive
+	PlaceOn      = 1 // it is on the list
+	PlaceSlow    = 2 // not good enough (or no better than the own one there)
+	PlaceRefused = 3 // not a lap of this track, or no such list
+	PlaceLater   = 4 // too much at once: try again later
+)
+
+// EntryNoAssist, EntryOwn: flags of an entry in BOARD.
+const (
+	EntryNoAssist = 1
+	EntryOwn      = 2
+)
+
+// MaxDriveParts of MaxTrackPart bytes: a packed drive.
+const MaxDriveParts = 256
 
 var errShort = errors.New("short packet")
 
@@ -153,8 +179,9 @@ func (r *Reader) Str() string {
 	n := int(r.U8())
 	return string(r.take(n))
 }
-func (r *Reader) Code() string   { return strings.TrimSpace(string(r.take(4))) }
-func (r *Reader) Color() [3]byte { b := r.take(3); return [3]byte{b[0], b[1], b[2]} }
+func (r *Reader) Bytes(n int) []byte { return append([]byte{}, r.take(n)...) }
+func (r *Reader) Code() string       { return strings.TrimSpace(string(r.take(4))) }
+func (r *Reader) Color() [3]byte     { b := r.take(3); return [3]byte{b[0], b[1], b[2]} }
 
 func Packet(h Header, payload []byte) []byte {
 	w := Writer{B: make([]byte, 0, HeaderSize+len(payload))}
@@ -409,6 +436,14 @@ type Car struct {
 	Color  [3]byte
 }
 
+// BoardLine is one entry of a leaderboard as sent in BOARD.
+type BoardLine struct {
+	ID    uint32
+	Name  string
+	Ms    uint32
+	Flags byte
+}
+
 // Event is one reliable message: id, kind and its fields (only those of the kind).
 type Event struct {
 	ID   uint16
@@ -452,6 +487,19 @@ type Event struct {
 	Part  byte
 	Parts byte
 	Data  []byte
+	// leaderboards: Track, Super and Hash (layout) name the list, Key the
+	// player (zeros: nobody)
+	Super     bool
+	Hash      []byte
+	Key       []byte
+	NoAssist  bool
+	DrivePart uint16 // DRIVE; RECORD: DriveParts announced
+	DriveOf   uint16
+	Status    byte
+	Place     uint16
+	Count     uint16
+	EntryID   uint32
+	Lines     []BoardLine
 }
 
 func writeCars(w *Writer, cars []Car) {
@@ -559,6 +607,48 @@ func EncodeEvent(e Event) []byte {
 		w.U8(e.Parts)
 		w.U16(uint16(len(e.Data)))
 		w.B = append(w.B, e.Data...)
+	case EvAskBoard:
+		w.Str(e.Track)
+		w.U8(b2u(e.Super))
+		w.B = append(append(w.B, e.Hash...), e.Key...)
+	case EvBoard:
+		w.Str(e.Track)
+		w.U8(b2u(e.Super))
+		w.U16(e.Count)
+		w.U16(e.Place)
+		w.U32(e.Ms)
+		w.U8(byte(len(e.Lines)))
+		for _, l := range e.Lines {
+			w.U32(l.ID)
+			w.Str(l.Name)
+			w.U32(l.Ms)
+			w.U8(l.Flags)
+		}
+	case EvRecord:
+		w.Str(e.Track)
+		w.U8(b2u(e.Super))
+		w.B = append(append(w.B, e.Hash...), e.Key...)
+		w.U32(e.Ms)
+		w.U8(b2u(e.NoAssist))
+		w.U16(e.DriveOf)
+	case EvPlace:
+		w.Str(e.Track)
+		w.U8(b2u(e.Super))
+		w.U8(e.Status)
+		w.U16(e.Place)
+		w.U16(e.Count)
+	case EvDrive:
+		w.U16(e.DrivePart)
+		w.U16(e.DriveOf)
+		w.U16(uint16(len(e.Data)))
+		w.B = append(w.B, e.Data...)
+	case EvAskDrive:
+		w.Str(e.Track)
+		w.U8(b2u(e.Super))
+		w.B = append(w.B, e.Hash...)
+		w.U32(e.EntryID)
+	case EvForget:
+		w.B = append(w.B, e.Key...)
 	}
 	return w.B
 }
@@ -632,6 +722,46 @@ func DecodeEvent(p []byte) (Event, error) {
 		e.Part = r.U8()
 		e.Parts = r.U8()
 		e.Data = append([]byte{}, r.take(int(r.U16()))...)
+	case EvAskBoard:
+		e.Track = r.Str()
+		e.Super = r.U8() != 0
+		e.Hash = r.Bytes(HashSize)
+		e.Key = r.Bytes(KeySize)
+	case EvBoard:
+		e.Track = r.Str()
+		e.Super = r.U8() != 0
+		e.Count = r.U16()
+		e.Place = r.U16()
+		e.Ms = r.U32()
+		n := int(r.U8())
+		for i := 0; i < n && r.Err == nil; i++ {
+			e.Lines = append(e.Lines, BoardLine{ID: r.U32(), Name: r.Str(), Ms: r.U32(), Flags: r.U8()})
+		}
+	case EvRecord:
+		e.Track = r.Str()
+		e.Super = r.U8() != 0
+		e.Hash = r.Bytes(HashSize)
+		e.Key = r.Bytes(KeySize)
+		e.Ms = r.U32()
+		e.NoAssist = r.U8() != 0
+		e.DriveOf = r.U16()
+	case EvPlace:
+		e.Track = r.Str()
+		e.Super = r.U8() != 0
+		e.Status = r.U8()
+		e.Place = r.U16()
+		e.Count = r.U16()
+	case EvDrive:
+		e.DrivePart = r.U16()
+		e.DriveOf = r.U16()
+		e.Data = r.Bytes(int(r.U16()))
+	case EvAskDrive:
+		e.Track = r.Str()
+		e.Super = r.U8() != 0
+		e.Hash = r.Bytes(HashSize)
+		e.EntryID = r.U32()
+	case EvForget:
+		e.Key = r.Bytes(KeySize)
 	}
 	return e, r.Err
 }

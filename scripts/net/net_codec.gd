@@ -5,7 +5,7 @@ extends RefCounted
 ## No autoload references, so the headless tests can use it.
 
 const MAGIC := 0xB1
-const VERSION := 5
+const VERSION := 6
 ## Places in a room, and the driver of a car that a player drives.
 const MAX_CARS := 9
 const HUMAN := 255
@@ -52,6 +52,22 @@ const EV_TAKE := 16
 const EV_TRACK := 17
 const EV_GO := 18
 const EV_HOST := 19
+# leaderboards
+const EV_ASK_BOARD := 20
+const EV_BOARD := 21
+const EV_RECORD := 22
+const EV_PLACE := 23
+const EV_DRIVE := 24
+const EV_ASK_DRIVE := 25
+const EV_FORGET := 26
+
+## What becomes of a lap (EV_PLACE).
+const PLACE_SEND := 0      # it would get onto the list: the drive, please
+const PLACE_ON := 1
+const PLACE_SLOW := 2
+const PLACE_REFUSED := 3
+const PLACE_LATER := 4
+const KEY_SIZE := 16
 
 const JOIN_QUICK := 0
 const JOIN_CREATE := 1
@@ -366,6 +382,51 @@ static func ev_track(part: int, parts: int, data: PackedByteArray) -> PackedByte
 	return b.data_array
 
 
+# leaderboards: hash = LapRecords.track_hash, key = Leaderboard.key
+
+static func _put_list(b: StreamPeerBuffer, track: String, super_league: bool, hash: String) -> void:
+	put_str(b, track)
+	b.put_u8(1 if super_league else 0)
+	b.put_data(hash.hex_decode())
+
+
+static func ev_ask_board(track: String, super_league: bool, hash: String, key: PackedByteArray) -> PackedByteArray:
+	var b := StreamPeerBuffer.new()
+	_put_list(b, track, super_league, hash)
+	b.put_data(key)
+	return b.data_array
+
+
+static func ev_record(track: String, super_league: bool, hash: String, key: PackedByteArray, time: float, no_assist: bool, parts: int) -> PackedByteArray:
+	var b := StreamPeerBuffer.new()
+	_put_list(b, track, super_league, hash)
+	b.put_data(key)
+	b.put_u32(roundi(time * 1000.0))
+	b.put_u8(1 if no_assist else 0)
+	b.put_u16(parts)
+	return b.data_array
+
+
+static func drive_parts(size: int) -> int:
+	return ceili(size / float(TRACK_PART))
+
+
+static func ev_drive(part: int, parts: int, data: PackedByteArray) -> PackedByteArray:
+	var b := StreamPeerBuffer.new()
+	b.put_u16(part)
+	b.put_u16(parts)
+	b.put_u16(data.size())
+	b.put_data(data)
+	return b.data_array
+
+
+static func ev_ask_drive(track: String, super_league: bool, hash: String, entry_id: int) -> PackedByteArray:
+	var b := StreamPeerBuffer.new()
+	_put_list(b, track, super_league, hash)
+	b.put_u32(entry_id)
+	return b.data_array
+
+
 static func ev_lap(slot: int, laps: int, race_s: float) -> PackedByteArray:
 	var b := StreamPeerBuffer.new()
 	b.put_u8(slot)
@@ -465,6 +526,35 @@ static func decode_event(b: StreamPeerBuffer) -> Dictionary:
 				o["fill"] = b.get_u8() != 0
 				offers.append(o)
 			e["offers"] = offers
+		EV_BOARD:
+			# the first lines of a list; place, time: the player's own (0: none)
+			e["track"] = get_str(b)
+			e["super"] = b.get_u8() != 0
+			e["count"] = b.get_u16()
+			e["place"] = b.get_u16()
+			e["time"] = b.get_u32() / 1000.0
+			var lines := []
+			for i in b.get_u8():
+				if b.get_available_bytes() < 10:
+					break
+				var l := {"id": b.get_u32(), "name": get_str(b), "time": b.get_u32() / 1000.0}
+				var flags := b.get_u8()
+				l["no_assist"] = flags & 1 != 0
+				l["own"] = flags & 2 != 0
+				lines.append(l)
+			e["lines"] = lines
+		EV_PLACE:
+			e["track"] = get_str(b)
+			e["super"] = b.get_u8() != 0
+			e["status"] = b.get_u8()
+			e["place"] = b.get_u16()
+			e["count"] = b.get_u16()
+		EV_DRIVE:
+			e["part"] = b.get_u16()
+			e["parts"] = b.get_u16()
+			var size := b.get_u16()
+			var got: Array = b.get_data(mini(size, b.get_available_bytes()))
+			e["data"] = got[1]
 		EV_TRACK:
 			e["part"] = b.get_u8()
 			e["parts"] = b.get_u8()

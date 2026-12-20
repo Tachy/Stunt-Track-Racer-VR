@@ -13,6 +13,8 @@ ExecStart=/usr/local/bin/stunt-racer-server -port 27015 -v
 Restart=always
 RestartSec=2
 DynamicUser=yes
+# leaderboards: /var/lib/stunt-racer, passed on as $STATE_DIRECTORY
+StateDirectory=stunt-racer
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

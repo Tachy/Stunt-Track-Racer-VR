@@ -52,7 +52,7 @@ func _ready() -> void:
 
 func _in_online_menu() -> bool:
 	var m := _main.get("current") as Menu
-	return m != null and m.screen_name in ["online", "online_setup", "edit"]
+	return m != null and m.screen_name in ["online", "online_setup", "edit", "board"]
 
 
 func _in_online_race() -> bool:

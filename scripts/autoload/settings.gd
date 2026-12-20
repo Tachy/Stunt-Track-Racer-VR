@@ -42,6 +42,10 @@ var opponents := 1
 ## An online race we offer: cars (2..9), computer drivers on the free places.
 var online_cars := 2
 var online_fill := true
+## Best laps and the player's name on the server's leaderboards: the player
+## is asked first.
+enum Board { ASK, ON, OFF }
+var leaderboard := Board.ASK
 var recenter_offset := Transform3D.IDENTITY
 var has_recenter := false
 
@@ -79,6 +83,7 @@ func load_settings() -> void:
 	online_cars = clampi(cfg.get_value("game", "online_cars", online_cars), 2, Rival.MOST + 1)
 	online_fill = cfg.get_value("game", "online_fill", online_fill)
 	online_notices = cfg.get_value("online", "notices", online_notices)
+	leaderboard = clampi(cfg.get_value("online", "leaderboard", leaderboard), 0, 2) as Board
 	apply_volume()
 
 
@@ -102,6 +107,7 @@ func save_settings() -> void:
 	cfg.set_value("online", "player_name", player_name)
 	cfg.set_value("online", "player_color", player_color)
 	cfg.set_value("online", "notices", online_notices)
+	cfg.set_value("online", "leaderboard", leaderboard)
 	cfg.set_value("game", "ghost", ghost)
 	cfg.set_value("game", "opponents", opponents)
 	cfg.set_value("game", "online_cars", online_cars)

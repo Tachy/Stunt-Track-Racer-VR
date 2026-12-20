@@ -31,6 +31,12 @@ const (
 	ReadyTimeout = 20 * time.Second
 	// CloseAfter the last player is done the race ends, whoever still drives.
 	CloseAfter = 60 * time.Second
+	// RecordTimeout: an upload without a new part for so long is dropped.
+	RecordTimeout = 30 * time.Second
+	// RecordsPerMinute: laps one address may offer, and drives it may ask for.
+	RecordsPerMinute = 20
+	// DriveWindow: so many parts of a drive are under way at once.
+	DriveWindow = 5
 )
 
 type outEvent struct {
@@ -64,8 +70,23 @@ type Session struct {
 	stateSeq uint16
 	hasState bool
 
+	record *upload // the lap being sent by the player
+	drive  []Event // parts of a drive still to be sent to the player
+
 	rateWindow time.Time
 	rateCount  int
+}
+
+// upload is a lap on its way to a leaderboard.
+type upload struct {
+	board    *Board
+	player   string
+	ms       uint32
+	noAssist bool
+	parts    int
+	got      int
+	data     []byte
+	last     time.Time
 }
 
 // raceCar is one car of a running race.
@@ -112,6 +133,10 @@ type Server struct {
 	quick    *Room
 	rng      *rand.Rand
 
+	Boards *Boards
+	asked  map[string]int // laps and drives per address in this minute
+	askedT time.Time
+
 	nextOffer  uint16
 	lobbyDirty bool
 	lobbySent  time.Time
@@ -120,7 +145,13 @@ type Server struct {
 }
 
 func NewServer(start time.Time, seed int64, send func(addr string, data []byte)) *Server {
+	boards, err := NewBoards("", seed)
+	if err != nil {
+		panic(err) // the built-in track list is broken
+	}
 	return &Server{
+		Boards:   boards,
+		asked:    map[string]int{},
 		start:    start,
 		sessions: map[uint32]*Session{},
 		byAddr:   map[string]*Session{},
@@ -367,6 +398,20 @@ func (sv *Server) event(s *Session, e Event, now time.Time) {
 		sv.take(s, e.OfferID, now)
 	case EvTrack:
 		sv.receiveTrack(s, e)
+	case EvAskBoard:
+		sv.sendBoard(s, e, now)
+	case EvRecord:
+		sv.offerRecord(s, e, now)
+	case EvDrive:
+		sv.receiveDrive(s, e, now)
+	case EvAskDrive:
+		sv.askDrive(s, e, now)
+	case EvForget:
+		n, err := sv.Boards.Forget(playerOf(e.Key))
+		if err != nil {
+			log.Printf("forget: %v", err)
+		}
+		sv.logf("%q took %d laps off the boards", s.Name, n)
 	}
 }
 
@@ -750,6 +795,132 @@ func (sv *Server) checkResult(r *Room, now time.Time) {
 	sv.logf("room %s: order %v, %d settled", r.Code, order, settled)
 }
 
+// --- leaderboards ------------------------------------------------------------------
+
+func (sv *Server) sendBoard(s *Session, e Event, now time.Time) {
+	out := Event{Kind: EvBoard, Track: e.Track, Super: e.Super}
+	if bd := sv.Boards.Get(e.Track, e.Super, e.Hash); bd != nil {
+		player := playerOf(e.Key)
+		out.Count = uint16(len(bd.Entries))
+		if at, own := bd.Own(player); own != nil {
+			out.Place, out.Ms = uint16(at), own.Ms
+		}
+		for _, en := range bd.Entries[:min(len(bd.Entries), BoardShown)] {
+			l := BoardLine{ID: en.ID, Name: en.Name, Ms: en.Ms}
+			if en.NoAssist {
+				l.Flags |= EntryNoAssist
+			}
+			if player != "" && en.Player == player {
+				l.Flags |= EntryOwn
+			}
+			out.Lines = append(out.Lines, l)
+		}
+	}
+	sv.queue(s, out, now)
+}
+
+// busy counts laps and drives per address; true: too many this minute.
+func (sv *Server) busy(s *Session, now time.Time) bool {
+	if now.Sub(sv.askedT) >= time.Minute {
+		sv.askedT = now
+		sv.asked = map[string]int{}
+	}
+	sv.asked[s.IP]++
+	return sv.asked[s.IP] > RecordsPerMinute
+}
+
+func (sv *Server) place(s *Session, bd *Board, track string, super bool, status byte, at int, now time.Time) {
+	e := Event{Kind: EvPlace, Track: track, Super: super, Status: status, Place: uint16(at)}
+	if bd != nil {
+		e.Count = uint16(len(bd.Entries))
+	}
+	sv.queue(s, e, now)
+}
+
+// offerRecord answers a lap: is its drive wanted?
+func (sv *Server) offerRecord(s *Session, e Event, now time.Time) {
+	s.record = nil
+	bd := sv.Boards.Get(e.Track, e.Super, e.Hash)
+	player := playerOf(e.Key)
+	switch {
+	case bd == nil || player == "" || e.Ms == 0 || e.DriveOf == 0 || e.DriveOf > MaxDriveParts:
+		sv.place(s, bd, e.Track, e.Super, PlaceRefused, 0, now)
+	case !bd.Wants(player, e.Ms):
+		at, _ := bd.Own(player)
+		sv.place(s, bd, e.Track, e.Super, PlaceSlow, at, now)
+	case sv.busy(s, now):
+		sv.place(s, bd, e.Track, e.Super, PlaceLater, 0, now)
+	default:
+		s.record = &upload{board: bd, player: player, ms: e.Ms, noAssist: e.NoAssist, parts: int(e.DriveOf), last: now}
+		sv.place(s, bd, e.Track, e.Super, PlaceSend, 0, now)
+	}
+}
+
+func (sv *Server) receiveDrive(s *Session, e Event, now time.Time) {
+	u := s.record
+	if u == nil {
+		return
+	}
+	track, super := u.board.Track.ID, u.board.Super
+	if int(e.DrivePart) != u.got || int(e.DriveOf) != u.parts || len(e.Data) > MaxTrackPart {
+		s.record = nil
+		sv.place(s, u.board, track, super, PlaceRefused, 0, now)
+		return
+	}
+	u.data = append(u.data, e.Data...)
+	u.got++
+	u.last = now
+	if u.got < u.parts {
+		return
+	}
+	s.record = nil
+	if err := checkDrive(u.board.Track, u.ms, u.data); err != nil {
+		log.Printf("lap of %q on %s refused: %v", s.Name, boardName(track, super), err)
+		sv.place(s, u.board, track, super, PlaceRefused, 0, now)
+		return
+	}
+	at, err := sv.Boards.Add(u.board, u.player, s.Name, u.ms, u.noAssist, u.data, now)
+	if err != nil {
+		log.Printf("board %s: %v", boardName(track, super), err)
+		sv.place(s, u.board, track, super, PlaceLater, 0, now)
+		return
+	}
+	if at == 0 {
+		sv.place(s, u.board, track, super, PlaceSlow, 0, now)
+		return
+	}
+	sv.logf("%q: place %d on %s", s.Name, at, boardName(track, super))
+	sv.place(s, u.board, track, super, PlaceOn, at, now)
+}
+
+// askDrive sends the drive of an entry in DRIVE parts (pumpDrive); a single
+// part 0 of 0: it is gone.
+func (sv *Server) askDrive(s *Session, e Event, now time.Time) {
+	s.drive = nil
+	bd := sv.Boards.Get(e.Track, e.Super, e.Hash)
+	var data []byte
+	if bd != nil && !sv.busy(s, now) {
+		data = sv.Boards.Drive(bd, e.EntryID)
+	}
+	if len(data) == 0 {
+		sv.queue(s, Event{Kind: EvDrive}, now)
+		return
+	}
+	n := (len(data) + MaxTrackPart - 1) / MaxTrackPart
+	for i := 0; i < n; i++ {
+		s.drive = append(s.drive, Event{Kind: EvDrive, DrivePart: uint16(i), DriveOf: uint16(n),
+			Data: data[i*MaxTrackPart : min((i+1)*MaxTrackPart, len(data))]})
+	}
+}
+
+// pumpDrive sends the next part of a drive, one per tick.
+func (sv *Server) pumpDrive(s *Session, now time.Time) {
+	if len(s.drive) > 0 && len(s.out) < DriveWindow {
+		sv.queue(s, s.drive[0], now)
+		s.drive = s.drive[1:]
+	}
+}
+
 // --- timers ------------------------------------------------------------------------
 
 func (sv *Server) drop(s *Session, now time.Time, why string) {
@@ -773,6 +944,10 @@ func (sv *Server) Tick(now time.Time) {
 				s.out[i].lastSent = now
 				sv.sendPkt(s, PktEvent, EncodeEvent(s.out[i].ev))
 			}
+		}
+		sv.pumpDrive(s, now)
+		if s.record != nil && now.Sub(s.record.last) > RecordTimeout {
+			s.record = nil
 		}
 	}
 	for _, r := range sv.rooms {

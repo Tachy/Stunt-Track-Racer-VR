@@ -32,10 +32,12 @@ func _init(c: PlayerCar) -> void:
 
 
 ## The local car's state for the wire.
+## (On the crane the engine reports the car's way from one place to the next
+## as a speed.)
 static func capture(c: PlayerCar, race_s: float, race_state: String) -> Dictionary:
 	return {
 		"t": race_s, "pos": c.global_position, "rot": c.global_basis.get_rotation_quaternion(),
-		"vel": c.linear_velocity, "angvel": c.angular_velocity,
+		"vel": Vector3.ZERO if c.freeze else c.linear_velocity, "angvel": Vector3.ZERO if c.freeze else c.angular_velocity,
 		"steer": c.steer_angle / deg_to_rad(STEER_WIRE_DEG),
 		"throttle": c.input.get("throttle", 0.0), "brake": c.input.get("brake", 0.0),
 		"boosting": c.boosting, "reverse": c.reverse, "held": c.freeze,

@@ -28,7 +28,7 @@ it: its player's, or the host's for a computer car.
 
 | type | name | dir | payload |
 |---|---|---|---|
-| 1 | HELLO | C→S | u8 version (5); any other version is refused, u8 r, u8 g, u8 b, str name |
+| 1 | HELLO | C→S | u8 version (6); any other version is refused, u8 r, u8 g, u8 b, str name |
 | 2 | WELCOME | S→C | u32 token, u32 server_ms |
 | 3 | PING | C→S | u32 client_ms |
 | 4 | PONG | S→C | u32 client_ms, u32 server_ms |
@@ -67,12 +67,41 @@ every 100 ms.
 | 17 | TRACK | both | u8 part, u8 parts (≤ 16), u16 n (≤ 1000), n bytes: part of a shared track |
 | 18 | GO | C→S | u8 n, n × u8 driver: the host starts, with these computer drivers (as many as there are free places) |
 | 19 | HOST | S→C | u8 slot: the game of this player drives the computer cars from now on |
+| 20 | ASK_BOARD | C→S | list, 16 bytes player key (zeros: nobody) |
+| 21 | BOARD | S→C | str track, u8 super, u16 entries, u16 own place (0: none), u32 own ms, u8 n (≤ 10), n × {u32 entry id, str name, u32 ms, u8 flags: bit 0 without pitch assist, bit 1 own} |
+| 22 | RECORD | C→S | list, 16 bytes player key, u32 lap ms, u8 1 = without pitch assist, u16 parts of the packed drive (≤ 256) |
+| 23 | PLACE | S→C | str track, u8 super, u8 status, u16 place, u16 entries |
+| 24 | DRIVE | both | u16 part, u16 parts, u16 n (≤ 1000), n bytes: part of a packed drive; S→C 0 of 0 parts: it is gone |
+| 25 | ASK_DRIVE | C→S | list, u32 entry id |
+| 26 | FORGET | C→S | 16 bytes player key: remove all laps of this player |
+
+`list` = str track, u8 super, 16 bytes layout hash of the track
+(`LapRecords.track_hash`).
 
 `cars` = u8 n, n × {u8 driver, str name, u8 r, g, b}; driver 255 = a player,
 else an index into the computer drivers (`scripts/ai/drivers.gd`), whose name
 and colour the game knows itself.
 
 `rules` (set by whoever offers or creates the race, passed on as it comes): bit 0 super league, bit 1 flight pitch assist off.
+
+### Leaderboards
+The server keeps the best 100 laps of every built-in track, for the standard
+and the super class, one per player. A player is known by a random 16-byte
+key (`user://player.key`); the server stores its SHA-256.
+
+RECORD offers a lap; PLACE answers with a status: 0 send the drive, 1 on the
+list, 2 not good enough, 3 refused (not a lap of this track, no such list), 4
+later (more than 20 laps and drives a minute from one address). After status
+0 the client sends the drive in DRIVE parts and gets a second PLACE. At most
+five parts are under way at once, one every 20 ms, in both directions.
+
+A drive is the car states of the lap (below, 30 a second, time since the start
+of the lap) one after the other, packed with zlib. The server accepts it if
+the times run from 0 to the claimed lap time without gaps, the car starts at
+the line, passes 16 gates along the lap in order and ends at the line, stays
+below 150 m/s and moves no farther than its speed explains, except on the
+crane. The tracks with their hashes and gates are in `server/tracks.json`
+(written by `tools/board_tracks.gd`, built into the server).
 
 ### Shared tracks
 A track from the editor (id `custom/<name>`) goes along with the race: the

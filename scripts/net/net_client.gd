@@ -40,6 +40,8 @@ var states_received := 0
 var players_online := 0
 var offers: Array = []
 
+var board: Leaderboard
+
 var _udp: PacketPeerUDP
 var _seq := 0
 var _in_ack := 0          # last reliable event handled in order
@@ -62,6 +64,8 @@ var _track_in: Array = [] # TRACK parts received for the next MATCH
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	board = Leaderboard.new(self)
+	add_child(board)
 
 
 func _exit_tree() -> void:
@@ -285,6 +289,15 @@ func _send(type: int, payload := PackedByteArray()) -> void:
 	_udp.put_packet(NetCodec.packet(type, _seq, _in_ack, token, payload))
 
 
+## For Leaderboard.
+func send_event(kind: int, data := PackedByteArray()) -> void:
+	_event(kind, data)
+
+
+func events_under_way() -> int:
+	return _out.size()
+
+
 func _event(kind: int, data := PackedByteArray()) -> void:
 	if _udp == null:
 		return
@@ -343,6 +356,7 @@ func _receive(data: PackedByteArray) -> void:
 		_ping_t = PING_INTERVAL
 		for o in _out:
 			o["sent"] = 0
+		board.restart()
 		welcomed.emit()
 		return
 	if h["token"] != token or token == 0:
@@ -439,6 +453,8 @@ func _handle_event(e: Dictionary) -> void:
 			result_received.emit(e["order"], e["settled"])
 		NetCodec.EV_HOST:
 			host_changed.emit(e["host"])
+		NetCodec.EV_BOARD, NetCodec.EV_PLACE, NetCodec.EV_DRIVE:
+			board.handle(e)
 		NetCodec.EV_ERROR:
 			print("[Net] error %d" % e["code"])
 			if e["code"] == NetCodec.ERR_ROOM_CLOSED:

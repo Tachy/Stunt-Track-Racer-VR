@@ -60,11 +60,13 @@ journalctl -u stunt-racer -f        # live log: hello "NAME" from …, races, re
 
 ## Updating
 
-Repeat steps 1 and 2, then:
+Repeat steps 1 and 2 (copy the service file again too, as in step 3, when it has changed: the leaderboards need its `StateDirectory`), then:
 
 ```bash
 sudo install -m 755 /tmp/stunt-racer-server /usr/local/bin/ && sudo systemctl restart stunt-racer
 ```
+
+The leaderboards are kept in `/var/lib/stunt-racer` (one JSON file per track and class, the drives in `drives/`, at most about 8 MB per list). To remove a lap by hand: stop the service, delete its entry in the JSON file, start it again.
 
 Only needed when the server or the protocol changes. On a version mismatch the game shows "SERVER VERSION DIFFERS".
 
@@ -86,7 +88,7 @@ Continue with step 3. To update: `git pull`, rebuild, install as above.
 ```bash
 git clone https://github.com/Tachy/Stunt-Track-Racer-VR.git
 docker build -t stunt-racer-server Stunt-Track-Racer-VR/server/
-docker run -d --name stunt-racer --restart=unless-stopped -p 27015:27015/udp stunt-racer-server
+docker run -d --name stunt-racer --restart=unless-stopped -p 27015:27015/udp -v stunt-racer:/data stunt-racer-server
 docker logs -f stunt-racer
 ```
 

@@ -60,11 +60,13 @@ journalctl -u stunt-racer -f        # Live-Log: hello "JOHAN" from …, Rennen, 
 
 ## Update
 
-Schritt 1 und 2 wiederholen, dann:
+Schritt 1 und 2 wiederholen (hat sich die Dienst-Datei geändert, auch sie wie in Schritt 3 neu kopieren: Die Bestenlisten brauchen deren `StateDirectory`), dann:
 
 ```bash
 sudo install -m 755 /tmp/stunt-racer-server /usr/local/bin/ && sudo systemctl restart stunt-racer
 ```
+
+Die Bestenlisten liegen in `/var/lib/stunt-racer` (eine JSON-Datei je Strecke und Klasse, die Fahrten in `drives/`, höchstens etwa 8 MB je Liste). Eine Runde von Hand entfernen: Dienst stoppen, den Eintrag in der JSON-Datei löschen, Dienst starten.
 
 Nötig nur, wenn sich Server oder Protokoll ändern. Passt die Version nicht, zeigt das Spiel „SERVER-VERSION PASST NICHT“.
 
@@ -86,7 +88,7 @@ Weiter mit Schritt 3. Update: `git pull`, neu bauen, installieren wie oben.
 ```bash
 git clone https://github.com/Tachy/Stunt-Track-Racer-VR.git
 docker build -t stunt-racer-server Stunt-Track-Racer-VR/server/
-docker run -d --name stunt-racer --restart=unless-stopped -p 27015:27015/udp stunt-racer-server
+docker run -d --name stunt-racer --restart=unless-stopped -p 27015:27015/udp -v stunt-racer:/data stunt-racer-server
 docker logs -f stunt-racer
 ```
 

@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -1080,6 +1080,7 @@ func test_net_golden() -> void:
 	check(e["slot"] == 3 and e["what"] == NetCodec.EV_LAP and e["laps"] == 2 and e["ms"] == 64000, "car event")
 	e = NetCodec.decode_event(NetCodec.parse(_golden("result").hex_decode())["body"])
 	check(e["settled"] == 1 and e["order"] == [2, 0, 1], "result event")
+	_net_golden_board()
 	var got := NetCodec.decode_states(NetCodec.parse(_golden("state").hex_decode())["body"])
 	check(got.keys() == [3, 0] and near(got[0]["t"], 12.345), "states of two cars")
 	h = NetCodec.parse(_golden("lobby").hex_decode())
@@ -1091,6 +1092,38 @@ func test_net_golden() -> void:
 				and offers[0]["players"] == 3 and offers[0]["size"] == 9 and offers[0]["fill"], "lobby offer 1")
 		check(offers[1]["id"] == 7 and offers[1]["name"] == "Jöhn" and offers[1]["track"] == "big_dipper" and offers[1]["super"], "lobby offer 2")
 		check((offers[1]["color"] as Color).is_equal_approx(Color8(255, 128, 0)), "lobby colour")
+
+
+func _bytes_from(v: int) -> PackedByteArray:
+	return PackedByteArray(range(v, v + 16))
+
+
+func _net_golden_board() -> void:
+	var hash := _bytes_from(16).hex_encode()
+	var key := _bytes_from(160)
+	for m in [
+		["askboard", 19, 9, NetCodec.EV_ASK_BOARD, NetCodec.ev_ask_board("camel_back", true, hash, key)],
+		["record", 21, 11, NetCodec.EV_RECORD, NetCodec.ev_record("camel_back", false, hash, key, 71.234, true, 79)],
+		["drive", 23, 13, NetCodec.EV_DRIVE, NetCodec.ev_drive(78, 79, PackedByteArray([1, 2, 0xff]))],
+		["askdrive", 24, 14, NetCodec.EV_ASK_DRIVE, NetCodec.ev_ask_drive("camel_back", true, hash, 0xDEADBEEF)],
+		["forget", 25, 15, NetCodec.EV_FORGET, key],
+	]:
+		var pkt := NetCodec.packet(NetCodec.EVENT, m[1], 5, 42, NetCodec.encode_event(m[2], m[3], m[4]))
+		check(pkt.hex_encode() == _golden(m[0]), "%s packet matches Go: %s" % [m[0], pkt.hex_encode()])
+	var e := NetCodec.decode_event(NetCodec.parse(_golden("board").hex_decode())["body"])
+	check(e["track"] == "camel_back" and e["super"] and e["count"] == 37 and e["place"] == 12 and near(e["time"], 71.234) and e["lines"].size() == 2, "leaderboard event")
+	var l: Dictionary = e["lines"][1]
+	check(e["lines"][0]["id"] == 0xDEADBEEF and not e["lines"][0]["own"] and l["name"] == "JÖHN" and near(l["time"], 71.234) and l["own"] and l["no_assist"], "leaderboard lines")
+	e = NetCodec.decode_event(NetCodec.parse(_golden("place").hex_decode())["body"])
+	check(e["status"] == NetCodec.PLACE_ON and e["place"] == 4 and e["count"] == 37 and e["super"], "place event")
+	e = NetCodec.decode_event(NetCodec.parse(_golden("drive").hex_decode())["body"])
+	check(e["part"] == 78 and e["parts"] == 79 and e["data"] == PackedByteArray([1, 2, 0xff]), "drive event")
+
+
+## The server knows the built-in tracks as they are.
+func test_board_tracks() -> void:
+	check(FileAccess.get_file_as_string("res://server/tracks.json").replace("\r", "") == load("res://tools/board_tracks.gd").text(),
+		"server/tracks.json is up to date (else run tools/board_tracks.gd)")
 
 
 func test_net_roundtrip() -> void:

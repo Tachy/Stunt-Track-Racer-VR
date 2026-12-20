@@ -1,7 +1,7 @@
 // Stunt Track Racer VR online server: relay and referee for races of 2 to 9 cars.
 // Protocol: docs/net-protocol.md.
 //
-//	stunt-racer-server -port 27015 [-v] [-sim-latency 80ms] [-sim-loss 0.03]
+//	stunt-racer-server -port 27015 [-data /var/lib/stunt-racer] [-v] [-sim-latency 80ms] [-sim-loss 0.03]
 package main
 
 import (
@@ -9,6 +9,7 @@ import (
 	"log"
 	"math/rand"
 	"net"
+	"os"
 	"time"
 )
 
@@ -22,6 +23,7 @@ func main() {
 	verbose := flag.Bool("v", false, "log sessions, rooms and results")
 	simLatency := flag.Duration("sim-latency", 0, "testing: delay every packet the server sends")
 	simLoss := flag.Float64("sim-loss", 0, "testing: drop this share (0..1) of the packets the server sends")
+	data := flag.String("data", os.Getenv("STATE_DIRECTORY"), "folder of the leaderboards; empty: lost at the end")
 	flag.Parse()
 
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: *port})
@@ -48,6 +50,14 @@ func main() {
 	}
 	sv := NewServer(time.Now(), time.Now().UnixNano(), send)
 	sv.Verbose = *verbose
+	boards, err := NewBoards(*data, time.Now().UnixNano())
+	if err != nil {
+		log.Fatalf("leaderboards in %q: %v", *data, err)
+	}
+	sv.Boards = boards
+	if *data == "" {
+		log.Print("no -data folder: the leaderboards are not kept")
+	}
 
 	in := make(chan inPacket, 1024)
 	go func() {

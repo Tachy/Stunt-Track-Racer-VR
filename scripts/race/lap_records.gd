@@ -52,18 +52,27 @@ static func _best_path(id: String, super_league: bool) -> String:
 
 # --- best lap ------------------------------------------------------------------------
 
-## {time, assist, drive (LapDrive)}, {} if there is none for the track as it is.
-static func load_best(id: String, def: Dictionary, super_league: bool) -> Dictionary:
+## {time, assist, data (the packed drive)}, {} if there is none for the track
+## as it is.
+static func load_packed(id: String, def: Dictionary, super_league: bool) -> Dictionary:
 	var data := _read(_best_path(id, super_league))
 	if str(data.get("hash", "")) != track_hash(def) or not data.get("time") is float or not data.get("drive") is String:
 		return {}
 	var raw := Marshalls.base64_to_raw(data["drive"])
 	if raw.is_empty() or data["time"] <= 0.0:
 		return {}
-	var drive := LapDrive.from_bytes(raw.decompress_dynamic(MAX_DRIVE, FileAccess.COMPRESSION_DEFLATE))
+	return {"time": data["time"], "assist": data.get("assist", true), "data": raw}
+
+
+## {time, assist, drive (LapDrive)}, {} if there is none for the track as it is.
+static func load_best(id: String, def: Dictionary, super_league: bool) -> Dictionary:
+	var p := load_packed(id, def, super_league)
+	if p.is_empty():
+		return {}
+	var drive := LapDrive.from_bytes((p["data"] as PackedByteArray).decompress_dynamic(MAX_DRIVE, FileAccess.COMPRESSION_DEFLATE))
 	if drive == null:
 		return {}
-	return {"time": data["time"], "assist": data.get("assist", true), "drive": drive}
+	return {"time": p["time"], "assist": p["assist"], "drive": drive}
 
 
 static func save_best(id: String, def: Dictionary, super_league: bool, time: float, assist: bool, drive: LapDrive) -> bool:

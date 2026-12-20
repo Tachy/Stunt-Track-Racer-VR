@@ -38,6 +38,19 @@ func goldenCars() []Car {
 	}
 }
 
+// goldenBytes: 16 bytes counting up from v.
+func goldenBytes(v byte) []byte {
+	b := make([]byte, 16)
+	for i := range b {
+		b[i] = v + byte(i)
+	}
+	return b
+}
+
+func goldenLines() []BoardLine {
+	return []BoardLine{{ID: 0xDEADBEEF, Name: "MAX", Ms: 65432}, {ID: 7, Name: "JÖHN", Ms: 71234, Flags: EntryNoAssist | EntryOwn}}
+}
+
 func goldenPackets() map[string][]byte {
 	return map[string][]byte{
 		"state": Packet(Header{Type: PktState, Seq: 65535, Ack: 2, Token: 0xDEADBEEF}, JoinStates([]SlotState{{Slot: 3, Raw: EncodeState(goldenState())}, {Slot: 0, Raw: EncodeState(goldenState())}})),
@@ -64,6 +77,20 @@ func goldenPackets() map[string][]byte {
 			EncodeEvent(Event{ID: 3, Kind: EvTake, OfferID: 513})),
 		"track": Packet(Header{Type: PktEvent, Seq: 14, Ack: 5, Token: 42},
 			EncodeEvent(Event{ID: 4, Kind: EvTrack, Part: 1, Parts: 3, Data: []byte{0x78, 0x9c, 0x01, 0xff}})),
+		"askboard": Packet(Header{Type: PktEvent, Seq: 19, Ack: 5, Token: 42},
+			EncodeEvent(Event{ID: 9, Kind: EvAskBoard, Track: "camel_back", Super: true, Hash: goldenBytes(16), Key: goldenBytes(160)})),
+		"board": Packet(Header{Type: PktEvent, Seq: 20, Ack: 5, Token: 42},
+			EncodeEvent(Event{ID: 10, Kind: EvBoard, Track: "camel_back", Super: true, Count: 37, Place: 12, Ms: 71234, Lines: goldenLines()})),
+		"record": Packet(Header{Type: PktEvent, Seq: 21, Ack: 5, Token: 42},
+			EncodeEvent(Event{ID: 11, Kind: EvRecord, Track: "camel_back", Hash: goldenBytes(16), Key: goldenBytes(160), Ms: 71234, NoAssist: true, DriveOf: 79})),
+		"place": Packet(Header{Type: PktEvent, Seq: 22, Ack: 5, Token: 42},
+			EncodeEvent(Event{ID: 12, Kind: EvPlace, Track: "camel_back", Super: true, Status: PlaceOn, Place: 4, Count: 37})),
+		"drive": Packet(Header{Type: PktEvent, Seq: 23, Ack: 5, Token: 42},
+			EncodeEvent(Event{ID: 13, Kind: EvDrive, DrivePart: 78, DriveOf: 79, Data: []byte{1, 2, 0xff}})),
+		"askdrive": Packet(Header{Type: PktEvent, Seq: 24, Ack: 5, Token: 42},
+			EncodeEvent(Event{ID: 14, Kind: EvAskDrive, Track: "camel_back", Super: true, Hash: goldenBytes(16), EntryID: 0xDEADBEEF})),
+		"forget": Packet(Header{Type: PktEvent, Seq: 25, Ack: 5, Token: 42},
+			EncodeEvent(Event{ID: 15, Kind: EvForget, Key: goldenBytes(160)})),
 	}
 }
 
@@ -166,6 +193,13 @@ func TestEventRoundTrip(t *testing.T) {
 		{ID: 14, Kind: EvGo, Drivers: []byte{1, 2}},
 		{ID: 15, Kind: EvHost, HostSlot: 7},
 		{ID: 16, Kind: EvWrecked, Slot: 5},
+		{ID: 18, Kind: EvAskBoard, Track: "a", Hash: goldenBytes(1), Key: goldenBytes(2)},
+		{ID: 19, Kind: EvBoard, Track: "a", Super: true, Count: 2, Place: 2, Ms: 71234, Lines: goldenLines()},
+		{ID: 20, Kind: EvRecord, Track: "a", Hash: goldenBytes(1), Key: goldenBytes(2), Ms: 5, NoAssist: true, DriveOf: 3},
+		{ID: 21, Kind: EvPlace, Track: "a", Status: PlaceLater, Place: 1, Count: 2},
+		{ID: 22, Kind: EvDrive, DrivePart: 1, DriveOf: 2, Data: []byte{9}},
+		{ID: 23, Kind: EvAskDrive, Track: "a", Hash: goldenBytes(1), EntryID: 99},
+		{ID: 24, Kind: EvForget, Key: goldenBytes(2)},
 		{ID: 17, Kind: EvLap, Slot: 5, Laps: 1, Ms: 30000},
 		{ID: 6, Kind: EvWatch, On: true},
 		{ID: 7, Kind: EvLobby, Online: 3, Offers: goldenOffers()},
