@@ -144,10 +144,15 @@ func _start_online() -> void:
 	if _args.has("take"):
 		Net.watch(true)
 		Net.lobby_changed.connect(func():
-			if Net.slot < 0 and not Net.offers.is_empty():
+			if Net.slot < 0 and Net.room.is_empty() and not Net.offers.is_empty():
 				Net.take(Net.offers[0]["id"]))
 	elif _args.has("offer"):
-		Net.welcomed.connect(func(): Net.offer(track, _args.has("super"), not _args.has("no-pitch-assist")), CONNECT_ONE_SHOT)
+		# --cars=<2..9> [--no-computers]; starts with --players=<n> in the room
+		var cars := int(_args.get("cars", 2))
+		Net.welcomed.connect(func(): Net.offer(track, _args.has("super"), not _args.has("no-pitch-assist"), cars, not _args.has("no-computers")), CONNECT_ONE_SHOT)
+		Net.room_changed.connect(func():
+			if cars > 2 and Net.room["cars"].size() == int(_args.get("players", 2)):
+				Net.go(range(cars - 2)))
 	else:
 		Net.welcomed.connect(func(): Net.join(NetCodec.JOIN_QUICK, "", track, _args.has("super"), not _args.has("no-pitch-assist")), CONNECT_ONE_SHOT)
 	if not Net.connect_to(_args["online"], nm, Settings.player_color):

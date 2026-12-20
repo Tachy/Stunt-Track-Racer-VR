@@ -56,11 +56,11 @@ func practice_request(track: String, opponents: int, with_super := false) -> Dic
 	return req
 
 
-## A race against the other online player (Net.matched info).
+## A race against other online players (Net.matched info).
 func online_request(info: Dictionary) -> Dictionary:
 	return {"track": info["track"], "opponent": -1, "league": false, "super": info["super"], "holes": 0,
 		"pitch_assist": info.get("pitch_assist", true),
-		"online": {"slot": info["slot"], "opp_name": info["opp_name"], "opp_color": info["opp_color"]}}
+		"online": {"slot": info["slot"], "host": info["host"], "cars": info["cars"]}}
 
 
 ## result: {won, player_fastest, wrecked, holes, player_best, opp_best, ...}

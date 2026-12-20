@@ -38,7 +38,6 @@ var _time := 0.0
 const OFFER_ROWS := 4
 var _online_track := 0
 var _online_msg := ""
-var _searching := false          # our offer is waiting in the list
 var _offer_top := 0              # first open race shown
 # text entry ("edit" screen): {title, value, chars, max, done: Callable}
 var _edit := {}
@@ -91,6 +90,7 @@ func _ready() -> void:
 	Net.welcomed.connect(_on_net_change)
 	Net.lobby_changed.connect(_on_net_change)
 	Net.matched.connect(_on_net_matched)
+	Net.room_changed.connect(_on_net_change)
 	Net.failed.connect(_on_net_failed)
 	Net.disconnected.connect(_on_net_lost)
 	XrManager.set_base(base)
@@ -108,6 +108,7 @@ func _exit_tree() -> void:
 	Net.welcomed.disconnect(_on_net_change)
 	Net.lobby_changed.disconnect(_on_net_change)
 	Net.matched.disconnect(_on_net_matched)
+	Net.room_changed.disconnect(_on_net_change)
 	Net.failed.disconnect(_on_net_failed)
 	Net.disconnected.disconnect(_on_net_lost)
 
@@ -147,7 +148,6 @@ func open(s: String) -> void:
 		InputManager.capture_mode = false
 	if s == "online":
 		_online_msg = ""
-		_searching = false
 		_online_connect()
 		Net.watch(true)
 	_refresh()
@@ -201,9 +201,10 @@ func _update_preview() -> void:
 	elif screen_name == "online":
 		# the open race under the cursor, else the track we offer / pick
 		var it: Dictionary = items[sel] if sel < items.size() else {}
-		var id: String = it["offer"]["track"] if it.has("offer") else _online_ids()[_online_track]
+		var id: String = it["offer"]["track"] if it.has("offer") else str(Net.room.get("track", _online_ids()[_online_track]))
+		var theirs: bool = it.has("offer") or not Net.room.get("host", true)
 		# the editor track of another player is not here yet (it comes with MATCH)
-		if _online_ids().has(id) and not (it.has("offer") and TrackLibrary.is_custom(id)):
+		if _online_ids().has(id) and not (theirs and TrackLibrary.is_custom(id)):
 			_preview.show_track(id)
 		else:
 			_preview.hide_track()
@@ -357,13 +358,22 @@ func _screen_practice(sc: PixelScreen) -> void:
 ## The opponents chosen - and how many of them the start has room for.
 func _opponents_label(id: String) -> String:
 	var label := Lang.t("OPPONENTS: %d") % Settings.opponents
-	if Settings.opponents > 1:
-		if _room_of != id:
-			_room_of = id
-			_room = StartGrid.places(TrackPath.new(TrackLibrary.get_def(id)), Rival.MOST + 1).size() - 1
-		if _room < Settings.opponents:
-			label += Lang.t(" (ROOM FOR %d)") % _room
+	if Settings.opponents > 1 and _room_on(id) < Settings.opponents:
+		label += Lang.t(" (ROOM FOR %d)") % _room
 	return label
+
+
+## How many opponents the start of the track has room for.
+func _room_on(id: String) -> int:
+	if _room_of != id:
+		_room_of = id
+		_room = StartGrid.places(TrackPath.new(TrackLibrary.get_def(id)), Rival.MOST + 1).size() - 1
+	return _room
+
+
+## Cars of the race we offer on the track: what is chosen, if there is room.
+func _cars_on(id: String) -> int:
+	return Settings.online_cars if Settings.online_cars == 2 else clampi(_room_on(id) + 1, 2, Settings.online_cars)
 
 
 ## Best lap with its medal, and the medal times, of the practice track.
@@ -466,22 +476,23 @@ func _standings_list(sc: PixelScreen, field: Array) -> void:
 
 
 func _screen_online(sc: PixelScreen) -> void:
-	sc.text_centered(90, Lang.t("MULTIPLAYER (1 VS 1)"), Palette.LIGHT_BLUE, 4.0)
+	sc.text_centered(90, Lang.t("MULTIPLAYER"), Palette.LIGHT_BLUE, 4.0)
 	_online_status(sc)
 	var id: String = _online_ids()[_online_track]
 	if Net.is_online():
 		sc.text_centered(185, Lang.t("%d PLAYERS ONLINE") % Net.players_online, Palette.LIGHT_BLUE, 2.6)
 	if _online_msg != "":
 		sc.text_centered(220, _online_msg, Palette.RED, 2.6)
-	elif _searching:
-		sc.text_centered(220, Lang.t("WAITING FOR AN OPPONENT ... (%s)") % TrackLibrary.display_name(id), Palette.YELLOW, 2.6)
+	if not Net.room.is_empty():
+		_room_screen(sc)
+		return
 	# the open races of the others: OK = race them
 	var offers := Net.offers
 	_offer_top = clampi(_offer_top, 0, maxi(offers.size() - OFFER_ROWS, 0))
 	for k in range(_offer_top, mini(offers.size(), _offer_top + OFFER_ROWS)):
 		var o: Dictionary = offers[k]
 		var known := _can_race(o["track"])
-		var label := "%s  %s" % [str(o["name"]).left(12), offer_track_name(o["track"])]
+		var label := "%s  %s  %d/%d" % [str(o["name"]).left(12), offer_track_name(o["track"]), o["players"], o["size"]]
 		if o["super"]:
 			label += "  SUPER"
 		if not o.get("pitch_assist", true):
@@ -490,12 +501,15 @@ func _screen_online(sc: PixelScreen) -> void:
 		if not known:
 			row["text_color"] = Palette.ROAD_DARK.darkened(0.4)
 		items.append(row)
-	if _searching:
-		items.append({"label": Lang.t("WITHDRAW THE OFFER"), "do": _act_online_cancel})
-	else:
-		items.append({"label": Lang.t("TRACK: ") + TrackLibrary.display_name(id), "side": _side_online_track})
-		items.append({"label": Lang.t("OFFER A RACE"), "do": _act_offer})
-		items.append({"label": Lang.t("SETTINGS"), "do": func(): open("online_setup")})
+	items.append({"label": Lang.t("TRACK: ") + TrackLibrary.display_name(id), "side": _side_online_track})
+	var cars := Lang.t("CARS: %d") % Settings.online_cars
+	if _cars_on(id) < Settings.online_cars:
+		cars += Lang.t(" (ROOM FOR %d)") % _cars_on(id)
+	items.append({"label": cars, "side": _side_online_cars})
+	if Settings.online_cars > 2:
+		items.append({"label": Lang.t("FREE PLACES: ") + (Lang.t("COMPUTER DRIVERS") if Settings.online_fill else Lang.t("EMPTY")), "side": _side_online_fill})
+	items.append({"label": Lang.t("OFFER A RACE"), "do": _act_offer})
+	items.append({"label": Lang.t("SETTINGS"), "do": func(): open("online_setup")})
 	items.append({"label": Lang.t("BACK"), "do": _act_online_back})
 	# heading of the list, right above the items
 	var y0 := PX.y - 90 - items.size() * 50
@@ -507,6 +521,39 @@ func _screen_online(sc: PixelScreen) -> void:
 		if offers.size() > OFFER_ROWS:
 			head += "  %d-%d / %d" % [_offer_top + 1, mini(offers.size(), _offer_top + OFFER_ROWS), offers.size()]
 		sc.text(90, y0 - 44, head, Palette.LIGHT_BLUE, 2.6)
+
+
+## The room we wait in: who is there; its host starts the race (one of two
+## cars starts by itself).
+func _room_screen(sc: PixelScreen) -> void:
+	var r := Net.room
+	var cars: Array = r["cars"]
+	var track := TrackLibrary.display_name(r["track"]) if r["host"] else offer_track_name(r["track"])
+	sc.text_centered(252, "%s   %d/%d" % [track, cars.size(), r["size"]], Palette.YELLOW, 3.4)
+	for k in cars.size():
+		var y := 300.0 + k * 34.0
+		sc.rect(Rect2(PX.x * 0.5 - 190, y, 16, 20), cars[k]["color"])
+		sc.text(PX.x * 0.5 - 160, y, str(cars[k]["name"]).left(16) + (Lang.t("  (HOST)") if k == 0 else ""), Palette.WHITE, 3.0)
+	var free := int(r["size"]) - cars.size()
+	if free > 0 and r["fill"]:
+		sc.text(PX.x * 0.5 - 160, 300.0 + cars.size() * 34.0, Lang.t("+ %d COMPUTER DRIVERS") % free, Palette.LIGHT_BLUE, 3.0)
+	var wait := ""
+	if r["host"] and cars.size() >= 2 and int(r["size"]) > 2:
+		items.append({"label": Lang.t("START THE RACE"), "do": _act_go})
+	elif r["host"]:
+		wait = Lang.t("WAITING FOR OTHER PLAYERS ...")
+	else:
+		wait = Lang.t("THE HOST STARTS THE RACE")
+	items.append({"label": Lang.t("WITHDRAW THE OFFER") if r["host"] else Lang.t("LEAVE"), "do": _act_online_cancel})
+	if wait != "":
+		sc.text_centered(PX.y - 100 - items.size() * 50 - 30, wait, Palette.ROAD_DARK, 2.6)
+
+
+func _act_go() -> void:
+	var free: int = int(Net.room["size"]) - Net.room["cars"].size()
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	Net.go(Drivers.draw(free, rng) if Net.room["fill"] else [])
 
 
 ## Connection state line of the online screens.
@@ -540,6 +587,8 @@ func _screen_online_setup(sc: PixelScreen) -> void:
 ## Wheel / arrows on the online screen: past the last (first) visible open
 ## race the list scrolls instead of the cursor moving on.
 func _online_scroll(dir: int) -> bool:
+	if not Net.room.is_empty():
+		return false
 	var shown := mini(Net.offers.size() - _offer_top, OFFER_ROWS)
 	if dir > 0 and sel == shown - 1 and _offer_top + shown < Net.offers.size():
 		_offer_top += 1
@@ -1020,7 +1069,7 @@ func _on_back() -> void:
 		"online_setup":
 			open("online")
 		"online":
-			if _searching:
+			if not Net.room.is_empty():
 				_act_online_cancel()
 			else:
 				_act_online_back()
@@ -1059,12 +1108,12 @@ func _act_offer() -> void:
 		_refresh()
 		return
 	_online_msg = ""
-	_searching = true
-	Net.offer(_online_ids()[_online_track], GameState.league != null and GameState.league.super_active(), Settings.pitch_assist)
+	var id: String = _online_ids()[_online_track]
+	Net.offer(id, GameState.league != null and GameState.league.super_active(), Settings.pitch_assist, _cars_on(id), Settings.online_fill)
 	_refresh()
 
 
-## Races the open race o of another player (MATCH starts it).
+## Joins the open race o of another player (MATCH starts it).
 func _act_take(o: Dictionary) -> void:
 	if not _can_race(o["track"]):
 		_online_msg = Lang.t("TRACK NOT AVAILABLE")
@@ -1076,7 +1125,6 @@ func _act_take(o: Dictionary) -> void:
 
 func _act_online_cancel() -> void:
 	Net.leave()
-	_searching = false
 	_refresh()
 
 
@@ -1192,6 +1240,16 @@ func _side_online_track(d: int) -> void:
 	_online_track = wrapi(_online_track + d, 0, _online_ids().size())
 
 
+func _side_online_cars(d: int) -> void:
+	Settings.online_cars = wrapi(Settings.online_cars + d, 2, Rival.MOST + 2)
+	Settings.save_settings()
+
+
+func _side_online_fill(_d: int) -> void:
+	Settings.online_fill = not Settings.online_fill
+	Settings.save_settings()
+
+
 ## Online: the built-in tracks and the closed ones from the track editor
 ## (an editor track goes along to the other player).
 func _online_ids() -> Array:
@@ -1226,20 +1284,21 @@ func _on_net_matched(info: Dictionary) -> void:
 func _on_net_failed(code: int) -> void:
 	match code:
 		NetCodec.ERR_VERSION:
-			_searching = false
 			_online_msg = Lang.t("SERVER VERSION DIFFERS - UPDATE THE GAME")
 		NetCodec.ERR_OFFER_GONE:
 			_online_msg = Lang.t("THE OFFER IS GONE")   # our own offer (if any) still waits
+		NetCodec.ERR_ROOM_FULL:
+			_online_msg = Lang.t("THE RACE IS FULL")
+		NetCodec.ERR_ROOM_CLOSED:
+			_online_msg = Lang.t("THE RACE WAS CALLED OFF")
 		NetCodec.ERR_NO_TRACK:
 			_online_msg = Lang.t("THE TRACK DID NOT ARRIVE")
 		_:
-			_searching = false
 			_online_msg = "ERROR %d" % code
 	_refresh()
 
 
 func _on_net_lost(reason: String) -> void:
-	_searching = false
 	_online_msg = Lang.t("SERVER NOT FOUND") if reason == "unresolved" else Lang.t("CONNECTION LOST")
 	if screen_name == "online":
 		_refresh()

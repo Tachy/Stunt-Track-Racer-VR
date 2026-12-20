@@ -17,7 +17,7 @@ const (
 	ResendInterval = 100 * time.Millisecond
 	DropDelayMs    = 3000
 	MaxSessions    = 256
-	MaxPerIP       = 4
+	MaxPerIP       = 10
 	MaxQueue       = 64
 	RatePerSecond  = 120 // packets per session and second
 	MaxSpeed       = 150 // m/s, STATE above this is dropped
@@ -27,6 +27,10 @@ const (
 	// FinishSlackMs: a finisher wins once the other car's race clock is this
 	// far past the finish time without a FINISH of its own.
 	FinishSlackMs = 500
+	// ReadyTimeout: who is not ready so long after the first one is left out.
+	ReadyTimeout = 20 * time.Second
+	// CloseAfter the last player is done the race ends, whoever still drives.
+	CloseAfter = 60 * time.Second
 )
 
 type outEvent struct {
@@ -55,14 +59,8 @@ type Session struct {
 	uploadParts int
 
 	room     *Room
-	slot     int
+	slot     int // place in the line-up, -1 before the start
 	ready    bool
-	finished bool
-	finishMs uint32
-	wrecked  bool
-	left     bool
-	laps     int
-	raceMs   uint32 // race clock of the latest STATE
 	stateSeq uint16
 	hasState bool
 
@@ -70,29 +68,41 @@ type Session struct {
 	rateCount  int
 }
 
-func (s *Session) isOut() bool { return s.wrecked || s.left }
+// raceCar is one car of a running race.
+type raceCar struct {
+	Car
+	player   *Session // nil: a computer driver (the host's game drives it)
+	finished bool
+	finishMs uint32
+	wrecked  bool
+	left     bool
+	laps     int
+	raceMs   uint32 // race clock of the latest STATE
+}
+
+func (c *raceCar) isOut() bool { return (c.wrecked || c.left) && !c.finished }
+func (c *raceCar) done() bool  { return c.finished || c.wrecked || c.left }
 
 type Room struct {
-	Code       string
-	Quick      bool
-	OfferID    uint16 // != 0: listed in the LOBBY while waiting
-	Track      string
-	Rules      byte
-	TrackData  [][]byte // shared track of the first player (TRACK parts)
-	Players    [2]*Session
-	Started    bool // MATCH sent
-	Racing     bool // START sent
-	ResultSent bool
+	Code      string
+	OfferID   uint16 // != 0: listed in the LOBBY while waiting
+	Track     string
+	Rules     byte
+	Size      int
+	Fill      bool
+	TrackData [][]byte   // shared track of the host (TRACK parts)
+	Players   []*Session // still here, the host first (until the start)
+	Host      *Session   // its game drives the computer cars
+	Cars      []*raceCar // the line-up, from MATCH on
+	Started   bool       // MATCH sent
+	Racing    bool       // START sent
+	Final     bool       // the last RESULT sent
+	settled   int
+	readyAt   time.Time // the first player was ready
+	idleAt    time.Time // the last player was done
 }
 
-func (r *Room) full() bool { return r.Players[0] != nil && r.Players[1] != nil }
-
-func (r *Room) other(s *Session) *Session {
-	if r.Players[0] == s {
-		return r.Players[1]
-	}
-	return r.Players[0]
-}
+func (r *Room) full() bool { return len(r.Players) >= r.Size }
 
 type Server struct {
 	start    time.Time
@@ -257,25 +267,47 @@ func (sv *Server) hello(body []byte, addr string, now time.Time) {
 	}
 }
 
-// state forwards a car state to the opponent (newest only, sane values only).
+// state forwards the states of the cars s drives to the others of the room
+// (newest only, sane values only).
 func (sv *Server) state(s *Session, h Header, body []byte, now time.Time) {
-	st, err := DecodeState(body)
-	if err != nil || s.room == nil || !s.room.Started {
+	r := s.room
+	if r == nil || !r.Started || (s.hasState && !SeqNewer(h.Seq, s.stateSeq)) {
 		return
 	}
-	if s.hasState && !SeqNewer(h.Seq, s.stateSeq) {
-		return
+	var good []SlotState
+	for _, e := range SplitStates(body) {
+		c := r.car(s, e.Slot)
+		st, err := DecodeState(e.Raw)
+		if c == nil || err != nil || st.Speed() > MaxSpeed {
+			continue
+		}
+		c.raceMs = uint32(st.T * 1000)
+		good = append(good, e)
 	}
-	if st.Speed() > MaxSpeed {
+	if len(good) == 0 {
 		return
 	}
 	s.hasState = true
 	s.stateSeq = h.Seq
-	s.raceMs = uint32(st.T * 1000)
-	if o := s.room.other(s); o != nil && !o.left {
-		sv.sendPkt(o, PktState, body[:StateSize])
+	out := JoinStates(good)
+	for _, p := range r.Players {
+		if p != s {
+			sv.sendPkt(p, PktState, out)
+		}
 	}
-	sv.checkResult(s.room, now)
+	sv.checkResult(r, now)
+}
+
+// car returns the car at slot if the game of s drives it, else nil.
+func (r *Room) car(s *Session, slot byte) *raceCar {
+	if int(slot) >= len(r.Cars) {
+		return nil
+	}
+	c := r.Cars[slot]
+	if c.player == s || (c.player == nil && r.Host == s) {
+		return c
+	}
+	return nil
 }
 
 func (sv *Server) event(s *Session, e Event, now time.Time) {
@@ -285,37 +317,39 @@ func (sv *Server) event(s *Session, e Event, now time.Time) {
 		if r == nil {
 			sv.join(s, e, now)
 		}
+	case EvGo:
+		if r != nil && !r.Started && r.Host == s && len(r.Players) >= 2 {
+			sv.match(r, e.Drivers, now)
+		}
 	case EvReady:
 		if r != nil && r.Started && !s.ready {
 			s.ready = true
-			o := r.other(s)
-			if o.ready && !r.Racing {
-				r.Racing = true
-				drop := sv.ms(now) + DropDelayMs
-				for _, p := range r.Players {
-					sv.queue(p, Event{Kind: EvStart, DropMs: drop}, now)
-				}
-				sv.logf("room %s: start, drop at %d", r.Code, drop)
+			if r.readyAt.IsZero() {
+				r.readyAt = now
 			}
+			sv.checkStart(r, now)
 		}
-	case EvLap:
-		if r != nil && r.Racing && int(e.Laps) == s.laps+1 && e.Ms >= uint32(e.Laps)*MinLapMs {
-			s.laps = int(e.Laps)
-			sv.relay(s, EvLap, e.Laps, e.Ms, now)
+	case EvLap, EvFinish, EvWrecked:
+		if r == nil || !r.Racing {
+			return
 		}
-	case EvFinish:
-		if r != nil && r.Racing && !s.finished && !s.isOut() && s.laps > 0 {
-			s.finished = true
-			s.finishMs = e.Ms
-			sv.relay(s, EvFinish, byte(s.laps), e.Ms, now)
-			sv.checkResult(r, now)
+		c := r.car(s, e.Slot)
+		if c == nil || c.done() {
+			return
 		}
-	case EvWrecked:
-		if r != nil && r.Racing && !s.finished && !s.isOut() {
-			s.wrecked = true
-			sv.relay(s, EvWrecked, byte(s.laps), s.raceMs, now)
-			sv.checkResult(r, now)
+		switch {
+		case e.Kind == EvLap && int(e.Laps) == c.laps+1 && e.Ms >= uint32(e.Laps)*MinLapMs:
+			c.laps = int(e.Laps)
+			sv.relay(r, s, Event{Kind: EvOpp, Slot: e.Slot, What: EvLap, Laps: e.Laps, Ms: e.Ms}, now)
+		case e.Kind == EvFinish && c.laps > 0:
+			c.finished = true
+			c.finishMs = e.Ms
+			sv.relay(r, s, Event{Kind: EvOpp, Slot: e.Slot, What: EvFinish, Laps: byte(c.laps), Ms: e.Ms}, now)
+		case e.Kind == EvWrecked:
+			c.wrecked = true
+			sv.relay(r, s, Event{Kind: EvOpp, Slot: e.Slot, What: EvWrecked, Laps: byte(c.laps), Ms: c.raceMs}, now)
 		}
+		sv.checkResult(r, now)
 	case EvLeave:
 		sv.leave(s, now)
 	case EvWatch:
@@ -336,9 +370,12 @@ func (sv *Server) event(s *Session, e Event, now time.Time) {
 	}
 }
 
-func (sv *Server) relay(s *Session, what byte, laps byte, ms uint32, now time.Time) {
-	if o := s.room.other(s); o != nil && !o.left {
-		sv.queue(o, Event{Kind: EvOpp, What: what, Laps: laps, Ms: ms}, now)
+// relay sends e to everybody in the room but s.
+func (sv *Server) relay(r *Room, s *Session, e Event, now time.Time) {
+	for _, p := range r.Players {
+		if p != s {
+			sv.queue(p, e, now)
+		}
 	}
 }
 
@@ -362,9 +399,8 @@ func (sv *Server) join(s *Session, e Event, now time.Time) {
 	var r *Room
 	switch e.Mode {
 	case JoinQuick:
-		if sv.quick != nil && sv.quick.Players[0] != nil {
+		if sv.quick != nil {
 			r = sv.quick
-			sv.quick = nil
 		}
 	case JoinCode:
 		r = sv.rooms[e.Code]
@@ -372,32 +408,35 @@ func (sv *Server) join(s *Session, e Event, now time.Time) {
 			sv.queue(s, Event{Kind: EvError, ErrNo: ErrRoomNotFound}, now)
 			return
 		}
-		if r.full() {
+		if r.Started || r.full() {
 			sv.queue(s, Event{Kind: EvError, ErrNo: ErrRoomFull}, now)
 			return
 		}
 	}
-	if r == nil {
-		// create (also: first quick-match player waits in a fresh room)
-		r = &Room{Code: sv.newCode(), Quick: e.Mode == JoinQuick, Track: e.Track, Rules: e.Rules, TrackData: s.takeUpload()}
-		r.Players[0] = s
-		sv.rooms[r.Code] = r
-		if r.Quick {
-			sv.quick = r
-		}
-		sv.attach(s, r, 0)
-		sv.queue(s, Event{Kind: EvRoom, Code: r.Code}, now)
-		sv.logf("room %s created by %q (track %s)", r.Code, s.Name, r.Track)
+	if r != nil {
+		sv.enter(s, r, now)
 		return
 	}
-	sv.match(s, r, now)
+	// create (also: first quick-match player waits in a fresh room)
+	r = sv.open(s, e.Track, e.Rules, 2, false, now)
+	if e.Mode == JoinQuick {
+		sv.quick = r
+	}
+	sv.sendRoom(r, now)
 }
 
-// match makes s the second player of r and sends MATCH to both.
-func (sv *Server) match(s *Session, r *Room, now time.Time) {
-	r.Players[1] = s
-	sv.attach(s, r, 1)
-	r.Started = true
+// open makes a room with s as its host.
+func (sv *Server) open(s *Session, track string, rules byte, size int, fill bool, now time.Time) *Room {
+	r := &Room{Code: sv.newCode(), Track: track, Rules: rules, Size: size, Fill: fill, TrackData: s.takeUpload(), Host: s}
+	sv.rooms[r.Code] = r
+	sv.attach(s, r)
+	sv.logf("room %s opened by %q (track %s, %d cars)", r.Code, s.Name, r.Track, r.Size)
+	return r
+}
+
+// enter puts s into the waiting room r. A race of two starts right away.
+func (sv *Server) enter(s *Session, r *Room, now time.Time) {
+	sv.attach(s, r)
 	if r.OfferID != 0 {
 		sv.lobbyDirty = true
 	}
@@ -405,26 +444,100 @@ func (sv *Server) match(s *Session, r *Room, now time.Time) {
 	for i, d := range r.TrackData {
 		sv.queue(s, Event{Kind: EvTrack, Part: byte(i), Parts: byte(len(r.TrackData)), Data: d}, now)
 	}
-	for i, p := range r.Players {
-		o := r.Players[1-i]
-		sv.queue(p, Event{Kind: EvMatch, Slot: byte(i), Track: r.Track, Rules: r.Rules, OppName: o.Name, OppColor: o.Color}, now)
+	sv.sendRoom(r, now)
+	if r.Size == 2 {
+		sv.match(r, nil, now)
 	}
-	sv.logf("room %s: %q vs %q on %s", r.Code, r.Players[0].Name, r.Players[1].Name, r.Track)
 }
 
-// offer opens a room listed in the LOBBY; the first one to TAKE it races.
+// sendRoom tells everybody in a waiting room who is there.
+func (sv *Server) sendRoom(r *Room, now time.Time) {
+	var cars []Car
+	for _, p := range r.Players {
+		cars = append(cars, Car{Driver: Human, Name: p.Name, Color: p.Color})
+	}
+	for _, p := range r.Players {
+		sv.queue(p, Event{Kind: EvRoom, Code: r.Code, Track: r.Track, Rules: r.Rules,
+			Size: byte(r.Size), Fill: r.Fill, Host: p == r.Host, Cars: cars}, now)
+	}
+}
+
+// match lines the cars up - the computer drivers in front, the players
+// behind them in drawn order (of two players alone the host first) - and
+// sends MATCH.
+func (sv *Server) match(r *Room, drivers []byte, now time.Time) {
+	if !r.Fill {
+		drivers = nil
+	}
+	if free := r.Size - len(r.Players); len(drivers) > free {
+		drivers = drivers[:free]
+	}
+	for _, d := range drivers {
+		r.Cars = append(r.Cars, &raceCar{Car: Car{Driver: d}})
+	}
+	order := append([]*Session{}, r.Players...)
+	if r.Size > 2 {
+		sv.rng.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
+	}
+	for _, p := range order {
+		p.slot = len(r.Cars)
+		r.Cars = append(r.Cars, &raceCar{Car: Car{Driver: Human, Name: p.Name, Color: p.Color}, player: p})
+	}
+	r.Started = true
+	if sv.quick == r {
+		sv.quick = nil
+	}
+	if r.OfferID != 0 {
+		sv.lobbyDirty = true
+	}
+	cars := make([]Car, len(r.Cars))
+	for i, c := range r.Cars {
+		cars[i] = c.Car
+	}
+	for _, p := range r.Players {
+		sv.queue(p, Event{Kind: EvMatch, Slot: byte(p.slot), HostSlot: byte(r.Host.slot), Track: r.Track, Rules: r.Rules, Cars: cars}, now)
+	}
+	sv.logf("room %s: match of %d players and %d computer drivers on %s", r.Code, len(r.Players), len(drivers), r.Track)
+}
+
+// checkStart sends START once everybody is ready; who takes too long is
+// left out.
+func (sv *Server) checkStart(r *Room, now time.Time) {
+	if !r.Started || r.Racing || r.readyAt.IsZero() {
+		return
+	}
+	var late []*Session
+	for _, p := range r.Players {
+		if !p.ready {
+			late = append(late, p)
+		}
+	}
+	if len(late) > 0 && now.Sub(r.readyAt) < ReadyTimeout {
+		return
+	}
+	r.Racing = true
+	for _, p := range late {
+		sv.logf("room %s: %q is not ready", r.Code, p.Name)
+		sv.queue(p, Event{Kind: EvError, ErrNo: ErrRoomClosed}, now)
+		sv.leave(p, now)
+	}
+	drop := sv.ms(now) + DropDelayMs
+	for _, p := range r.Players {
+		sv.queue(p, Event{Kind: EvStart, DropMs: drop}, now)
+	}
+	sv.logf("room %s: start, drop at %d", r.Code, drop)
+}
+
+// offer opens a room listed in the LOBBY.
 func (sv *Server) offer(s *Session, e Event, now time.Time) {
 	sv.nextOffer++
 	if sv.nextOffer == 0 {
 		sv.nextOffer = 1
 	}
-	r := &Room{Code: sv.newCode(), Track: e.Track, Rules: e.Rules, OfferID: sv.nextOffer, TrackData: s.takeUpload()}
-	r.Players[0] = s
-	sv.rooms[r.Code] = r
-	sv.attach(s, r, 0)
+	r := sv.open(s, e.Track, e.Rules, min(max(int(e.Size), 2), MaxCars), e.Fill, now)
+	r.OfferID = sv.nextOffer
 	sv.lobbyDirty = true
-	sv.queue(s, Event{Kind: EvRoom, Code: r.Code}, now)
-	sv.logf("offer %d by %q (track %s)", r.OfferID, s.Name, r.Track)
+	sv.sendRoom(r, now)
 }
 
 // receiveTrack collects the TRACK parts of a session (part 0 starts anew,
@@ -452,34 +565,39 @@ func (s *Session) takeUpload() [][]byte {
 
 func (sv *Server) findOffer(id uint16) *Room {
 	for _, r := range sv.rooms {
-		if r.OfferID == id && !r.Started && r.Players[0] != nil && r.Players[0].room == r {
+		if r.OfferID == id && !r.Started {
 			return r
 		}
 	}
 	return nil
 }
 
-// take accepts an open offer (an offer of its own is withdrawn first).
+// take joins an open offer (an offer of its own is withdrawn first).
 func (sv *Server) take(s *Session, id uint16, now time.Time) {
 	if s.room != nil && s.room.Started {
 		return
 	}
 	r := sv.findOffer(id)
-	if r == nil || r.Players[0] == s {
+	if r == nil || r == s.room {
 		sv.queue(s, Event{Kind: EvError, ErrNo: ErrOfferGone}, now)
 		return
 	}
+	if r.full() {
+		sv.queue(s, Event{Kind: EvError, ErrNo: ErrRoomFull}, now)
+		return
+	}
 	sv.leave(s, now)
-	sv.match(s, r, now)
+	sv.enter(s, r, now)
 }
 
-// openOffers lists the waiting offers of the others, oldest first.
-func (sv *Server) openOffers(except *Session) []Offer {
+// openOffers lists the waiting rooms with a free place that s is not in,
+// oldest first.
+func (sv *Server) openOffers(s *Session) []Offer {
 	var list []Offer
 	for _, r := range sv.rooms {
-		if r.OfferID != 0 && !r.Started && r.Players[0] != nil && r.Players[0].room == r && r.Players[0] != except {
-			p := r.Players[0]
-			list = append(list, Offer{ID: r.OfferID, Name: p.Name, Color: p.Color, Track: r.Track, Rules: r.Rules})
+		if r.OfferID != 0 && !r.Started && !r.full() && s.room != r {
+			list = append(list, Offer{ID: r.OfferID, Name: r.Host.Name, Color: r.Host.Color, Track: r.Track, Rules: r.Rules,
+				Players: byte(len(r.Players)), Size: byte(r.Size), Fill: r.Fill})
 		}
 	}
 	sort.Slice(list, func(i, j int) bool { return SeqNewer(list[j].ID, list[i].ID) })
@@ -490,43 +608,53 @@ func (sv *Server) sendLobby(s *Session, now time.Time) {
 	sv.queue(s, Event{Kind: EvLobby, Online: uint16(len(sv.sessions)), Offers: sv.openOffers(s)}, now)
 }
 
-func (sv *Server) attach(s *Session, r *Room, slot int) {
+func (sv *Server) attach(s *Session, r *Room) {
 	s.room = r
-	s.slot = slot
-	s.ready, s.finished, s.wrecked, s.left, s.hasState = false, false, false, false, false
-	s.laps, s.finishMs, s.raceMs = 0, 0, 0
+	s.slot = -1
+	s.ready, s.hasState = false, false
+	r.Players = append(r.Players, s)
 }
 
-// leave takes a player out of its room; the other one keeps racing.
+// leave takes a player out of its room; the others keep racing.
 func (sv *Server) leave(s *Session, now time.Time) {
 	r := s.room
 	if r == nil {
 		return
 	}
-	if !s.left && r.Racing && !s.finished && !s.wrecked {
-		s.left = true
-		sv.relay(s, EvLeave, byte(s.laps), s.raceMs, now)
-	}
-	s.left = true
 	s.room = nil
-	if r.Racing {
+	for i, p := range r.Players {
+		if p == s {
+			r.Players = append(r.Players[:i:i], r.Players[i+1:]...)
+			break
+		}
+	}
+	if r.OfferID != 0 && !r.Started {
+		sv.lobbyDirty = true
+	}
+	switch {
+	case !r.Started && r.Host == s:
+		// the host gave up its offer: the others are told
+		for _, p := range r.Players {
+			p.room = nil
+			sv.queue(p, Event{Kind: EvError, ErrNo: ErrRoomClosed}, now)
+		}
+		r.Players = nil
+	case !r.Started:
+		sv.sendRoom(r, now)
+	default:
+		c := r.Cars[s.slot]
+		if !c.done() {
+			c.left = true
+		}
+		sv.relay(r, s, Event{Kind: EvOpp, Slot: byte(s.slot), What: EvLeave, Laps: byte(c.laps), Ms: c.raceMs}, now)
+		if r.Host == s && len(r.Players) > 0 {
+			sv.newHost(r, now)
+		}
+		sv.checkStart(r, now)
 		sv.checkResult(r, now)
-	} else if o := r.other(s); o != nil && r.Started {
-		// left before the start: the other one is told and the room closes
-		sv.queue(o, Event{Kind: EvOpp, What: EvLeave}, now)
-		o.room = nil
 	}
-	gone := true
-	for _, p := range r.Players {
-		if p != nil && p.room == r {
-			gone = false
-		}
-	}
-	if gone {
+	if len(r.Players) == 0 {
 		delete(sv.rooms, r.Code)
-		if r.OfferID != 0 && !r.Started {
-			sv.lobbyDirty = true
-		}
 		if sv.quick == r {
 			sv.quick = nil
 		}
@@ -534,46 +662,92 @@ func (sv *Server) leave(s *Session, now time.Time) {
 	}
 }
 
-// checkResult sends RESULT once the order is clear: the lower FINISH time
-// wins, a wrecked or departed car never wins.
-func (sv *Server) checkResult(r *Room, now time.Time) {
-	if r == nil || !r.Racing || r.ResultSent || !r.full() {
-		return
-	}
-	a, b := r.Players[0], r.Players[1]
-	winner, reason, done := NoWinner, ReasonFinished, false
-	switch {
-	case a.finished && b.finished:
-		winner, done = 0, true
-		if b.finishMs < a.finishMs {
-			winner = 1
-		}
-	case a.finished || b.finished:
-		f, o, fi := a, b, 0
-		if b.finished {
-			f, o, fi = b, a, 1
-		}
-		if o.isOut() || (o.hasState && o.raceMs > f.finishMs+FinishSlackMs) {
-			winner, done = fi, true
-			if o.wrecked {
-				reason = ReasonOppWrecked
-			} else if o.left {
-				reason = ReasonOppLeft
-			}
-		}
-	case a.isOut() && b.isOut():
-		winner, reason, done = NoWinner, ReasonBothOut, true
-	}
-	if !done {
-		return
-	}
-	r.ResultSent = true
+// newHost hands the computer cars to another game: the first player still
+// racing, else any.
+func (sv *Server) newHost(r *Room, now time.Time) {
+	r.Host = r.Players[0]
 	for _, p := range r.Players {
-		if p.room == r && !p.left {
-			sv.queue(p, Event{Kind: EvResult, Winner: byte(winner), Reason: byte(reason)}, now)
+		if !r.Cars[p.slot].done() {
+			r.Host = p
+			break
 		}
 	}
-	sv.logf("room %s: result winner=%d reason=%d", r.Code, winner, reason)
+	for _, p := range r.Players {
+		sv.queue(p, Event{Kind: EvHost, HostSlot: byte(r.Host.slot)}, now)
+	}
+	sv.logf("room %s: %q is the host now", r.Code, r.Host.Name)
+}
+
+// order sorts the cars: finishers by time, then who still drives by laps,
+// then who is out.
+func (r *Room) order() []byte {
+	ids := make([]byte, len(r.Cars))
+	for i := range ids {
+		ids[i] = byte(i)
+	}
+	sort.SliceStable(ids, func(i, j int) bool {
+		a, b := r.Cars[ids[i]], r.Cars[ids[j]]
+		if a.finished != b.finished {
+			return a.finished
+		}
+		if a.finished {
+			return a.finishMs < b.finishMs
+		}
+		if a.isOut() != b.isOut() {
+			return b.isOut()
+		}
+		if a.laps != b.laps {
+			return a.laps > b.laps
+		}
+		return a.raceMs > b.raceMs
+	})
+	return ids
+}
+
+// checkResult sends RESULT when more places are certain: a finisher's once
+// every car still driving is past its time, all of them at the end.
+func (sv *Server) checkResult(r *Room, now time.Time) {
+	if !r.Racing || r.Final || len(r.Players) == 0 {
+		return
+	}
+	driving, players := 0, 0
+	soonest := uint32(1<<32 - 1) // race clock of the car furthest behind in time
+	for _, c := range r.Cars {
+		if c.done() {
+			continue
+		}
+		driving++
+		if c.player != nil {
+			players++
+		}
+		soonest = min(soonest, c.raceMs)
+	}
+	if players > 0 {
+		r.idleAt = time.Time{}
+	} else if r.idleAt.IsZero() {
+		r.idleAt = now
+	}
+	order := r.order()
+	settled := 0
+	for _, i := range order {
+		c := r.Cars[i]
+		if !c.finished || (driving > 0 && soonest <= c.finishMs+FinishSlackMs) {
+			break
+		}
+		settled++
+	}
+	if driving == 0 || (!r.idleAt.IsZero() && now.Sub(r.idleAt) >= CloseAfter) {
+		settled = len(order)
+		r.Final = true
+	}
+	if settled <= r.settled && !r.Final {
+		return
+	}
+	r.settled = settled
+	for _, p := range r.Players {
+		sv.queue(p, Event{Kind: EvResult, Settled: byte(settled), Order: order}, now)
+	}
+	sv.logf("room %s: order %v, %d settled", r.Code, order, settled)
 }
 
 // --- timers ------------------------------------------------------------------------
@@ -599,6 +773,12 @@ func (sv *Server) Tick(now time.Time) {
 				s.out[i].lastSent = now
 				sv.sendPkt(s, PktEvent, EncodeEvent(s.out[i].ev))
 			}
+		}
+	}
+	for _, r := range sv.rooms {
+		sv.checkStart(r, now)
+		if !r.idleAt.IsZero() {
+			sv.checkResult(r, now)
 		}
 	}
 	if sv.lobbyDirty && now.Sub(sv.lobbySent) >= LobbyInterval {

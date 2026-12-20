@@ -1042,7 +1042,7 @@ func test_net_golden() -> void:
 		"steer": -0.3, "throttle": 0.8, "brake": 0.12, "boosting": true, "reverse": false,
 		"held": true, "state": "racing", "boost": 7, "crack": 0.4, "holes": 2,
 	}
-	var pkt := NetCodec.packet(NetCodec.STATE, 65535, 2, 0xDEADBEEF, NetCodec.encode_state(st))
+	var pkt := NetCodec.packet(NetCodec.STATE, 65535, 2, 0xDEADBEEF, NetCodec.encode_states({3: st, 0: st}))
 	check(pkt.hex_encode() == _golden("state"), "state packet matches Go: %s" % pkt.hex_encode())
 	pkt = NetCodec.packet(NetCodec.HELLO, 1, 0, 0, NetCodec.encode_hello("Jöhn", Color8(255, 128, 0)))
 	check(pkt.hex_encode() == _golden("hello"), "hello packet matches Go: %s" % pkt.hex_encode())
@@ -1053,11 +1053,13 @@ func test_net_golden() -> void:
 	var h := NetCodec.parse(_golden("match").hex_decode())
 	check(h.get("type", 0) == NetCodec.EVENT and h["seq"] == 9 and h["ack"] == 4 and h["token"] == 42, "match header")
 	var e := NetCodec.decode_event(h["body"])
-	check(e.get("kind", 0) == NetCodec.EV_MATCH and e["id"] == 3 and e["slot"] == 1, "match event")
-	check(e.get("track", "") == "camel_back" and e.get("opp_name", "") == "Max" and e.get("super", true) == false and e.get("pitch_assist", false) == true, "match fields")
-	check((e["opp_color"] as Color).is_equal_approx(Color8(34, 102, 221)), "match colour")
+	check(e.get("kind", 0) == NetCodec.EV_MATCH and e["id"] == 3 and e["slot"] == 2 and e["host"] == 1, "match event")
+	var cars: Array = e["cars"]
+	check(cars.size() == 3 and cars[0]["driver"] == 4 and cars[1]["driver"] == NetCodec.HUMAN and cars[2]["name"] == "Jöhn", "match line-up")
+	check(e.get("track", "") == "camel_back" and cars[1]["name"] == "Max" and e.get("super", true) == false and e.get("pitch_assist", false) == true, "match fields")
+	check((cars[1]["color"] as Color).is_equal_approx(Color8(34, 102, 221)), "match colour")
 	pkt = NetCodec.packet(NetCodec.EVENT, 12, 5, 42, NetCodec.encode_event(2, NetCodec.EV_OFFER,
-		NetCodec.ev_offer("big_dipper", true, false)))
+		NetCodec.ev_offer("big_dipper", true, false, 9, true)))
 	check(pkt.hex_encode() == _golden("offer"), "offer packet matches Go: %s" % pkt.hex_encode())
 	pkt = NetCodec.packet(NetCodec.EVENT, 13, 5, 42, NetCodec.encode_event(3, NetCodec.EV_TAKE, NetCodec.ev_take(513)))
 	check(pkt.hex_encode() == _golden("take"), "take packet matches Go: %s" % pkt.hex_encode())
@@ -1067,12 +1069,26 @@ func test_net_golden() -> void:
 	h = NetCodec.parse(_golden("track").hex_decode())
 	e = NetCodec.decode_event(h["body"])
 	check(e.get("kind", 0) == NetCodec.EV_TRACK and e["part"] == 1 and e["parts"] == 3 and e["data"] == part, "track event")
+	pkt = NetCodec.packet(NetCodec.EVENT, 15, 5, 42, NetCodec.encode_event(5, NetCodec.EV_GO, NetCodec.ev_go([4, 10, 0])))
+	check(pkt.hex_encode() == _golden("go"), "go packet matches Go: %s" % pkt.hex_encode())
+	pkt = NetCodec.packet(NetCodec.EVENT, 16, 5, 42, NetCodec.encode_event(6, NetCodec.EV_FINISH, NetCodec.ev_finish(3, 99.0, 31.0)))
+	check(pkt.hex_encode() == _golden("finish"), "finish packet matches Go: %s" % pkt.hex_encode())
+	e = NetCodec.decode_event(NetCodec.parse(_golden("room").hex_decode())["body"])
+	check(e["kind"] == NetCodec.EV_ROOM and e["code"] == "ABCD" and e["track"] == "camel_back" and e["super"] and e["size"] == 9 and e["fill"] and e["host"]
+			and e["cars"].size() == 2 and e["cars"][1]["name"] == "Jöhn", "room event")
+	e = NetCodec.decode_event(NetCodec.parse(_golden("opp").hex_decode())["body"])
+	check(e["slot"] == 3 and e["what"] == NetCodec.EV_LAP and e["laps"] == 2 and e["ms"] == 64000, "car event")
+	e = NetCodec.decode_event(NetCodec.parse(_golden("result").hex_decode())["body"])
+	check(e["settled"] == 1 and e["order"] == [2, 0, 1], "result event")
+	var got := NetCodec.decode_states(NetCodec.parse(_golden("state").hex_decode())["body"])
+	check(got.keys() == [3, 0] and near(got[0]["t"], 12.345), "states of two cars")
 	h = NetCodec.parse(_golden("lobby").hex_decode())
 	e = NetCodec.decode_event(h["body"])
 	var offers: Array = e.get("offers", [])
 	check(e.get("kind", 0) == NetCodec.EV_LOBBY and e["id"] == 5 and e["online"] == 300 and offers.size() == 2, "lobby event")
 	if offers.size() == 2:
-		check(offers[0]["id"] == 513 and offers[0]["name"] == "Max" and offers[0]["track"] == "camel_back" and not offers[0]["super"], "lobby offer 1")
+		check(offers[0]["id"] == 513 and offers[0]["name"] == "Max" and offers[0]["track"] == "camel_back" and not offers[0]["super"]
+				and offers[0]["players"] == 3 and offers[0]["size"] == 9 and offers[0]["fill"], "lobby offer 1")
 		check(offers[1]["id"] == 7 and offers[1]["name"] == "Jöhn" and offers[1]["track"] == "big_dipper" and offers[1]["super"], "lobby offer 2")
 		check((offers[1]["color"] as Color).is_equal_approx(Color8(255, 128, 0)), "lobby colour")
 

@@ -39,6 +39,9 @@ var online_notices := true
 var ghost := true
 ## Computer opponents in practice (0..8).
 var opponents := 1
+## An online race we offer: cars (2..9), computer drivers on the free places.
+var online_cars := 2
+var online_fill := true
 var recenter_offset := Transform3D.IDENTITY
 var has_recenter := false
 
@@ -73,6 +76,8 @@ func load_settings() -> void:
 	player_color = cfg.get_value("online", "player_color", player_color)
 	ghost = cfg.get_value("game", "ghost", ghost)
 	opponents = clampi(cfg.get_value("game", "opponents", opponents), 0, Rival.MOST)
+	online_cars = clampi(cfg.get_value("game", "online_cars", online_cars), 2, Rival.MOST + 1)
+	online_fill = cfg.get_value("game", "online_fill", online_fill)
 	online_notices = cfg.get_value("online", "notices", online_notices)
 	apply_volume()
 
@@ -99,6 +104,8 @@ func save_settings() -> void:
 	cfg.set_value("online", "notices", online_notices)
 	cfg.set_value("game", "ghost", ghost)
 	cfg.set_value("game", "opponents", opponents)
+	cfg.set_value("game", "online_cars", online_cars)
+	cfg.set_value("game", "online_fill", online_fill)
 	cfg.save(PATH)
 
 

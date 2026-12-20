@@ -5,7 +5,10 @@ extends RefCounted
 ## No autoload references, so the headless tests can use it.
 
 const MAGIC := 0xB1
-const VERSION := 4
+const VERSION := 5
+## Places in a room, and the driver of a car that a player drives.
+const MAX_CARS := 9
+const HUMAN := 255
 ## Race rules byte (set by whoever offers the race): super league, flight
 ## pitch assist switched off.
 const RULE_SUPER := 1
@@ -47,6 +50,8 @@ const EV_LOBBY := 14
 const EV_OFFER := 15
 const EV_TAKE := 16
 const EV_TRACK := 17
+const EV_GO := 18
+const EV_HOST := 19
 
 const JOIN_QUICK := 0
 const JOIN_CREATE := 1
@@ -57,10 +62,10 @@ const ERR_ROOM_NOT_FOUND := 1
 const ERR_ROOM_FULL := 2
 const ERR_VERSION := 3
 const ERR_OFFER_GONE := 4
+const ERR_ROOM_CLOSED := 5
 ## Not on the wire: the shared track of a MATCH did not arrive or is broken.
 const ERR_NO_TRACK := 100
 
-const RESULT_NONE := 255
 ## Race states in STATE packets (index = wire value).
 const RACE_STATES := ["hold", "racing", "falling", "craned", "finished", "wrecked"]
 const SQRT1_2 := 0.70710678118654752
@@ -261,6 +266,23 @@ static func decode_state(b: StreamPeerBuffer) -> Dictionary:
 	return s
 
 
+## States of several cars in one packet: {place: state}.
+static func encode_states(states: Dictionary) -> PackedByteArray:
+	var out := PackedByteArray()
+	for k in states:
+		out.append(k)
+		out.append_array(encode_state(states[k]))
+	return out
+
+
+static func decode_states(b: StreamPeerBuffer) -> Dictionary:
+	var out := {}
+	while b.get_available_bytes() > STATE_SIZE:
+		var k := b.get_u8()
+		out[k] = decode_state(b)
+	return out
+
+
 # --- client -> server payloads -----------------------------------------------------
 
 static func encode_hello(player_name: String, color: Color) -> PackedByteArray:
@@ -310,11 +332,22 @@ static func ev_watch(on: bool) -> PackedByteArray:
 	return PackedByteArray([1 if on else 0])
 
 
-static func ev_offer(track: String, super_league: bool, pitch_assist := true) -> PackedByteArray:
+## size: cars in the race; fill: computer drivers take the free places.
+static func ev_offer(track: String, super_league: bool, pitch_assist := true, size := 2, fill := false) -> PackedByteArray:
 	var b := StreamPeerBuffer.new()
 	put_str(b, track)
 	b.put_u8(rules(super_league, pitch_assist))
+	b.put_u8(size)
+	b.put_u8(1 if fill else 0)
 	return b.data_array
+
+
+## The host starts, with these computer drivers (Drivers) on offer.
+static func ev_go(drivers: Array) -> PackedByteArray:
+	var b := PackedByteArray([drivers.size()])
+	for d in drivers:
+		b.append(d)
+	return b
 
 
 static func ev_take(offer_id: int) -> PackedByteArray:
@@ -333,15 +366,21 @@ static func ev_track(part: int, parts: int, data: PackedByteArray) -> PackedByte
 	return b.data_array
 
 
-static func ev_lap(laps: int, race_s: float) -> PackedByteArray:
+static func ev_lap(slot: int, laps: int, race_s: float) -> PackedByteArray:
 	var b := StreamPeerBuffer.new()
+	b.put_u8(slot)
 	b.put_u8(laps)
 	b.put_u32(maxi(roundi(race_s * 1000.0), 0))
 	return b.data_array
 
 
-static func ev_finish(race_s: float, best_s: float) -> PackedByteArray:
+static func ev_wrecked(slot: int) -> PackedByteArray:
+	return PackedByteArray([slot])
+
+
+static func ev_finish(slot: int, race_s: float, best_s: float) -> PackedByteArray:
 	var b := StreamPeerBuffer.new()
+	b.put_u8(slot)
 	b.put_u32(maxi(roundi(race_s * 1000.0), 0))
 	b.put_u32(maxi(roundi(best_s * 1000.0), 0))
 	return b.data_array
@@ -362,39 +401,69 @@ static func decode_pong(b: StreamPeerBuffer) -> Dictionary:
 	return {"client_ms": b.get_u32(), "server_ms": b.get_u32()}
 
 
+## Cars of a line-up or players of a room: [{driver (HUMAN or an index into
+## Drivers), name, color}].
+static func get_cars(b: StreamPeerBuffer) -> Array:
+	var out := []
+	for i in b.get_u8():
+		if b.get_available_bytes() < 5:
+			break
+		out.append({"driver": b.get_u8(), "name": get_str(b), "color": get_color(b)})
+	return out
+
+
 static func decode_event(b: StreamPeerBuffer) -> Dictionary:
 	if b.get_available_bytes() < 3:
 		return {}
 	var e := {"id": b.get_u16(), "kind": b.get_u8()}
 	match e["kind"]:
 		EV_ROOM:
+			# a waiting room: who is there; host: we opened it
 			e["code"] = get_code(b)
-		EV_MATCH:
-			e["slot"] = b.get_u8()
 			e["track"] = get_str(b)
 			_put_rules(e, b.get_u8())
-			e["opp_name"] = get_str(b)
-			e["opp_color"] = get_color(b)
+			e["size"] = b.get_u8()
+			e["fill"] = b.get_u8() != 0
+			e["host"] = b.get_u8() != 0
+			e["cars"] = get_cars(b)
+		EV_MATCH:
+			# the line-up; slot: our place, host: of the game that drives the computer cars
+			e["slot"] = b.get_u8()
+			e["host"] = b.get_u8()
+			e["track"] = get_str(b)
+			_put_rules(e, b.get_u8())
+			e["cars"] = get_cars(b)
+		EV_HOST:
+			e["host"] = b.get_u8()
 		EV_START:
 			e["drop_ms"] = b.get_u32()
 		EV_OPP:
+			e["slot"] = b.get_u8()
 			e["what"] = b.get_u8()
 			e["laps"] = b.get_u8()
 			e["ms"] = b.get_u32()
 		EV_RESULT:
-			e["winner"] = b.get_u8()
-			e["reason"] = b.get_u8()
+			# places in the order of the race, the first `settled` of them final
+			e["settled"] = b.get_u8()
+			var order := []
+			for i in mini(b.get_u8(), b.get_available_bytes()):
+				order.append(b.get_u8())
+			e["order"] = order
 		EV_ERROR:
 			e["code"] = b.get_u8()
 		EV_LOBBY:
-			# open races: [{id, name, color, track, super, pitch_assist}], oldest first
+			# open races: [{id, name, color, track, super, pitch_assist, players, size, fill}], oldest first
 			e["online"] = b.get_u16()
 			var offers := []
 			for i in b.get_u8():
 				if b.get_available_bytes() < 2:
 					break
 				var o := {"id": b.get_u16(), "name": get_str(b), "color": get_color(b), "track": get_str(b)}
-				offers.append(_put_rules(o, b.get_u8()))
+				_put_rules(o, b.get_u8())
+				o["players"] = b.get_u8()
+				o["size"] = b.get_u8()
+				o["fill"] = b.get_u8() != 0
+				offers.append(o)
 			e["offers"] = offers
 		EV_TRACK:
 			e["part"] = b.get_u8()

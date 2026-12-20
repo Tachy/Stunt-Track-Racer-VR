@@ -25,23 +25,41 @@ func goldenState() CarState {
 
 func goldenOffers() []Offer {
 	return []Offer{
-		{ID: 513, Name: "Max", Color: [3]byte{34, 102, 221}, Track: "camel_back"},
-		{ID: 7, Name: "Jöhn", Color: [3]byte{255, 128, 0}, Track: "big_dipper", Rules: RuleSuper},
+		{ID: 513, Name: "Max", Color: [3]byte{34, 102, 221}, Track: "camel_back", Players: 3, Size: 9, Fill: true},
+		{ID: 7, Name: "Jöhn", Color: [3]byte{255, 128, 0}, Track: "big_dipper", Rules: RuleSuper, Players: 1, Size: 2},
+	}
+}
+
+func goldenCars() []Car {
+	return []Car{
+		{Driver: 4},
+		{Driver: Human, Name: "Max", Color: [3]byte{34, 102, 221}},
+		{Driver: Human, Name: "Jöhn", Color: [3]byte{255, 128, 0}},
 	}
 }
 
 func goldenPackets() map[string][]byte {
 	return map[string][]byte{
-		"state": Packet(Header{Type: PktState, Seq: 65535, Ack: 2, Token: 0xDEADBEEF}, EncodeState(goldenState())),
+		"state": Packet(Header{Type: PktState, Seq: 65535, Ack: 2, Token: 0xDEADBEEF}, JoinStates([]SlotState{{Slot: 3, Raw: EncodeState(goldenState())}, {Slot: 0, Raw: EncodeState(goldenState())}})),
 		"hello": Packet(Header{Type: PktHello, Seq: 1}, EncodeHello(Hello{Version: Version, Color: [3]byte{255, 128, 0}, Name: "Jöhn"})),
 		"join": Packet(Header{Type: PktEvent, Seq: 7, Ack: 0, Token: 42},
 			EncodeEvent(Event{ID: 1, Kind: EvJoin, Mode: JoinCreate, Code: "abcd", Track: "camel_back", Rules: RuleSuper})),
 		"match": Packet(Header{Type: PktEvent, Seq: 9, Ack: 4, Token: 42},
-			EncodeEvent(Event{ID: 3, Kind: EvMatch, Slot: 1, Track: "camel_back", OppName: "Max", OppColor: [3]byte{34, 102, 221}})),
+			EncodeEvent(Event{ID: 3, Kind: EvMatch, Slot: 2, HostSlot: 1, Track: "camel_back", Cars: goldenCars()})),
+		"room": Packet(Header{Type: PktEvent, Seq: 10, Ack: 4, Token: 42},
+			EncodeEvent(Event{ID: 4, Kind: EvRoom, Code: "ABCD", Track: "camel_back", Rules: RuleSuper, Size: 9, Fill: true, Host: true, Cars: goldenCars()[1:]})),
+		"go": Packet(Header{Type: PktEvent, Seq: 15, Ack: 5, Token: 42},
+			EncodeEvent(Event{ID: 5, Kind: EvGo, Drivers: []byte{4, 10, 0}})),
+		"finish": Packet(Header{Type: PktEvent, Seq: 16, Ack: 5, Token: 42},
+			EncodeEvent(Event{ID: 6, Kind: EvFinish, Slot: 3, Ms: 99000, BestMs: 31000})),
+		"opp": Packet(Header{Type: PktEvent, Seq: 17, Ack: 5, Token: 42},
+			EncodeEvent(Event{ID: 7, Kind: EvOpp, Slot: 3, What: EvLap, Laps: 2, Ms: 64000})),
+		"result": Packet(Header{Type: PktEvent, Seq: 18, Ack: 5, Token: 42},
+			EncodeEvent(Event{ID: 8, Kind: EvResult, Settled: 1, Order: []byte{2, 0, 1}})),
 		"lobby": Packet(Header{Type: PktEvent, Seq: 11, Ack: 2, Token: 42},
 			EncodeEvent(Event{ID: 5, Kind: EvLobby, Online: 300, Offers: goldenOffers()})),
 		"offer": Packet(Header{Type: PktEvent, Seq: 12, Ack: 5, Token: 42},
-			EncodeEvent(Event{ID: 2, Kind: EvOffer, Track: "big_dipper", Rules: RuleSuper | RuleNoPitchAssist})),
+			EncodeEvent(Event{ID: 2, Kind: EvOffer, Track: "big_dipper", Rules: RuleSuper | RuleNoPitchAssist, Size: 9, Fill: true})),
 		"take": Packet(Header{Type: PktEvent, Seq: 13, Ack: 5, Token: 42},
 			EncodeEvent(Event{ID: 3, Kind: EvTake, OfferID: 513})),
 		"track": Packet(Header{Type: PktEvent, Seq: 14, Ack: 5, Token: 42},
@@ -140,12 +158,18 @@ func TestEventRoundTrip(t *testing.T) {
 	for _, e := range []Event{
 		{ID: 1, Kind: EvJoin, Mode: JoinCode, Code: "XKCD", Track: "big_dipper"},
 		{ID: 2, Kind: EvStart, DropMs: 123456},
-		{ID: 3, Kind: EvFinish, Ms: 99000, BestMs: 31000},
-		{ID: 4, Kind: EvOpp, What: EvLap, Laps: 2, Ms: 64000},
-		{ID: 5, Kind: EvResult, Winner: 1, Reason: ReasonOppWrecked},
+		{ID: 3, Kind: EvFinish, Slot: 2, Ms: 99000, BestMs: 31000},
+		{ID: 4, Kind: EvOpp, Slot: 8, What: EvLap, Laps: 2, Ms: 64000},
+		{ID: 5, Kind: EvResult, Settled: 2, Order: []byte{1, 0}},
+		{ID: 12, Kind: EvRoom, Code: "XKCD", Track: "big_dipper", Size: 4, Cars: goldenCars()},
+		{ID: 13, Kind: EvMatch, Slot: 2, HostSlot: 1, Track: "big_dipper", Cars: goldenCars()},
+		{ID: 14, Kind: EvGo, Drivers: []byte{1, 2}},
+		{ID: 15, Kind: EvHost, HostSlot: 7},
+		{ID: 16, Kind: EvWrecked, Slot: 5},
+		{ID: 17, Kind: EvLap, Slot: 5, Laps: 1, Ms: 30000},
 		{ID: 6, Kind: EvWatch, On: true},
 		{ID: 7, Kind: EvLobby, Online: 3, Offers: goldenOffers()},
-		{ID: 8, Kind: EvOffer, Track: "little_ramp", Rules: RuleNoPitchAssist},
+		{ID: 8, Kind: EvOffer, Track: "little_ramp", Rules: RuleNoPitchAssist, Size: 5},
 		{ID: 9, Kind: EvTake, OfferID: 65535},
 		{ID: 10, Kind: EvTrack, Part: 2, Parts: 5, Data: []byte("hello")},
 		{ID: 11, Kind: EvTrack, Part: 0, Parts: 1, Data: []byte{}},

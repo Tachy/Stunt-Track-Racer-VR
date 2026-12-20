@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"testing"
 	"time"
 )
@@ -13,7 +14,8 @@ type fakeClient struct {
 	outID  uint16
 	inAck  uint16
 	events []Event
-	states int
+	states int    // car states received
+	slots  []byte // their places, in the last packet
 }
 
 type harness struct {
@@ -44,7 +46,11 @@ func newHarness(t *testing.T) *harness {
 				c.events = append(c.events, e)
 			}
 		case PktState:
-			c.states++
+			c.slots = nil
+			for _, s := range SplitStates(body) {
+				c.states++
+				c.slots = append(c.slots, s.Slot)
+			}
 		}
 	})
 	return h
@@ -71,10 +77,18 @@ func (h *harness) event(c *fakeClient, e Event) {
 	h.send(c, PktEvent, EncodeEvent(e))
 }
 
-func (h *harness) state(c *fakeClient, raceS float64) {
+// state sends the states of the cars at slots (default: its own, from MATCH).
+func (h *harness) state(c *fakeClient, raceS float64, slots ...byte) {
+	if len(slots) == 0 {
+		slots = []byte{c.last(EvMatch).Slot}
+	}
 	s := goldenState()
 	s.T = raceS
-	h.send(c, PktState, EncodeState(s))
+	var list []SlotState
+	for _, k := range slots {
+		list = append(list, SlotState{Slot: k, Raw: EncodeState(s)})
+	}
+	h.send(c, PktState, JoinStates(list))
 }
 
 func (c *fakeClient) last(kind byte) *Event {
@@ -96,7 +110,7 @@ func startRace(t *testing.T, h *harness) (*fakeClient, *fakeClient) {
 	}
 	h.event(b, Event{Kind: EvJoin, Mode: JoinCode, Code: room.Code, Track: "ignored"})
 	ma, mb := a.last(EvMatch), b.last(EvMatch)
-	if ma == nil || mb == nil || ma.Slot != 0 || mb.Slot != 1 || mb.Track != "camel_back" || ma.OppName != "Bob" || mb.OppName != "Ann" {
+	if ma == nil || mb == nil || ma.Slot != 0 || mb.Slot != 1 || mb.Track != "camel_back" || ma.HostSlot != 0 || len(ma.Cars) != 2 || ma.Cars[1].Name != "Bob" || mb.Cars[0].Name != "Ann" {
 		t.Fatalf("match: %+v / %+v", ma, mb)
 	}
 	h.event(a, Event{Kind: EvReady})
@@ -128,18 +142,19 @@ func TestRaceFinishOrder(t *testing.T) {
 	a.seq += 2
 	for lap := byte(1); lap <= 3; lap++ {
 		h.event(a, Event{Kind: EvLap, Laps: lap, Ms: uint32(lap) * 30000})
-		h.event(b, Event{Kind: EvLap, Laps: lap, Ms: uint32(lap) * 31000})
+		h.event(b, Event{Kind: EvLap, Slot: 1, Laps: lap, Ms: uint32(lap) * 31000})
 	}
-	if o := b.last(EvOpp); o == nil || o.What != EvLap || o.Laps != 3 {
+	if o := b.last(EvOpp); o == nil || o.Slot != 0 || o.What != EvLap || o.Laps != 3 {
 		t.Fatalf("lap relay: %+v", o)
 	}
-	h.event(b, Event{Kind: EvFinish, Ms: 93000, BestMs: 31000})
+	h.event(b, Event{Kind: EvFinish, Slot: 1, Ms: 93000, BestMs: 31000})
 	if a.last(EvResult) != nil {
 		t.Fatal("result before the order is clear")
 	}
+	h.event(b, Event{Kind: EvFinish, Slot: 0, Ms: 94000}) // not its car
 	h.event(a, Event{Kind: EvFinish, Ms: 90000, BestMs: 30000})
 	ra, rb := a.last(EvResult), b.last(EvResult)
-	if ra == nil || rb == nil || ra.Winner != 0 || rb.Winner != 0 || ra.Reason != ReasonFinished {
+	if ra == nil || rb == nil || ra.Settled != 2 || !bytes.Equal(ra.Order, []byte{0, 1}) || !bytes.Equal(rb.Order, ra.Order) {
 		t.Fatalf("result: %+v %+v", ra, rb)
 	}
 }
@@ -154,7 +169,7 @@ func TestFinisherWinsWhenOtherClockPasses(t *testing.T) {
 		t.Fatal("decided inside the slack")
 	}
 	h.state(b, 90.6)
-	if r := a.last(EvResult); r == nil || r.Winner != 0 {
+	if r := a.last(EvResult); r == nil || r.Settled != 1 || r.Order[0] != 0 {
 		t.Fatalf("result: %+v", r)
 	}
 }
@@ -175,7 +190,7 @@ func TestWreckAndTimeout(t *testing.T) {
 		h.send(a, PktAck, nil)
 		h.sv.Tick(h.now)
 	}
-	if r := a.last(EvResult); r == nil || r.Winner != NoWinner || r.Reason != ReasonBothOut {
+	if r := a.last(EvResult); r == nil || r.Settled != 2 {
 		t.Fatalf("result: %+v", r)
 	}
 	if len(h.sv.sessions) != 1 {
@@ -255,7 +270,7 @@ func TestLobbyOfferTake(t *testing.T) {
 	}
 	h.event(b, Event{Kind: EvTake, OfferID: l.Offers[0].ID})
 	ma, mb := a.last(EvMatch), b.last(EvMatch)
-	if ma == nil || mb == nil || ma.Slot != 0 || mb.Slot != 1 || mb.Track != "camel_back" || mb.Rules != RuleSuper|RuleNoPitchAssist || mb.OppName != "Ann" {
+	if ma == nil || mb == nil || ma.Slot != 0 || mb.Slot != 1 || mb.Track != "camel_back" || mb.Rules != RuleSuper|RuleNoPitchAssist || mb.Cars[0].Name != "Ann" {
 		t.Fatalf("match: %+v / %+v", ma, mb)
 	}
 	lobbyTick(h)
@@ -389,5 +404,211 @@ func TestSharedTrackRejected(t *testing.T) {
 	h.event(a, Event{Kind: EvTrack, Part: 0, Parts: MaxTrackParts + 1, Data: []byte("x")})
 	if s.upload != nil {
 		t.Fatal("too many parts kept")
+	}
+}
+
+// field opens a race of size cars by the first of n players; the others join.
+func field(t *testing.T, h *harness, n int, size byte, fill bool) []*fakeClient {
+	var cs []*fakeClient
+	for i := 0; i < n; i++ {
+		cs = append(cs, h.client(string(rune('1'+i))+".1.1.1:5000", string(rune('A'+i))))
+	}
+	h.event(cs[0], Event{Kind: EvOffer, Track: "camel_back", Size: size, Fill: fill})
+	for i, c := range cs[1:] {
+		h.event(c, Event{Kind: EvWatch, On: true})
+		o := c.last(EvLobby).Offers[0]
+		if int(o.Players) != i+1 || o.Size != size || o.Fill != fill {
+			t.Fatalf("offer: %+v", o)
+		}
+		h.event(c, Event{Kind: EvTake, OfferID: o.ID})
+	}
+	for i, c := range cs {
+		r := c.last(EvRoom)
+		if r == nil || len(r.Cars) != n || r.Host != (i == 0) || r.Track != "camel_back" {
+			t.Fatalf("room of %d: %+v", i, r)
+		}
+		if c.last(EvMatch) != nil {
+			t.Fatal("started without the host")
+		}
+	}
+	return cs
+}
+
+func lineUp(t *testing.T, h *harness, cs []*fakeClient, drivers []byte) {
+	h.event(cs[0], Event{Kind: EvGo, Drivers: drivers})
+	for _, c := range cs {
+		if c.last(EvMatch) == nil {
+			t.Fatal("no match")
+		}
+		h.event(c, Event{Kind: EvReady})
+	}
+	if cs[0].last(EvStart) == nil {
+		t.Fatal("no start")
+	}
+}
+
+func TestFieldLineUp(t *testing.T) {
+	h := newHarness(t)
+	cs := field(t, h, 3, 9, true)
+	h.event(cs[1], Event{Kind: EvGo}) // not the host
+	if cs[0].last(EvMatch) != nil {
+		t.Fatal("started by a guest")
+	}
+	lineUp(t, h, cs, []byte{9, 8, 7, 6, 5, 4, 3, 2}) // two more than fit
+	seen := map[byte]bool{}
+	for i, c := range cs {
+		m := c.last(EvMatch)
+		if len(m.Cars) != 9 || m.Slot < 6 || seen[m.Slot] || m.Cars[m.Slot].Name != string(rune('A'+i)) || m.HostSlot != cs[0].last(EvMatch).Slot {
+			t.Fatalf("match: %+v", m)
+		}
+		seen[m.Slot] = true
+		for k := 0; k < 6; k++ {
+			if m.Cars[k].Driver != byte(9-k) {
+				t.Fatalf("computer drivers: %+v", m.Cars)
+			}
+		}
+	}
+	// only the host's game speaks for the computer cars
+	me := cs[1].last(EvMatch).Slot
+	h.state(cs[1], 1.0, 0, me)
+	if !bytes.Equal(cs[0].slots, []byte{me}) || !bytes.Equal(cs[2].slots, []byte{me}) {
+		t.Fatalf("foreign car accepted: %v", cs[0].slots)
+	}
+	h.state(cs[0], 1.0, 0, 1, 2, 3, 4, 5, cs[0].last(EvMatch).Slot)
+	if len(cs[2].slots) != 7 {
+		t.Fatalf("host's cars: %v", cs[2].slots)
+	}
+	// no late joining
+	d := h.client("7.1.1.1:5000", "D")
+	h.event(d, Event{Kind: EvWatch, On: true})
+	if len(d.last(EvLobby).Offers) != 0 {
+		t.Fatal("running race listed")
+	}
+}
+
+func TestFieldWithoutComputers(t *testing.T) {
+	h := newHarness(t)
+	cs := field(t, h, 3, 5, false)
+	lineUp(t, h, cs, []byte{1, 2})
+	if m := cs[0].last(EvMatch); len(m.Cars) != 3 {
+		t.Fatalf("match: %+v", m)
+	}
+}
+
+func TestRoomLeaving(t *testing.T) {
+	h := newHarness(t)
+	cs := field(t, h, 3, 4, true)
+	h.event(cs[2], Event{Kind: EvLeave})
+	if r := cs[0].last(EvRoom); len(r.Cars) != 2 {
+		t.Fatalf("room: %+v", r)
+	}
+	h.event(cs[0], Event{Kind: EvLeave})
+	if e := cs[1].last(EvError); e == nil || e.ErrNo != ErrRoomClosed {
+		t.Fatalf("host gone: %+v", cs[1].events)
+	}
+	if len(h.sv.rooms) != 0 || h.sv.sessions[cs[1].token].room != nil {
+		t.Fatal("room kept")
+	}
+}
+
+func TestNewHost(t *testing.T) {
+	h := newHarness(t)
+	cs := field(t, h, 3, 4, true)
+	lineUp(t, h, cs, []byte{3})
+	h.event(cs[0], Event{Kind: EvLap, Slot: 0, Laps: 1, Ms: 30000})
+	h.event(cs[0], Event{Kind: EvLeave})
+	slot := cs[0].last(EvMatch).Slot
+	if o := cs[1].last(EvOpp); o == nil || o.What != EvLeave || o.Slot != slot {
+		t.Fatalf("leave: %+v", o)
+	}
+	var host *fakeClient
+	for _, c := range cs[1:] {
+		if e := c.last(EvHost); e == nil {
+			t.Fatal("no new host")
+		} else if e.HostSlot == c.last(EvMatch).Slot {
+			host = c
+		}
+	}
+	if host == nil {
+		t.Fatal("the new host is nobody")
+	}
+	other := cs[1]
+	if other == host {
+		other = cs[2]
+	}
+	h.state(host, 40, 0, host.last(EvMatch).Slot)
+	if len(other.slots) != 2 {
+		t.Fatalf("computer car of the new host: %v", other.slots)
+	}
+	h.event(host, Event{Kind: EvLap, Slot: 0, Laps: 2, Ms: 60000})
+	if o := other.last(EvOpp); o.What != EvLap || o.Slot != 0 || o.Laps != 2 {
+		t.Fatalf("lap: %+v", o)
+	}
+}
+
+func TestFieldResult(t *testing.T) {
+	h := newHarness(t)
+	cs := field(t, h, 2, 4, true)
+	lineUp(t, h, cs, []byte{3, 4})
+	a, b := cs[0].last(EvMatch).Slot, cs[1].last(EvMatch).Slot
+	fin := func(c *fakeClient, slot byte, ms uint32) {
+		h.event(c, Event{Kind: EvLap, Slot: slot, Laps: 1, Ms: 30000})
+		h.event(c, Event{Kind: EvFinish, Slot: slot, Ms: ms})
+	}
+	fin(cs[0], 0, 90000)
+	h.state(cs[0], 89, 1, a)
+	h.state(cs[1], 89, b)
+	if cs[0].last(EvResult) != nil {
+		t.Fatal("decided while others could still be faster")
+	}
+	h.state(cs[0], 91, 1, a)
+	h.state(cs[1], 91, b)
+	if r := cs[1].last(EvResult); r == nil || r.Settled != 1 || r.Order[0] != 0 {
+		t.Fatalf("first place: %+v", r)
+	}
+	h.event(cs[1], Event{Kind: EvWrecked, Slot: b})
+	fin(cs[0], a, 95000)
+	// the last computer car gets a minute, then it is over
+	for i := 0; i < 20; i++ {
+		h.now = h.now.Add(2 * time.Second)
+		h.state(cs[0], 96, 1)
+		h.state(cs[1], 96, b)
+		h.sv.Tick(h.now)
+	}
+	if r := cs[0].last(EvResult); r.Settled == 4 {
+		t.Fatal("closed too early")
+	}
+	for i := 0; i < 11; i++ {
+		h.now = h.now.Add(2 * time.Second)
+		h.state(cs[0], 97, 1)
+		h.state(cs[1], 97, b)
+		h.sv.Tick(h.now)
+	}
+	if r := cs[1].last(EvResult); r.Settled != 4 || !bytes.Equal(r.Order, []byte{0, a, 1, b}) {
+		t.Fatalf("final order: %+v", r)
+	}
+}
+
+func TestNotReady(t *testing.T) {
+	h := newHarness(t)
+	cs := field(t, h, 3, 3, false)
+	h.event(cs[0], Event{Kind: EvGo})
+	h.event(cs[0], Event{Kind: EvReady})
+	h.event(cs[1], Event{Kind: EvReady})
+	for i := 0; i < 12; i++ {
+		if i < 10 && cs[0].last(EvStart) != nil {
+			t.Fatal("started too early")
+		}
+		h.now = h.now.Add(2 * time.Second)
+		for _, c := range cs {
+			h.send(c, PktAck, nil)
+		}
+		h.sv.Tick(h.now)
+	}
+	if cs[0].last(EvStart) == nil || cs[1].last(EvStart) == nil || cs[2].last(EvStart) != nil {
+		t.Fatal("no start without the slow one")
+	}
+	if o := cs[1].last(EvOpp); o == nil || o.What != EvLeave || o.Slot != cs[2].last(EvMatch).Slot {
+		t.Fatalf("the slow one: %+v", o)
 	}
 }

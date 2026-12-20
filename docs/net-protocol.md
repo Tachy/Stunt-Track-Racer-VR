@@ -1,12 +1,18 @@
-# Network protocol (online 1 vs 1)
+# Network protocol (online races of 2 to 9 cars)
 
 UDP, little endian. Server: `server/` (Go). Client codec: `scripts/net/net_codec.gd`.
 Both sides are checked against the golden vectors in `server/testdata/`.
 
 ## Model
 Every client simulates its own car and sends its state 30 times per second.
-The server forwards it to the opponent and referees the race (rooms, start
-time, laps, finish order, timeouts). It runs no physics.
+The computer cars of a race are driven by the game of its *host* (at first
+the player who opened the room). The server forwards the states to the
+others and referees the race (rooms, line-up, start time, laps, order,
+timeouts). It runs no physics.
+
+Every car of a race has a *place* (slot): its index in the line-up of MATCH.
+The server takes states and events of a car only from the game that drives
+it: its player's, or the host's for a computer car.
 
 ## Packet header (10 bytes)
 
@@ -22,11 +28,11 @@ time, laps, finish order, timeouts). It runs no physics.
 
 | type | name | dir | payload |
 |---|---|---|---|
-| 1 | HELLO | C→S | u8 version (3), u8 r, u8 g, u8 b, str name |
+| 1 | HELLO | C→S | u8 version (5); any other version is refused, u8 r, u8 g, u8 b, str name |
 | 2 | WELCOME | S→C | u32 token, u32 server_ms |
 | 3 | PING | C→S | u32 client_ms |
 | 4 | PONG | S→C | u32 client_ms, u32 server_ms |
-| 5 | STATE | both | car state (below); S→C is the opponent's |
+| 5 | STATE | both | 1 to 9 × {u8 slot, car state (below)}: C→S all cars the sender drives, S→C those of one other game |
 | 6 | EVENT | both | u16 event_id, u8 event type, data (reliable) |
 | 7 | ACK | both | empty: only the header `ack` |
 | 8 | BYE | C→S | empty: leave the server |
@@ -43,39 +49,42 @@ every 100 ms.
 | event | name | dir | data |
 |---|---|---|---|
 | 1 | JOIN | C→S | u8 mode (0 quick, 1 create, 2 join), 4 bytes room code, str track, u8 rules |
-| 2 | ROOM | S→C | 4 bytes room code (waiting for an opponent) |
-| 3 | MATCH | S→C | u8 slot (0/1), str track, u8 rules, str opponent name, u8 r, g, b |
+| 2 | ROOM | S→C | 4 bytes room code, str track, u8 rules, u8 size, u8 fill, u8 host (1: you opened it), cars: the players waiting, sent to all of them whenever it changes |
+| 3 | MATCH | S→C | u8 your slot, u8 the host's slot, str track, u8 rules, cars: the line-up |
 | 4 | READY | C→S | empty: track built, cars on the crane |
 | 5 | START | S→C | u32 drop time in server ms |
-| 6 | LAP | C→S | u8 laps done, u32 race ms |
-| 7 | FINISH | C→S | u32 race ms, u32 best lap ms |
-| 8 | WRECKED | C→S | empty |
+| 6 | LAP | C→S | u8 slot, u8 laps done, u32 race ms |
+| 7 | FINISH | C→S | u8 slot, u32 race ms, u32 best lap ms |
+| 8 | WRECKED | C→S | u8 slot |
 | 9 | LEAVE | C→S | empty: retire / back to the menu |
-| 10 | OPP | S→C | u8 kind (6 lap, 7 finish, 8 wrecked, 9 left), u8 laps, u32 ms |
-| 11 | RESULT | S→C | u8 winner slot (255 = none), u8 reason |
-| 12 | ERROR | S→C | u8 code (1 room not found, 2 room full, 3 version, 4 offer gone) |
+| 10 | OPP | S→C | u8 slot, u8 kind (6 lap, 7 finish, 8 wrecked, 9 left), u8 laps, u32 ms |
+| 11 | RESULT | S→C | u8 settled, u8 n, n × u8 slot: the order, the first `settled` of them final |
+| 12 | ERROR | S→C | u8 code (1 room not found, 2 room full, 3 version, 4 offer gone, 5 room closed: the host gave up or you were not ready in time) |
 | 13 | WATCH | C→S | u8 on: 1 = send me the LOBBY list, 0 = stop |
-| 14 | LOBBY | S→C | u16 players online, u8 n (≤ 20), n × {u16 offer id, str name, u8 r, g, b, str track, u8 rules} |
-| 15 | OFFER | C→S | str track, u8 rules: an open race in the list (replaces an own one) |
-| 16 | TAKE | C→S | u16 offer id: race that open race |
+| 14 | LOBBY | S→C | u16 players online, u8 n (≤ 20), n × {u16 offer id, str name, u8 r, g, b, str track, u8 rules, u8 players, u8 size, u8 fill} |
+| 15 | OFFER | C→S | str track, u8 rules, u8 size (2–9 cars), u8 fill (1: computer drivers take the free places): an open race in the list (replaces an own one) |
+| 16 | TAKE | C→S | u16 offer id: enter the room of that open race |
 | 17 | TRACK | both | u8 part, u8 parts (≤ 16), u16 n (≤ 1000), n bytes: part of a shared track |
+| 18 | GO | C→S | u8 n, n × u8 driver: the host starts, with these computer drivers (as many as there are free places) |
+| 19 | HOST | S→C | u8 slot: the game of this player drives the computer cars from now on |
+
+`cars` = u8 n, n × {u8 driver, str name, u8 r, g, b}; driver 255 = a player,
+else an index into the computer drivers (`scripts/ai/drivers.gd`), whose name
+and colour the game knows itself.
 
 `rules` (set by whoever offers or creates the race, passed on as it comes): bit 0 super league, bit 1 flight pitch assist off.
-
-RESULT reasons: 0 finished first, 1 opponent wrecked, 2 opponent left /
-timed out, 3 both out.
 
 ### Shared tracks
 A track from the editor (id `custom/<name>`) goes along with the race: the
 client sends its name and definition (compact JSON, deflated with zlib) as
 TRACK parts right before the OFFER or JOIN (create / quick) that names it.
 The server keeps the parts with that room without reading them and sends
-them to the second player right before MATCH. That client keeps the track
+them to every other player when they enter the room. That client keeps the track
 in memory for this race only (never saved). Parts out of line, more than 16
 parts or parts over 1000 bytes drop the upload; an offer without a complete
 upload has no track along.
 
-## STATE payload (36 bytes)
+## Car state (36 bytes)
 
 | offset | type | field | scale |
 |---|---|---|---|
@@ -99,22 +108,34 @@ dropped (its index in bits 30–31) and made positive by negating the whole
 quaternion. The other three, in x-y-z-w order, lie in ±1/√2 and are stored as
 10 bits each, `round((c / (1/√2) + 1) / 2 × 1023)`, in bits 20–29, 10–19, 0–9.
 
-With the IP/UDP headers a STATE packet is 74 bytes: about 2.2 KB/s per
-direction at 30 Hz.
+With the IP/UDP headers a STATE packet of one car is 75 bytes, each further
+car adds 37: 2.2 KB/s at 30 Hz for one car, about 10 KB/s for the eight
+others of a full race.
 
 ## Room flow
 1. HELLO → WELCOME (resent every 0.5 s until answered).
 2. The menu sends WATCH and gets LOBBY: the open races of the others, oldest
    first, sent again when the list or the player count changes (at most
-   twice a second). OFFER puts an own open race in the list (ROOM answers);
-   TAKE races one of the list: both get MATCH with the track and league of
-   the offer. A TAKE on an offer no longer there gets ERROR 4. An offer goes
-   when it is taken, on LEAVE, or when its player leaves or times out.
+   twice a second). OFFER puts an own open race in the list; TAKE enters the
+   room of one of the list; everybody in the room gets ROOM. A race of two
+   starts by itself when the second player comes, a bigger one when its host
+   sends GO (from two players on): all get MATCH. In the line-up the computer
+   drivers stand in front, the players behind them in an order drawn by the
+   server (two players alone: the host first). A TAKE on an offer no longer
+   there gets ERROR 4, on a full one ERROR 2. An offer is listed while it
+   waits and has a free place. If the host leaves before the start, the
+   others get ERROR 5.
    Without the list: JOIN. Quick match pairs two waiting quick-match
    players; create returns ROOM with a 4-letter code; join with that code.
-3. Both build the race and send READY. The server sends START with a drop
-   time 3 s ahead.
-4. STATE flows both ways. LAP / FINISH / WRECKED / LEAVE go to the server,
-   which relays them as OPP to the other player.
-5. RESULT when the order is clear: the lower FINISH time wins; a wrecked or
-   departed player loses. A player silent for 5 s counts as departed.
+3. All build the race and send READY. The server sends START with a drop
+   time 3 s ahead. Who is not ready 20 s after the first one gets ERROR 5 and
+   is out.
+4. STATE flows between all games. LAP / FINISH / WRECKED / LEAVE go to the
+   server, which relays them as OPP to the others. A player silent for 5 s
+   counts as departed. If the host departs, HOST names another player, the
+   first one still racing; that game drives the computer cars on from where
+   they are.
+5. RESULT whenever more places are certain: finishers by time (final once
+   every car still driving is past that time), then the others by laps and
+   time, wrecked and departed cars last. The race ends with the last car, or
+   60 s after the last player finished or went out.

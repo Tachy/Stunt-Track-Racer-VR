@@ -1,4 +1,4 @@
-// Stunt Track Racer VR online server: relay and referee for 1-vs-1 races.
+// Stunt Track Racer VR online server: relay and referee for races of 2 to 9 cars.
 // Protocol: docs/net-protocol.md.
 //
 //	stunt-racer-server -port 27015 [-v] [-sim-latency 80ms] [-sim-loss 0.03]

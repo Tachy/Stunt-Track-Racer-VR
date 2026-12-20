@@ -83,14 +83,15 @@ At 50 % the view therefore always stays within ±45° of straight ahead, in pitc
 - **Four-speed automatic:** the force at the wheels is the engine torque times the gear ratio (about 220 kW, 505 Nm; gears last to 60, 100 and 154 km/h). It revs each gear out at full throttle, kicks down when you ask for more, shifts up early when cruising; the drive is interrupted while it shifts. Same for all cars.
 - Engine sound from a physical model of an open V8 (cross-plane firing order, eight short exhaust stubs, audible gear changes); it is computed once at the first start, which takes a few seconds. Procedural effects, retro pixel font, UI in English and German. No external assets needed.
 
-## Online (1 vs 1)
+## Online (2 to 9 cars)
 
-Two players race each other over the internet through a small server (`server/`, Go, a few MB, no physics). Each game simulates its own car and sends its state 30 times a second (36 bytes per packet, about 2.2 KB/s); the opponent's car is a full physical copy pulled toward the received state. The server pairs the next two players looking for a race, sets the common drop time and decides the winner. Protocol: `docs/net-protocol.md`.
+Two to nine cars race each other over the internet, players and computer drivers mixed, through a small server (`server/`, Go, a few MB, no physics). Each game simulates its own car and sends its state 30 times a second (about 2.2 KB/s per car); the others' cars are full physical copies pulled toward the received state. The computer cars are driven by the game of the host, the player who offered the race; if the host leaves, another player's game drives them on. The server sets the line-up and the common drop time and decides the order. Protocol: `docs/net-protocol.md`.
 
 - Name, car colour and server address are set in the MULTIPLAYER menu (typed on the keyboard, or letter by letter with the wheel). The address is `host` or `host:port`; the port defaults to 27015. The server itself needs no configuration.
 - **Finding each other:** the game signs in to the server when it starts and tells you in the menus, in the editor and while you race the computer when a player comes online or offers a race. *Multiplayer → Settings → Online notices: Off* signs in only in the MULTIPLAYER menu.
 - Run the server: `go run ./server -v` (in `server/`), or `docker build -t stunt-racer-server server/` and `docker run -d -p 27015:27015/udp stunt-racer-server`, or the systemd unit in `server/deploy/`. Only UDP port 27015 needs to be open. Step by step: `docs/server-install.md`.
-- Test without the menu: `-- --track=camel_back --online=127.0.0.1:27015 --name=ANN --autopilot` in two instances (no `--fixed-fps`: the network needs real time). `-sim-latency 80ms -sim-loss 0.03` on the server simulates a bad line; `go test ./...` in `server/` tests the server.
+- **Offering a race:** choose the track, the number of cars and whether computer drivers take the free places. The others find it under *Open races* with the places taken (`3/9`) and wait in the room; the host starts once at least one other player is there. A race of two starts by itself. Who finishes sees the ranking fill up and may leave.
+- Test without the menu: `-- --track=camel_back --online=127.0.0.1:27015 --name=ANN --autopilot` in two instances (no `--fixed-fps`: the network needs real time). `-sim-latency 80ms -sim-loss 0.03` on the server simulates a bad line; `go test ./...` in `server/` tests the server. A field: `--offer --cars=9 --players=3` in the first (starts with three players; `--no-computers` leaves the free places empty), `--take` in the others.
 
 ## Development / tests
 

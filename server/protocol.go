@@ -12,11 +12,13 @@ import (
 
 const (
 	Magic      = 0xB1
-	Version    = 4
+	Version    = 5
 	MaxOffers  = 20 // entries in one LOBBY
 	HeaderSize = 10
 	StateSize  = 36
 	MaxStr     = 32
+	MaxCars    = 9   // places in a room
+	Human      = 255 // Car.Driver of a car driven by a player
 	// A shared track goes in TRACK events of at most MaxTrackPart bytes,
 	// at most MaxTrackParts of them.
 	MaxTrackPart  = 1000
@@ -61,6 +63,8 @@ const (
 	EvOffer   = 15
 	EvTake    = 16
 	EvTrack   = 17
+	EvGo      = 18
+	EvHost    = 19
 )
 
 const (
@@ -74,14 +78,7 @@ const (
 	ErrRoomFull     = 2
 	ErrVersion      = 3
 	ErrOfferGone    = 4
-)
-
-const (
-	ReasonFinished   = 0
-	ReasonOppWrecked = 1
-	ReasonOppLeft    = 2
-	ReasonBothOut    = 3
-	NoWinner         = 255
+	ErrRoomClosed   = 5
 )
 
 var errShort = errors.New("short packet")
@@ -341,6 +338,30 @@ func DecodeState(p []byte) (CarState, error) {
 	return s, r.Err
 }
 
+// SlotState is one entry of a STATE packet: a car's place and its state as
+// it came (StateSize bytes).
+type SlotState struct {
+	Slot byte
+	Raw  []byte
+}
+
+func SplitStates(p []byte) []SlotState {
+	var out []SlotState
+	for len(p) >= 1+StateSize && len(out) < MaxCars {
+		out = append(out, SlotState{Slot: p[0], Raw: p[1 : 1+StateSize]})
+		p = p[1+StateSize:]
+	}
+	return out
+}
+
+func JoinStates(list []SlotState) []byte {
+	var out []byte
+	for _, s := range list {
+		out = append(append(out, s.Slot), s.Raw...)
+	}
+	return out
+}
+
 func (s CarState) Speed() float64 {
 	return math.Sqrt(s.Vel[0]*s.Vel[0] + s.Vel[1]*s.Vel[1] + s.Vel[2]*s.Vel[2])
 }
@@ -374,6 +395,18 @@ type Offer struct {
 	Color [3]byte
 	Track string
 	Rules byte
+	// Players of Size places are taken; Fill: computer drivers take the rest
+	Players byte
+	Size    byte
+	Fill    bool
+}
+
+// Car is one place in the line-up (MATCH), its index the place on the grid:
+// a player (Driver == Human) or a computer driver. In ROOM: a player waiting.
+type Car struct {
+	Driver byte
+	Name   string
+	Color  [3]byte
 }
 
 // Event is one reliable message: id, kind and its fields (only those of the kind).
@@ -385,10 +418,18 @@ type Event struct {
 	Code  string
 	Track string
 	Rules byte // RuleSuper | RuleNoPitchAssist: set by whoever offers the race
-	// MATCH
-	Slot     byte
-	OppName  string
-	OppColor [3]byte
+	// ROOM / OFFER
+	Size byte
+	Fill bool
+	Host bool // ROOM: the receiver opened the room
+	// ROOM / MATCH
+	Cars []Car
+	// MATCH: the receiver's place; LAP / FINISH / WRECKED / OPP: the car's
+	Slot byte
+	// MATCH / HOST: the place of the player whose game drives the computer cars
+	HostSlot byte
+	// GO
+	Drivers []byte
 	// START
 	DropMs uint32
 	// LAP / FINISH / OPP
@@ -396,10 +437,12 @@ type Event struct {
 	Ms     uint32
 	BestMs uint32
 	What   byte
-	// RESULT / ERROR
-	Winner byte
-	Reason byte
-	ErrNo  byte
+	// RESULT: the places of the grid in the order of the race; the first
+	// Settled of them are final
+	Order   []byte
+	Settled byte
+	// ERROR
+	ErrNo byte
 	// WATCH / LOBBY / TAKE
 	On      bool
 	Online  uint16
@@ -409,6 +452,24 @@ type Event struct {
 	Part  byte
 	Parts byte
 	Data  []byte
+}
+
+func writeCars(w *Writer, cars []Car) {
+	w.U8(byte(len(cars)))
+	for _, c := range cars {
+		w.U8(c.Driver)
+		w.Str(c.Name)
+		w.Color(c.Color)
+	}
+}
+
+func readCars(r *Reader) []Car {
+	var out []Car
+	n := int(r.U8())
+	for i := 0; i < n && r.Err == nil; i++ {
+		out = append(out, Car{Driver: r.U8(), Name: r.Str(), Color: r.Color()})
+	}
+	return out
 }
 
 func b2u(b bool) byte {
@@ -430,27 +491,44 @@ func EncodeEvent(e Event) []byte {
 		w.U8(e.Rules)
 	case EvRoom:
 		w.Code(e.Code)
-	case EvMatch:
-		w.U8(e.Slot)
 		w.Str(e.Track)
 		w.U8(e.Rules)
-		w.Str(e.OppName)
-		w.Color(e.OppColor)
+		w.U8(e.Size)
+		w.U8(b2u(e.Fill))
+		w.U8(b2u(e.Host))
+		writeCars(&w, e.Cars)
+	case EvMatch:
+		w.U8(e.Slot)
+		w.U8(e.HostSlot)
+		w.Str(e.Track)
+		w.U8(e.Rules)
+		writeCars(&w, e.Cars)
+	case EvGo:
+		w.U8(byte(len(e.Drivers)))
+		w.B = append(w.B, e.Drivers...)
+	case EvHost:
+		w.U8(e.HostSlot)
+	case EvWrecked:
+		w.U8(e.Slot)
 	case EvStart:
 		w.U32(e.DropMs)
 	case EvLap:
+		w.U8(e.Slot)
 		w.U8(e.Laps)
 		w.U32(e.Ms)
 	case EvFinish:
+		w.U8(e.Slot)
 		w.U32(e.Ms)
 		w.U32(e.BestMs)
 	case EvOpp:
+		w.U8(e.Slot)
 		w.U8(e.What)
 		w.U8(e.Laps)
 		w.U32(e.Ms)
 	case EvResult:
-		w.U8(e.Winner)
-		w.U8(e.Reason)
+		w.U8(e.Settled)
+		w.U8(byte(len(e.Order)))
+		w.B = append(w.B, e.Order...)
 	case EvError:
 		w.U8(e.ErrNo)
 	case EvWatch:
@@ -465,10 +543,15 @@ func EncodeEvent(e Event) []byte {
 			w.Color(o.Color)
 			w.Str(o.Track)
 			w.U8(o.Rules)
+			w.U8(o.Players)
+			w.U8(o.Size)
+			w.U8(b2u(o.Fill))
 		}
 	case EvOffer:
 		w.Str(e.Track)
 		w.U8(e.Rules)
+		w.U8(e.Size)
+		w.U8(b2u(e.Fill))
 	case EvTake:
 		w.U16(e.OfferID)
 	case EvTrack:
@@ -491,27 +574,42 @@ func DecodeEvent(p []byte) (Event, error) {
 		e.Rules = r.U8()
 	case EvRoom:
 		e.Code = r.Code()
-	case EvMatch:
-		e.Slot = r.U8()
 		e.Track = r.Str()
 		e.Rules = r.U8()
-		e.OppName = r.Str()
-		e.OppColor = r.Color()
+		e.Size = r.U8()
+		e.Fill = r.U8() != 0
+		e.Host = r.U8() != 0
+		e.Cars = readCars(&r)
+	case EvMatch:
+		e.Slot = r.U8()
+		e.HostSlot = r.U8()
+		e.Track = r.Str()
+		e.Rules = r.U8()
+		e.Cars = readCars(&r)
+	case EvGo:
+		e.Drivers = append([]byte{}, r.take(int(r.U8()))...)
+	case EvHost:
+		e.HostSlot = r.U8()
+	case EvWrecked:
+		e.Slot = r.U8()
 	case EvStart:
 		e.DropMs = r.U32()
 	case EvLap:
+		e.Slot = r.U8()
 		e.Laps = r.U8()
 		e.Ms = r.U32()
 	case EvFinish:
+		e.Slot = r.U8()
 		e.Ms = r.U32()
 		e.BestMs = r.U32()
 	case EvOpp:
+		e.Slot = r.U8()
 		e.What = r.U8()
 		e.Laps = r.U8()
 		e.Ms = r.U32()
 	case EvResult:
-		e.Winner = r.U8()
-		e.Reason = r.U8()
+		e.Settled = r.U8()
+		e.Order = append([]byte{}, r.take(int(r.U8()))...)
 	case EvError:
 		e.ErrNo = r.U8()
 	case EvWatch:
@@ -520,11 +618,14 @@ func DecodeEvent(p []byte) (Event, error) {
 		e.Online = r.U16()
 		n := int(r.U8())
 		for i := 0; i < n && r.Err == nil; i++ {
-			e.Offers = append(e.Offers, Offer{ID: r.U16(), Name: r.Str(), Color: r.Color(), Track: r.Str(), Rules: r.U8()})
+			e.Offers = append(e.Offers, Offer{ID: r.U16(), Name: r.Str(), Color: r.Color(), Track: r.Str(), Rules: r.U8(),
+				Players: r.U8(), Size: r.U8(), Fill: r.U8() != 0})
 		}
 	case EvOffer:
 		e.Track = r.Str()
 		e.Rules = r.U8()
+		e.Size = r.U8()
+		e.Fill = r.U8() != 0
 	case EvTake:
 		e.OfferID = r.U16()
 	case EvTrack:

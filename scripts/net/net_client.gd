@@ -4,13 +4,15 @@ extends Node
 ## connect_to(). Protocol: docs/net-protocol.md, encoding: NetCodec.
 
 signal welcomed
-signal room_created(code: String)
+signal room_changed                       # room
+signal room_closed                        # the host gave up, or we were too slow
 signal lobby_changed                      # players_online / offers
-signal matched(info: Dictionary)          # {slot, track, super, opp_name, opp_color}
+signal matched(info: Dictionary)          # {slot, host, track, super, pitch_assist, cars}
                                           # (a shared track: track = TrackLibrary.SHARED_ID)
 signal start_at(server_s: float)          # drop time on the server clock
-signal opponent_event(what: int, laps: int, race_s: float)
-signal result_received(winner: int, reason: int)
+signal opponent_event(slot: int, what: int, laps: int, race_s: float)
+signal host_changed(slot: int)
+signal result_received(order: Array, settled: int)
 signal failed(code: int)                  # NetCodec ERROR codes
 signal disconnected(reason: String)
 
@@ -25,16 +27,16 @@ var status := "offline"
 var token := 0
 var slot := -1
 var match_info := {}
+## The waiting room we are in (NetCodec EV_ROOM), {} outside.
+var room := {}
 ## Round trip time (s), from the PING/PONG with the shortest time.
 var rtt := 0.0
-## Latest opponent car state (NetCodec.decode_state) and when it came.
-var opp_state := {}
-var opp_state_ms := 0
-## Server clock (s) when the latest opponent state arrived.
-var opp_state_server_s := 0.0
-var opp_states_received := 0
+## Latest states of the others' cars by their place: {state
+## (NetCodec.decode_state), ms, server_s (server clock when it came)}.
+var states := {}
+var states_received := 0
 ## LOBBY (while watching): players on the server and the open races
-## [{id, name, color, track, super}], oldest first.
+## [{id, name, color, track, super, players, size, fill}], oldest first.
 var players_online := 0
 var offers: Array = []
 
@@ -43,7 +45,7 @@ var _seq := 0
 var _in_ack := 0          # last reliable event handled in order
 var _out_id := 0
 var _out: Array = []      # [{id, payload, sent}]
-var _opp_seq := -1
+var _state_seq := {}      # place -> its newest packet
 var _player_name := ""
 var _color := Color.WHITE
 var _hello_t := 0.0
@@ -54,6 +56,7 @@ var _offset_ms := 0.0     # server_ms - local ms
 var _watching := false
 var _lookup := IP.RESOLVER_INVALID_ID     # host name being looked up
 var _lookup_port := 0
+var _wants_room := false  # else a ROOM or MATCH is from one we have left
 var _track_in: Array = [] # TRACK parts received for the next MATCH
 
 
@@ -144,6 +147,7 @@ func disconnect_from() -> void:
 	token = 0
 	slot = -1
 	match_info = {}
+	room = {}
 	_seq = 0
 	_in_ack = 0
 	_out_id = 0
@@ -156,9 +160,9 @@ func disconnect_from() -> void:
 
 func _reset_race() -> void:
 	_track_in = []
-	opp_state = {}
-	opp_states_received = 0
-	_opp_seq = -1
+	states = {}
+	states_received = 0
+	_state_seq = {}
 
 
 # --- requests ------------------------------------------------------------------------
@@ -166,6 +170,8 @@ func _reset_race() -> void:
 func join(mode: int, code: String, track: String, super_league: bool, pitch_assist := true) -> void:
 	slot = -1
 	match_info = {}
+	room = {}
+	_wants_room = true
 	_reset_race()
 	if mode != NetCodec.JOIN_CODE:
 		_send_track(track)
@@ -188,36 +194,46 @@ func watch(on: bool) -> void:
 ## Puts an open race on the track into the LOBBY list (replaces one of our own).
 ## A track from the editor goes along: the one who takes the race gets it.
 ## Its rules (super league, pitch assist) are ours: they hold for both.
-func offer(track: String, super_league: bool, pitch_assist := true) -> void:
+## size: cars in the race; fill: computer drivers take the free places.
+func offer(track: String, super_league: bool, pitch_assist := true, size := 2, fill := false) -> void:
 	slot = -1
 	match_info = {}
+	room = {}
+	_wants_room = true
 	_reset_race()
 	_send_track(track)
-	_event(NetCodec.EV_OFFER, NetCodec.ev_offer(track, super_league, pitch_assist))
+	_event(NetCodec.EV_OFFER, NetCodec.ev_offer(track, super_league, pitch_assist, size, fill))
 
 
-## Accepts the open race offer_id of another player: MATCH follows (or ERROR).
+## Joins the open race offer_id of another player: ROOM follows (or ERROR).
 func take(offer_id: int) -> void:
 	slot = -1
 	match_info = {}
+	room = {}
+	_wants_room = true
 	_reset_race()
 	_event(NetCodec.EV_TAKE, NetCodec.ev_take(offer_id))
+
+
+## Starts our race (with at least one other player in the room).
+func go(drivers: Array) -> void:
+	_event(NetCodec.EV_GO, NetCodec.ev_go(drivers))
 
 
 func send_ready() -> void:
 	_event(NetCodec.EV_READY)
 
 
-func send_lap(laps: int, race_s: float) -> void:
-	_event(NetCodec.EV_LAP, NetCodec.ev_lap(laps, race_s))
+func send_lap(car: int, laps: int, race_s: float) -> void:
+	_event(NetCodec.EV_LAP, NetCodec.ev_lap(car, laps, race_s))
 
 
-func send_finish(race_s: float, best_s: float) -> void:
-	_event(NetCodec.EV_FINISH, NetCodec.ev_finish(race_s, best_s))
+func send_finish(car: int, race_s: float, best_s: float) -> void:
+	_event(NetCodec.EV_FINISH, NetCodec.ev_finish(car, race_s, best_s))
 
 
-func send_wrecked() -> void:
-	_event(NetCodec.EV_WRECKED)
+func send_wrecked(car: int) -> void:
+	_event(NetCodec.EV_WRECKED, NetCodec.ev_wrecked(car))
 
 
 ## Leaves the current room (retire / back to the menu); stays connected.
@@ -226,12 +242,15 @@ func leave() -> void:
 		_event(NetCodec.EV_LEAVE)
 	slot = -1
 	match_info = {}
+	room = {}
+	_wants_room = false
 	_reset_race()
 
 
-func send_state(s: Dictionary) -> void:
+## The states of the cars we drive: {place: RemoteDriver.capture()}.
+func send_states(s: Dictionary) -> void:
 	if is_online():
-		_send(NetCodec.STATE, NetCodec.encode_state(s))
+		_send(NetCodec.STATE, NetCodec.encode_states(s))
 
 
 ## A track from the editor goes to the server in TRACK parts before the
@@ -340,14 +359,13 @@ func _receive(data: PackedByteArray) -> void:
 		NetCodec.PONG:
 			_clock_sample(NetCodec.decode_pong(b))
 		NetCodec.STATE:
-			if _opp_seq < 0 or NetCodec.seq_newer(h["seq"], _opp_seq):
-				var s := NetCodec.decode_state(b)
-				if not s.is_empty():
-					_opp_seq = h["seq"]
-					opp_state = s
-					opp_state_ms = local_ms()
-					opp_state_server_s = server_time()
-					opp_states_received += 1
+			# (the sequence number is the server's: one for all senders)
+			var got := NetCodec.decode_states(b)
+			for k in got:
+				if not _state_seq.has(k) or NetCodec.seq_newer(h["seq"], _state_seq[k]):
+					_state_seq[k] = h["seq"]
+					states[k] = {"state": got[k], "ms": local_ms(), "server_s": server_time()}
+			states_received += 1
 		NetCodec.EVENT:
 			var e := NetCodec.decode_event(b)
 			if not e.is_empty() and e["id"] == ((_in_ack + 1) & 0xFFFF):
@@ -380,18 +398,24 @@ func _clock_sample(p: Dictionary) -> void:
 func _handle_event(e: Dictionary) -> void:
 	match e["kind"]:
 		NetCodec.EV_ROOM:
-			print("[Net] room %s, waiting for an opponent" % e["code"])
-			room_created.emit(e["code"])
+			if not _wants_room:
+				return
+			print("[Net] room %s: %d of %d" % [e["code"], e["cars"].size(), e["size"]])
+			room = e
+			room_changed.emit()
 		NetCodec.EV_TRACK:
 			if e["part"] == 0:
 				_track_in = []
 			if e["part"] == _track_in.size():
 				_track_in.append(e)
 		NetCodec.EV_MATCH:
-			if e["slot"] == 1 and TrackLibrary.is_custom(e["track"]):
+			if not _wants_room:
+				return
+			if not room.get("host", false) and TrackLibrary.is_custom(e["track"]):
 				var id := _install_track()
 				_track_in = []
 				if id == "":
+					room = {}
 					push_warning("[Net] the shared track %s did not arrive" % e["track"])
 					_event(NetCodec.EV_LEAVE)
 					failed.emit(NetCodec.ERR_NO_TRACK)
@@ -400,7 +424,8 @@ func _handle_event(e: Dictionary) -> void:
 				e["track"] = id
 			slot = e["slot"]
 			match_info = e
-			print("[Net] match: slot %d vs %s on %s" % [slot, e["opp_name"], e["track"]])
+			room = {}
+			print("[Net] match: place %d of %d on %s" % [slot, e["cars"].size(), e["track"]])
 			matched.emit(e)
 		NetCodec.EV_LOBBY:
 			players_online = e["online"]
@@ -409,9 +434,14 @@ func _handle_event(e: Dictionary) -> void:
 		NetCodec.EV_START:
 			start_at.emit(e["drop_ms"] / 1000.0)
 		NetCodec.EV_OPP:
-			opponent_event.emit(e["what"], e["laps"], e["ms"] / 1000.0)
+			opponent_event.emit(e["slot"], e["what"], e["laps"], e["ms"] / 1000.0)
 		NetCodec.EV_RESULT:
-			result_received.emit(e["winner"], e["reason"])
+			result_received.emit(e["order"], e["settled"])
+		NetCodec.EV_HOST:
+			host_changed.emit(e["host"])
 		NetCodec.EV_ERROR:
 			print("[Net] error %d" % e["code"])
+			if e["code"] == NetCodec.ERR_ROOM_CLOSED:
+				room = {}
+				room_closed.emit()
 			failed.emit(e["code"])
