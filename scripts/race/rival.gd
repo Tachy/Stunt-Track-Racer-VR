@@ -148,7 +148,8 @@ func _lift() -> void:
 
 
 func _on_lap() -> void:
-	print("[Race] opponent lap %d: %s (%s)" % [tracker.laps_done(), Dashboard.fmt_time(tracker.last_lap), shown_name()])
+	if race.opp or PlayerCar.debug:     # (a line on the console can take 10 ms)
+		print("[Race] opponent lap %d: %s (%s)" % [tracker.laps_done(), Dashboard.fmt_time(tracker.last_lap), shown_name()])
 	if tracker.laps_done() >= Race.LAPS and not ai.finished:
 		ai.finished = true
 		state = "finished"

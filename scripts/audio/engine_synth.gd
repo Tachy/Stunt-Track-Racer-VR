@@ -51,6 +51,7 @@ var _rate := RATE
 var _player: Node
 var _playback: AudioStreamGeneratorPlayback
 var _propagation: SoundPropagation
+var _job := SynthJob.new()
 
 
 func setup(positional: bool, volume_db := 0.0) -> EngineSynth:
@@ -89,16 +90,25 @@ func _process(_delta: float) -> void:
 	var frames := _playback.get_frames_available()
 	if frames <= 0:
 		return
+	_job.run(_compute.bind(_playback, frames, global_position, _listener()))
+
+
+func _exit_tree() -> void:
+	_job.finish()
+
+
+## On a worker thread: the next samples as heard by the listener.
+func _compute(playback: AudioStreamGeneratorPlayback, frames: int, source: Vector3, listener: Vector3) -> void:
 	var out := generate(frames)
 	if _propagation:
 		var mono := PackedFloat32Array()
 		mono.resize(frames)
 		for i in frames:
 			mono[i] = (out[i].x + out[i].y) * 0.5
-		mono = _propagation.process(mono, global_position, _listener())
+		mono = _propagation.process(mono, source, listener)
 		for i in frames:
 			out[i] = Vector2(mono[i], mono[i])
-	_playback.push_buffer(out)
+	playback.push_buffer(out)
 
 
 func _listener() -> Vector3:

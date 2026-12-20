@@ -36,7 +36,7 @@ var _chosen_at := 0.0
 var _shared_for := -1          # laps to go when the boost was last shared out
 var lat_target := 0.0
 var _must := PackedFloat32Array()        # speed the next jump takes, see _plan_run_ups()
-var _stunts := PackedFloat32Array()      # _stunt_ahead() of each sample
+var _stunts := PackedFloat32Array()      # metres to the next jump, loop or corkscrew (0: in it)
 
 const START_TIME := 12.0      # s: by then the standing start is over
 const CHOOSE_EVERY := 3.0     # s
@@ -105,7 +105,7 @@ func compute(dt: float, other: CarTracker, traffic: Array[CarTracker] = [], has_
 	var side_by_side := absf(gap) <= 6.0 and other != null
 	var stunt_ahead := INF
 	if has_field:
-		stunt_ahead = _stunt_ahead(tracker.idx)
+		stunt_ahead = _stunts[tracker.idx]
 		var around := _around(traffic)
 		var move := Traffic.decide(v, tracker.lateral(), -3.0 if "edge" in flags else 0.0, target, stunt_ahead,
 			minf(MAX_LAT, path.half_width[tracker.idx] - 1.5), around, "push" in flags)
@@ -246,18 +246,17 @@ func _tease(lane: float, around: Array) -> float:
 	return clampf(near["lat"], -max_lat, max_lat)
 
 
-## Metres from sample i to the next jump, loop or corkscrew (0: in it).
-func _stunt_ahead(i: int) -> float:
-	if _stunts.is_empty():
-		_stunts.resize(path.n)
-		var flight := _flights()
-		var d := INF
-		for k in path.n * 2:
-			var j := (2 * path.n - 1 - k) % path.n
-			d = 0.0 if path.loop_mask[j] == 1 or flight[j] == 1 else d + TrackPath.STEP
-			_stunts[j] = d
-		_plan_run_ups(flight)
-	return _stunts[i]
+## Plans the jumps and loops ahead of each sample, for driving in a field.
+## Takes some milliseconds: while the race is being built, not at the drop.
+func prepare_field() -> void:
+	_stunts.resize(path.n)
+	var flight := _flights()
+	var d := INF
+	for k in path.n * 2:
+		var j := (2 * path.n - 1 - k) % path.n
+		d = 0.0 if path.loop_mask[j] == 1 or flight[j] == 1 else d + TrackPath.STEP
+		_stunts[j] = d
+	_plan_run_ups(flight)
 
 
 ## 1 at the samples between the take-off and the landing of a jump.

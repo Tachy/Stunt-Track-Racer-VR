@@ -244,6 +244,7 @@ func _ready() -> void:
 			_crane_lift(rv.car, rv.crane, _grid[k][0], _grid[k][1], 1.0)
 			rv.car.collision_layer = 0
 			rv.drive(profile, floors, _grid[k][1])
+			rv.ai.prepare_field()
 		car.collision_layer = 0
 
 	_crane_lift(car, crane, start_s, lat, 1.0)
@@ -254,6 +255,8 @@ func _ready() -> void:
 		_trackers.append(rv.tracker)
 	if autopilot:
 		_ap = AiDriver.new(ptrack, profile, floors, 0.95, [])
+		if rivals.size() > 1:
+			_ap.prepare_field()
 		_ap.lat = lat
 		_ap.lat_target = lat
 	_setup_records()

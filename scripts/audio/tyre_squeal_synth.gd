@@ -45,6 +45,7 @@ var _player: Node
 var _playback: AudioStreamGeneratorPlayback
 var _voices: Array = []
 var _propagation: SoundPropagation
+var _job := SynthJob.new()
 
 
 func _init() -> void:
@@ -87,12 +88,22 @@ func _process(_delta: float) -> void:
 	var frames := _playback.get_frames_available()
 	if frames <= 0:
 		return
-	var out := generate(frames)
+	var cam := get_viewport().get_camera_3d()
+	_job.run(_compute.bind(_playback, frames, slide.duplicate(), load.duplicate(),
+			global_position, cam.global_position if cam else global_position))
+
+
+func _exit_tree() -> void:
+	_job.finish()
+
+
+## On a worker thread: the next samples as heard by the listener.
+func _compute(playback: AudioStreamGeneratorPlayback, frames: int, sliding: PackedFloat32Array, loads: PackedFloat32Array, source: Vector3, listener: Vector3) -> void:
+	var out := generate(frames, sliding, loads)
 	if _propagation:
-		var cam := get_viewport().get_camera_3d()
-		out = _propagation.process(out, global_position, cam.global_position if cam else global_position)
+		out = _propagation.process(out, source, listener)
 	for x in out:
-		_playback.push_frame(Vector2(x, x))
+		playback.push_frame(Vector2(x, x))
 
 
 ## Friction coefficient at relative sliding speed v (m/s): Stribeck - from
@@ -103,7 +114,7 @@ static func mu(v: float) -> float:
 
 ## The next `frames` samples for the current wheels (also used to render a
 ## demo offline).
-func generate(frames: int) -> PackedFloat32Array:
+func generate(frames: int, sliding := slide, loads := load) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	out.resize(frames)
 	var dt := 1.0 / RATE
@@ -111,8 +122,8 @@ func generate(frames: int) -> PackedFloat32Array:
 	var lag_a := 1.0 - exp(-dt / SLIDE_LAG)
 	for w in 4:
 		var vc: Dictionary = _voices[w]
-		var sl := 0.0 if muted else slide[w]
-		var ld := 0.0 if muted else load[w]
+		var sl := 0.0 if muted else sliding[w]
+		var ld := 0.0 if muted else loads[w]
 		var v1 := sl
 		var k1 := PULL * clampf(ld / STATIC_LOAD, 0.0, 2.0)
 		# heard only while it slides on the road

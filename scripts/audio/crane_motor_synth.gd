@@ -33,6 +33,7 @@ var muted := false
 var _player: AudioStreamPlayer3D
 var _playback: AudioStreamGeneratorPlayback
 var _voices: Array = []
+var _job := SynthJob.new()
 
 
 func setup(volume_db := 0.0) -> CraneMotorSynth:
@@ -69,8 +70,17 @@ func _process(_delta: float) -> void:
 	var frames := _playback.get_frames_available()
 	if frames <= 0:
 		return
+	_job.run(_compute.bind(_playback, frames))
+
+
+func _exit_tree() -> void:
+	_job.finish()
+
+
+## On a worker thread: the next samples.
+func _compute(playback: AudioStreamGeneratorPlayback, frames: int) -> void:
 	for x in generate(frames):
-		_playback.push_frame(Vector2(x, x))
+		playback.push_frame(Vector2(x, x))
 
 
 ## Motor turns per second at axis speed v (m/s): the wheel's turns times
