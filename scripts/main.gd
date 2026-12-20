@@ -22,8 +22,12 @@ extends Node
 ##                       --take: race the first open race in the list
 ##   --no-pitch-assist   race (or offer online) without the flight pitch assist
 ##   --name=<name>       online player name for this run
-##   --notices           sign in for the online notices in test runs too (they
-##                       do not by themselves, see _wants_notices)
+##   --notices           online notices and medal runs in test runs too (they
+##                       go without, see _is_players_game)
+##   --records=<folder>  best laps and medal times there; the autopilot's
+##                       laps count too (testing)
+##   --medal-run=<id>    the computer drives three laps and leaves its best
+##                       one as the medal time (MedalRun; with --autopilot)
 ##   --server=<host[:port]>  online server for this run (menu; not saved)
 ##   --car-photos        save close-ups of the car model, then quit
 ##   --editor[=<name>]   open the track editor, optionally a saved track (or
@@ -59,14 +63,20 @@ func _ready() -> void:
 		add_child(VrBench.new())
 	if _args.has("fps-bench"):
 		add_child(FpsBench.new())     # debug: load test, VSync off
-	if _wants_notices():
+	if _args.has("records"):
+		LapRecords.dir = _args["records"]
+	if _is_players_game():
 		add_child(OnlineNotices.new(self))
+		add_child(MedalRun.new(self))
 	if _args.has("editor"):
 		var ed: String = _args["editor"]
 		# an official or example track by its id (admin), else an own one by its file name
 		show_editor("" if ed == "1" else (ed if TrackLibrary.is_official(ed) or TrackLibrary.is_example(ed) else TrackLibrary.CUSTOM_PREFIX + ed))
 	elif _args.has("car-photos"):
 		_swap(CarPhotos.new())   # debug: close-ups of the car model, then quit
+	elif _args.has("medal-run"):
+		_start_race({"track": _args["medal-run"], "opponent": -1, "league": false, "super": _args.has("super"),
+			"holes": 0, "pitch_assist": true})
 	elif _args.has("online"):
 		_start_online()
 	elif _args.has("track"):
@@ -99,16 +109,21 @@ func _process(delta: float) -> void:
 			_shots_taken += 1
 			var file := "auto.png" if times.size() == 1 else "auto_%d.png" % _shots_taken
 			XrManager.save_screenshot("user://screenshots/" + file)
+	if _args.has("medal-run") and current is Race:
+		# far too slow: what it has got by now (0: it does not manage the track)
+		var r: Race = current
+		if r.ptrack and _elapsed > r.path.total_length * Race.LAPS / MEDAL_RUN_SPEED + 60.0:
+			_end_medal_run(r.ptrack.best_lap)
 	if _args.has("quit-after") and _elapsed >= float(_args["quit-after"]):
 		_report_and_quit()
 
 
-## Signed in to the race server from the start on (OnlineNotices): a player's
-## game, no test run.
-func _wants_notices() -> bool:
+## No test run: signed in to the race server from the start on
+## (OnlineNotices), medal times driven in the background (MedalRun).
+func _is_players_game() -> bool:
 	if _args.has("notices"):
 		return true
-	for a in ["online", "autopilot", "quit-after", "screenshot", "car-photos", "vr-bench", "fps-bench"]:
+	for a in ["online", "autopilot", "medal-run", "quit-after", "screenshot", "car-photos", "vr-bench", "fps-bench"]:
 		if _args.has(a):
 			return false
 	return DisplayServer.get_name() != "headless"
@@ -144,6 +159,17 @@ func _report_and_quit() -> void:
 			("%s laps=%d crack=%.2f best=%s" % [r.opp_state, r.opp_track.laps_done(), r.opp_car.damage.crack, Dashboard.fmt_time(r.opp_track.best_lap)]) if r.opp_car else "-"])
 		print("[Main] wheel check: rolled on radius %.1f m vs driven on ground %.1f m (%.2f %%)" % [r.car.rolled_distance, r._ground_dist, 100.0 * (r.car.rolled_distance - r._ground_dist) / maxf(r._ground_dist, 1.0)])
 	Sfx.silence()
+	get_tree().quit()
+
+
+## Slowest average speed (m/s) of a medal run.
+const MEDAL_RUN_SPEED := 10.0
+
+
+func _end_medal_run(best: float) -> void:
+	var r: Race = current
+	LapRecords.save_gold(r.def, _args.has("super"), maxf(best, 0.0))
+	print("[Medal] %s %.3f" % [_args["medal-run"], maxf(best, 0.0)])
 	get_tree().quit()
 
 
@@ -183,6 +209,9 @@ func _start_race(req: Dictionary) -> void:
 
 func _on_race_finished(result: Dictionary) -> void:
 	print("[Main] race finished: ", result)
+	if _args.has("medal-run"):
+		_end_medal_run(result.get("player_best", -1.0))
+		return
 	if GameState.request.has("from_editor"):
 		show_editor(GameState.request["from_editor"])   # test drive: back to the editor
 		return

@@ -77,6 +77,7 @@ Bei 50 % bleibt der Blick so immer innerhalb von ±45° zur Geradeaussicht, in N
 - **Erhöhte Strecken ohne Leitplanken.** Wer herunterfällt, wird vom **Kran** zurückgesetzt. Auch der Start erfolgt am Kran („DROP START“).
 - **Schaden:** Ein Riss wandert über den Überrollbügel, schwere Treffer schlagen Löcher. Die Löcher bleiben die ganze Saison und verstärken weiteren Schaden. Ist der Riss voll, ist der Wagen Schrott.
 - **Boost**, begrenzt pro Rennen. 3 Runden, 1 gegen 1. Gegner-KI mit 11 Fahrern und deren Eigenheiten (drängeln, blockieren, am Rand fahren, Wheelies). Sie halten den Boost für ihre Sprünge in allen Runden zurück und setzen den Rest beim Start und am Anfang langer Geraden ein. Die Ankunft an einer Zugbrücke passen sie ab, wenn etwas Lupfen oder Beeilen reicht, damit sie unten ist.
+- **Bestzeiten, Geist und Medaillen:** Deine beste Runde auf jeder Strecke wird gespeichert, egal in welcher Art Rennen. In der Übungsfahrt ohne Gegner fährt sie als durchsichtiges Auto mit, und das Armaturenbrett zeigt den Abstand dazu (*Geist: Aus* schaltet es ab). Gold heißt: so schnell wie die beste Runde des Computers, Silber 5 % und Bronze 15 % langsamer. Für selbst gebaute Strecken fährt der Computer seine Runden unsichtbar im Hintergrund, sobald du sie das erste Mal in der Übungsfahrt auswählst (je nach Länge 10 Sekunden bis eine Minute). Wer den Verlauf einer Strecke ändert, setzt ihre Bestzeit zurück, Umbenennen nicht; das Auto der Super League hat eigene Zeiten.
 - **Liga** mit 4 Divisionen à 3 Fahrer, Auf- und Abstieg. Nach dem Sieg in Division 1 folgt die Super League.
 - **Viergang-Automatik:** Die Kraft an den Rädern ist Motormoment mal Übersetzung (etwa 220 kW, 505 Nm; die Gänge reichen bis 60, 100 und 154 km/h). Sie dreht bei Vollgas die Gänge aus, schaltet bei mehr Gas zurück (Kickdown) und beim Dahinrollen früh hoch; beim Schalten ist der Schub kurz unterbrochen. Gilt für alle Autos.
 - Motorsound aus einem physikalischen Modell eines offenen V8 (Crossplane-Zündfolge, acht kurze Auspuffstutzen, hörbare Gangwechsel); er wird beim ersten Start einmalig in wenigen Sekunden berechnet. Prozedurale Effekte, Retro-Pixelschrift. Oberfläche auf Englisch und Deutsch. Es werden keine externen Assets benötigt.
@@ -98,6 +99,8 @@ set G="<Pfad>\Godot_v4.7.2-stable_win64_console.exe"
 %G% --headless --xr-mode off --path . --script res://tests/run_tests.gd
 %G% --headless --xr-mode off --fixed-fps 120 --path . -- --track=ski_flyer --opponent=5 --autopilot --debug --quit-after=200
 ```
+
+Medaillenzeiten der mitgelieferten Strecken: Nach einer Änderung an einer Strecke (oder an der Fahrphysik) `%G% --headless --xr-mode off --path . --script res://tools/medal_times.gd` ausführen (hat sich eine Strecke geändert, schlägt bis dahin ein Test fehl).
 
 Kommandozeilen-Optionen stehen nach `--`, siehe `scripts/main.gd`: `--track=<id>`, `--opponent=<0..10>`, `--super`, `--autopilot`, `--no-xr`, `--menu=<screen>`, `--joydump`, `--debug`, `--chase` (Kamera hinter dem Auto), `--fps`, `--vr-bench`, `--render-scale=<x>`, `--screenshot=<s>`, `--quit-after=<s>`, `--lang=<en|de>`, `--online=<host[:port]>`, `--name=<name>`, `--car-photos`.
 

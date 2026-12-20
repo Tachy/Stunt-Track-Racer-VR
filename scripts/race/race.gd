@@ -118,6 +118,17 @@ var _view_wall := ""
 var _held_xf := Transform3D()
 var _rng := RandomNumberGenerator.new()
 var _pause_panel: Panel3D
+# best laps (LapRecords): every lap is recorded, a better one saved; in
+# practice without an opponent the best one drives along
+var _keep_laps := false
+var _lap_drive := LapDrive.new()
+var _best := {}               # {time, assist, drive}
+var _gold := -1.0
+var _medal := 0
+var _ghost: GhostCar
+var _lap_from := 0.0          # progress and place on the lap at its start
+var _lap_from_s := 0.0
+var _save_task := -1
 var _pause_sel := 0
 var _banner_text := ""
 var _ap: AiDriver
@@ -262,6 +273,7 @@ func _ready() -> void:
 		_ap = AiDriver.new(ptrack, profile, floors, 0.95, [])
 		_ap.lat = lat
 		_ap.lat_target = lat
+	_setup_records()
 	state = "hold"
 	state_time = 0.0
 
@@ -280,7 +292,68 @@ func _ready() -> void:
 	print("[Race] %s vs %s (super=%s, pitch assist=%s%s)" % [def["name"], opp_driver.get("name", "-"), super_league, car.pitch_assist, ", online" if online else ""])
 
 
+## Best laps count in every race of the player over the whole lap - not the
+## autopilot's (but with --records: testing), not a test drive from the
+## middle, not on the lent track of an online opponent.
+func _setup_records() -> void:
+	var testing := false
+	for a in OS.get_cmdline_user_args():
+		testing = testing or a.begins_with("--records")
+		if a.begins_with("--medal-run"):
+			return
+	if (autopilot and not testing) or req.has("start_x") or req["track"] == TrackLibrary.SHARED_ID:
+		return
+	_keep_laps = true
+	_best = LapRecords.load_best(req["track"], def, req.get("super", false))
+	_gold = LapRecords.gold_time(req["track"], def, req.get("super", false))
+	_medal = LapRecords.medal(_best.get("time", -1.0), _gold)
+	if opp_car == null and Settings.ghost:
+		_ghost = GhostCar.new(path, Palette.PLAYER_BODY, tuning.suspension_rest)
+		add_child(_ghost)
+
+
+## A lap begins (at the drop, then over the line): recorded from here on, and
+## the ghost starts.
+func _begin_lap() -> void:
+	_lap_drive = LapDrive.new()
+	_lap_from = ptrack.progress
+	_lap_from_s = path.delta_s(0.0, ptrack.s)
+	if _keep_laps:
+		_record_lap()
+	if _ghost:
+		_ghost.restart(_best.get("drive"))
+
+
+func _record_lap() -> void:
+	_lap_drive.add(RemoteDriver.capture(car, race_time - ptrack.lap_start, state))
+
+
+## The lap just driven is kept if it is the best one so far. Returns what to
+## tell about it ("" = nothing).
+func _keep_lap(time: float) -> String:
+	if not _keep_laps or (not _best.is_empty() and time >= float(_best["time"])):
+		return ""
+	_lap_drive.add(RemoteDriver.capture(car, time, state))
+	_best = {"time": time, "assist": car.pitch_assist, "drive": _lap_drive}
+	# in a worker: packing and writing it must not hold up a frame
+	_wait_saved()
+	_save_task = WorkerThreadPool.add_task(LapRecords.save_best.bind(req["track"], def, req.get("super", false),
+		time, car.pitch_assist, _lap_drive))
+	var was := _medal
+	_medal = LapRecords.medal(time, _gold)
+	if _medal > was:
+		return "%s! %s" % [Lang.t(LapRecords.MEDAL_NAMES[_medal]), Dashboard.fmt_time(time)]
+	return Lang.t("NEW BEST LAP %s") % Dashboard.fmt_time(time)
+
+
+func _wait_saved() -> void:
+	if _save_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_save_task)
+		_save_task = -1
+
+
 func _exit_tree() -> void:
+	_wait_saved()
 	get_tree().paused = false
 	Ffb.car = null
 	Sfx.set_tunnel_echo(0.0)
@@ -506,6 +579,8 @@ func _physics_process(dt: float) -> void:
 		if PlayerCar.debug and Engine.get_physics_frames() % 120 == 0:
 			print("[Net] t=%.1f rtt=%d ms opp states=%d err=%.2f m opp=%s | %s" % [race_time, Net.rtt * 1000.0, Net.opp_states_received, _remote.error, opp_state, "  ".join(_status_lines())])
 	_accept_pressed = false
+	if _keep_laps and state in ["racing", "falling", "craned"] and Engine.get_physics_frames() % 4 == 0:
+		_record_lap()
 
 
 ## The opponent runs the same crane / lap / off-track cycle as the player,
@@ -724,17 +799,24 @@ func _drop_start() -> void:
 	state = "racing"
 	state_time = 0.0
 	race_time = 0.0
+	_begin_lap()
 
 
 func _lap_completed() -> void:
 	print("[Race] lap %d: %s" % [ptrack.laps_done(), Dashboard.fmt_time(ptrack.last_lap)])
 	if online:
 		Net.send_lap(ptrack.laps_done(), race_time)
+	var news := _keep_lap(ptrack.last_lap)
 	if ptrack.laps_done() >= LAPS:
 		_finish(false)
+		if news != "":
+			_flash(news)     # (who has won stands on the dashboard)
 	else:
+		_begin_lap()
 		Sfx.play("beep")
-		if ptrack.laps_done() == LAPS - 1:
+		if news != "":
+			_flash(news)
+		elif ptrack.laps_done() == LAPS - 1:
 			_flash(Lang.t("FINAL LAP"))
 
 
@@ -798,7 +880,7 @@ func _finish(retired: bool) -> void:
 	result = {
 		"won": won, "player_fastest": fastest, "wrecked": false, "retired": retired,
 		"holes": car.damage.holes, "player_best": best_lap, "opp_best": opp_best,
-		"race_time": race_time, "track": req["track"],
+		"race_time": race_time, "track": req["track"], "record": _best.get("time", -1.0), "medal": _medal,
 		"opponent_name": opp_driver.get("name", ""), "online": online,
 	}
 	if retired:
@@ -823,7 +905,7 @@ func _on_wrecked() -> void:
 	result = {
 		"won": false, "player_fastest": false, "wrecked": true, "retired": false,
 		"holes": car.damage.holes, "player_best": ptrack.best_lap, "opp_best": opp_track.best_lap if opp_track else -1.0,
-		"race_time": race_time, "track": req["track"],
+		"race_time": race_time, "track": req["track"], "record": _best.get("time", -1.0), "medal": _medal,
 		"opponent_name": opp_driver.get("name", ""), "online": online,
 	}
 
@@ -884,7 +966,8 @@ func _flash(text: String) -> void:
 	sc.clear()
 	sc.background = Palette.BLACK
 	sc.frame(Rect2(0, 0, 512, 96), Palette.YELLOW, 4)
-	sc.text_centered(30, text, Palette.YELLOW, 5.0)
+	var scale := minf(5.0, 480.0 / maxf(PixelFont.text_width(text, 1.0), 1.0))
+	sc.text_centered(30 + (5.0 - scale) * 3.5, text, Palette.YELLOW, scale)
 	sc.commit()
 	var t := create_tween()
 	t.tween_interval(2.2)
@@ -955,6 +1038,8 @@ func _process(delta: float) -> void:
 		data["gap"] = ptrack.progress - opp_track.progress
 		opp_model.update_wheels(opp_car.wheel_comp, opp_car.steer_angle, opp_car.wheel_spin, opp_car.tuning.suspension_rest, delta)
 		opp_model.set_boost(opp_car.boosting)
+	if _ghost:
+		_update_ghost(data, delta)
 	dashboard.set_data(data)
 
 	_update_engine(engine, car)
@@ -967,6 +1052,19 @@ func _process(delta: float) -> void:
 	if opp_car:
 		_update_engine(opp_engine, opp_car)
 		_update_squeal(opp_squeal, opp_car)
+
+
+## The ghost between two physics steps, as the player's car is drawn, and
+## the gap to it in the dashboard's gap field.
+func _update_ghost(data: Dictionary, delta: float) -> void:
+	if not state in ["racing", "falling", "craned"]:
+		_ghost.visible = false
+		return
+	var behind := (1.0 - Engine.get_physics_interpolation_fraction()) / Engine.physics_ticks_per_second
+	var t := maxf(race_time - ptrack.lap_start - behind, 0.0)
+	_ghost.show_at(t, XrManager.head_transform().origin, delta)
+	if _ghost.running(t):
+		data["gap"] = ptrack.progress - _lap_from + _lap_from_s - _ghost.distance
 
 
 func _update_engine(e: EngineSynth, c: PlayerCar) -> void:

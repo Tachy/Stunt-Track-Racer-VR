@@ -76,6 +76,7 @@ At 50 % the view therefore always stays within ±45° of straight ahead, in pitc
 - **Elevated tracks without guard rails.** If you fall off, the **crane** puts you back. The race also starts from the crane ("DROP START").
 - **Damage:** a crack runs along the roll bar, heavy hits punch holes. Holes stay for the whole season and amplify further damage. When the crack is full, the car is wrecked.
 - **Boost**, limited per race. 3 laps, 1 against 1. Opponent AI with 11 drivers and their habits (pushing, blocking, edge riding, wheelies). They keep the boost their jumps need for all laps and spend the rest at the start and early on the long straights. They time their arrival at a drawbridge when a little lifting or hurrying finds it down.
+- **Best laps, ghost and medals:** your best lap on each track is kept, from every kind of race. In practice without an opponent it drives along as a see-through car, and the dashboard shows the gap to it (*Ghost: Off* switches it off). Gold means being as fast as the computer's best lap, silver 5 % and bronze 15 % slower. For tracks you build, the computer drives its laps invisibly in the background the first time you pick them in the practice menu (10 seconds to a minute, depending on the length). Changing a track's layout resets its best lap, renaming it does not; the Super League car has its own times.
 - **League** with 4 divisions of 3 drivers, promotion and relegation. Winning division 1 unlocks the Super League.
 - **Four-speed automatic:** the force at the wheels is the engine torque times the gear ratio (about 220 kW, 505 Nm; gears last to 60, 100 and 154 km/h). It revs each gear out at full throttle, kicks down when you ask for more, shifts up early when cruising; the drive is interrupted while it shifts. Same for all cars.
 - Engine sound from a physical model of an open V8 (cross-plane firing order, eight short exhaust stubs, audible gear changes); it is computed once at the first start, which takes a few seconds. Procedural effects, retro pixel font, UI in English and German. No external assets needed.
@@ -97,6 +98,8 @@ set G="<path>\Godot_v4.7.2-stable_win64_console.exe"
 %G% --headless --xr-mode off --path . --script res://tests/run_tests.gd
 %G% --headless --xr-mode off --fixed-fps 120 --path . -- --track=ski_flyer --opponent=5 --autopilot --debug --quit-after=200
 ```
+
+Medal times of the built-in tracks: after changing one (or the driving physics), run `%G% --headless --xr-mode off --path . --script res://tools/medal_times.gd` (a test fails until then if a track changed).
 
 Command line options go after `--`, see `scripts/main.gd`: `--track=<id>`, `--opponent=<0..10>`, `--super`, `--autopilot`, `--no-xr`, `--menu=<screen>`, `--joydump`, `--debug`, `--chase` (camera behind the car), `--fps`, `--vr-bench`, `--render-scale=<x>`, `--screenshot=<s>`, `--quit-after=<s>`, `--lang=<en|de>`, `--online=<host[:port]>`, `--name=<name>`, `--car-photos`.
 

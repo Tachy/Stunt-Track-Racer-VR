@@ -809,6 +809,7 @@ func _act_rename() -> void:
 		return
 	f.store_string(JSON.stringify(data, "  "))
 	f.close()
+	LapRecords.rename(_saved_id, new_id)
 	TrackLibrary.delete_custom(_saved_id)
 	_saved_id = new_id
 	_fill_load_menu()
@@ -833,6 +834,7 @@ func _act_delete() -> void:
 	dlg.confirmed.connect(func():
 		var ok := TrackLibrary.delete_custom(id)
 		if ok:
+			LapRecords.erase(id)
 			_saved_id = ""
 		_fill_load_menu()
 		_flash(Lang.t("DELETED: %s") % shown if ok else Lang.t("COULD NOT DELETE")))

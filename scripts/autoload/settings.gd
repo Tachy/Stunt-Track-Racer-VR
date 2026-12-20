@@ -35,6 +35,8 @@ var player_color := Palette.PLAYER_BODY
 ## Stay signed in to the race server and tell when somebody comes online or
 ## offers a race (OnlineNotices); off: signed in only in the MULTIPLAYER menu.
 var online_notices := true
+## Practice without an opponent: the own best lap drives along.
+var ghost := true
 var recenter_offset := Transform3D.IDENTITY
 var has_recenter := false
 
@@ -67,6 +69,7 @@ func load_settings() -> void:
 		server_address = DEFAULT_SERVER
 	player_name = cfg.get_value("online", "player_name", player_name)
 	player_color = cfg.get_value("online", "player_color", player_color)
+	ghost = cfg.get_value("game", "ghost", ghost)
 	online_notices = cfg.get_value("online", "notices", online_notices)
 	apply_volume()
 
@@ -91,6 +94,7 @@ func save_settings() -> void:
 	cfg.set_value("online", "player_name", player_name)
 	cfg.set_value("online", "player_color", player_color)
 	cfg.set_value("online", "notices", online_notices)
+	cfg.set_value("game", "ghost", ghost)
 	cfg.save(PATH)
 
 

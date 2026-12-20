@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_net_golden", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_lap_drive", "test_medal_times", "test_net_golden", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -928,6 +928,69 @@ func test_translations() -> void:
 
 func _golden(name: String) -> String:
 	return FileAccess.get_file_as_string("res://server/testdata/%s.hex" % name).strip_edges()
+
+
+## 4 states, 0.1 s apart, 30 m/s - the last one 84 m on (the crane).
+func _test_drive() -> LapDrive:
+	var d := LapDrive.new()
+	for k in 4:
+		d.add({"t": k * 0.1, "pos": Vector3(0, 1, -3.0 * k if k < 3 else -90.0), "rot": Quaternion.IDENTITY,
+			"vel": Vector3(0, 0, -30), "angvel": Vector3.ZERO, "steer": 0.0, "throttle": 1.0, "brake": 0.0,
+			"boosting": false, "reverse": false, "held": false, "state": "racing", "boost": 1, "crack": 0.0, "holes": 0})
+	return d
+
+
+func test_lap_drive() -> void:
+	var d := LapDrive.from_bytes(_test_drive().to_bytes())
+	check(d != null and absf(d.duration() - 0.3) < 0.001, "a drive comes back from its bytes")
+	check((d.pose(0.05)[0] as Transform3D).origin.distance_to(Vector3(0, 1, -1.5)) < 0.01, "halfway between two states")
+	check((d.pose(0.25)[0] as Transform3D).origin.distance_to(Vector3(0, 1, -6)) < 0.01, "no way between two states the crane lies between")
+	check((d.pose(0.15)[0] as Transform3D).origin.distance_to(Vector3(0, 1, -4.5)) < 0.01, "back in time again")
+	check(LapDrive.from_bytes(PackedByteArray([1, 2, 3])) == null, "no drive from broken data")
+
+
+func test_lap_records() -> void:
+	var old_dir := LapRecords.dir
+	LapRecords.dir = "user://test_records"
+	var def := {"name": "A", "theme": 0, "base": 6.0, "pieces": [{"t": "S", "l": 40}], "heights": [[10, 8.0, false, 0]]}
+	var same: Dictionary = JSON.parse_string(JSON.stringify(def))
+	same["name"] = "B"
+	check(LapRecords.track_hash(def) == LapRecords.track_hash(same), "same layout: same hash, whatever its name")
+	var other := def.duplicate(true)
+	other["heights"][0][1] = 8.5
+	check(LapRecords.track_hash(def) != LapRecords.track_hash(other), "another height: another track")
+	check(LapRecords.load_best("custom/x", def, false).is_empty(), "no record yet")
+	check(LapRecords.save_best("custom/x", def, false, 51.234, true, _test_drive()), "record saved")
+	var best := LapRecords.load_best("custom/x", def, false)
+	check(absf(best.get("time", 0.0) - 51.234) < 1e-6 and best["drive"].states.size() == 4, "record read back")
+	check(LapRecords.load_best("custom/x", def, true).is_empty(), "the Super League has its own")
+	check(LapRecords.load_best("custom/x", other, false).is_empty(), "none once the track has changed")
+	LapRecords.rename("custom/x", "custom/y")
+	check(LapRecords.load_best("custom/x", def, false).is_empty() and not LapRecords.load_best("custom/y", def, false).is_empty(), "goes along when the track is renamed")
+	var f := FileAccess.open(LapRecords._best_path("custom/y", false), FileAccess.WRITE)
+	f.store_string("{ broken")
+	f.close()
+	check(LapRecords.load_best("custom/y", def, false).is_empty(), "a damaged file: no record")
+	LapRecords.save_best("custom/y", def, false, 50.0, true, _test_drive())
+	LapRecords.erase("custom/y")
+	check(LapRecords.load_best("custom/y", def, false).is_empty(), "gone with the track")
+	check(LapRecords.gold_time("custom/x", def, false) == -1.0, "medal time not known yet")
+	LapRecords.save_gold(def, false, 50.0)
+	check(LapRecords.gold_time("custom/x", def, false) == 50.0, "medal time kept (a whole number too)")
+	DirAccess.remove_absolute(LapRecords._gold_path(def, false))
+	DirAccess.remove_absolute(LapRecords.dir.path_join("medals"))
+	DirAccess.remove_absolute(LapRecords.dir)
+	LapRecords.dir = old_dir
+	check(LapRecords.medal(50.04, 49.96) == 3 and LapRecords.medal(50.06, 49.96) == 2, "gold by the time as shown")
+	check(LapRecords.medal(52.5, 50.0) == 2 and LapRecords.medal(57.5, 50.0) == 1 and LapRecords.medal(57.7, 50.0) == 0, "silver + 5 %, bronze + 15 %")
+	check(LapRecords.medal(-1.0, 50.0) == 0 and LapRecords.medal(50.0, 0.0) == 0, "no medal without a lap or a medal time")
+
+
+func test_medal_times() -> void:
+	for id in TrackLibrary.ORDER:
+		var def := TrackLibrary.get_def(id)
+		check(MedalTimes.TIMES.get(id, {}).get("hash", "") == LapRecords.track_hash(def), "medal times of %s are up to date (else run tools/medal_times.gd)" % id)
+		check(LapRecords.gold_time(id, def, false) > 20.0 and LapRecords.gold_time(id, def, true) > 20.0, "medal times of %s" % id)
 
 
 ## All notices waiting, in short: "3" = a player came (3 online), "ANN" = her offer.

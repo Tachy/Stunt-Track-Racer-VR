@@ -24,6 +24,9 @@ var panel: Panel3D
 var base := Transform3D.IDENTITY
 var _practice_track := 0
 var _practice_opponent := true
+var _best_of := ""          # track and car class the next two belong to
+var _best_def := {}
+var _best_time := -1.0
 var _showcase: Node3D
 var _preview: TrackPreview3D
 var _cal: Dictionary = {}
@@ -121,13 +124,15 @@ func _process(delta: float) -> void:
 		_refresh()
 	elif screen_name == "gears" and Engine.get_process_frames() % 3 == 0:
 		_refresh()   # clutch travel
-	elif screen_name in ["online", "online_setup", "edit"] and Engine.get_process_frames() % 30 == 0:
+	elif screen_name in ["online", "online_setup", "edit", "practice"] and Engine.get_process_frames() % 30 == 0:
 		_refresh()   # connection state, ping
 
 
 # --- screens -----------------------------------------------------------------------
 
 func open(s: String) -> void:
+	_best_of = ""
+	MedalRun.forget()
 	screen_name = s
 	sel = 0
 	if s == "main":
@@ -332,10 +337,13 @@ func _screen_practice(sc: PixelScreen) -> void:
 	sc.text_centered(90, Lang.t("PRACTICE"), Palette.LIGHT_BLUE, 4.0)
 	var id: String = _practice_ids()[_practice_track]
 	sc.text_centered(160, "DIVISION %d" % TrackLibrary.division_of(id), Palette.WHITE, 3.0)
+	_best_lines(sc, id)
 	items = [
 		{"label": Lang.t("TRACK: ") + TrackLibrary.display_name(id), "side": _side_track},
 		{"label": Lang.t("OPPONENT: ") + (Lang.t("YES") if _practice_opponent else Lang.t("NO")), "side": _side_opponent},
 	]
+	if not _practice_opponent:
+		items.append({"label": Lang.t("GHOST: ") + (Lang.t("ON") if Settings.ghost else Lang.t("OFF")), "side": _side_ghost})
 	if GameState.super_unlocked():
 		items.append({"label": Lang.t("SUPER LEAGUE: ") + (Lang.t("YES") if GameState.practice_super else Lang.t("NO")),
 			"side": _side_super})
@@ -343,6 +351,32 @@ func _screen_practice(sc: PixelScreen) -> void:
 		{"label": "START", "do": _act_practice_start},
 		{"label": Lang.t("BACK"), "do": func(): open("main")},
 	])
+
+
+## Best lap with its medal, and the medal times, of the practice track.
+func _best_lines(sc: PixelScreen, id: String) -> void:
+	var sup := GameState.practice_super and GameState.super_unlocked()
+	var key := "%s %s" % [id, sup]
+	if _best_of != key:
+		_best_of = key
+		_best_def = TrackLibrary.get_def(id)
+		_best_time = LapRecords.load_best(id, _best_def, sup).get("time", -1.0)
+	var gold := LapRecords.gold_time(id, _best_def, sup)
+	var m := LapRecords.medal(_best_time, gold)
+	var best := Lang.t("YOUR BEST LAP: ") + Dashboard.fmt_time(_best_time)
+	if m > 0:
+		best += "  " + Lang.t(LapRecords.MEDAL_NAMES[m])
+	sc.text_centered(220, best, LapRecords.MEDAL_COLORS[m], 4.0)
+	if gold > 0.0:
+		MedalRun.forget()
+		var l := LapRecords.limits(gold)
+		for k in 3:
+			var t := "%s %s" % [Lang.t(LapRecords.MEDAL_NAMES[3 - k]), Dashboard.fmt_time(l[k])]
+			sc.text(PX.x * (2 * k + 1) / 6.0 - PixelFont.text_width(t, 3.0) * 0.5, 280, t, LapRecords.MEDAL_COLORS[3 - k], 3.0)
+	elif gold < 0.0 and MedalRun.want(id, _best_def, sup):
+		sc.text_centered(280, Lang.t("MEDAL TIMES: THE COMPUTER IS DRIVING ..."), Palette.ROAD_DARK, 2.6)
+	else:
+		sc.text_centered(280, Lang.t("NO MEDAL TIMES FOR THIS TRACK"), Palette.ROAD_DARK, 2.6)
 
 
 func _screen_settings(sc: PixelScreen) -> void:
@@ -384,6 +418,9 @@ func _screen_result(sc: PixelScreen) -> void:
 	sc.text_centered(100, title, col, 6.0)
 	sc.text_centered(180, TrackLibrary.display_name(r.get("track", "first_flight")), Palette.LIGHT_BLUE, 4.0)
 	sc.text_centered(240, Lang.t("YOUR BEST LAP: ") + Dashboard.fmt_time(r.get("player_best", -1.0)), Palette.WHITE, 3.0)
+	var medal: int = r.get("medal", 0)
+	if medal > 0:
+		sc.text_centered(350, "%s: %s" % [Lang.t(LapRecords.MEDAL_NAMES[medal]), Dashboard.fmt_time(r["record"])], LapRecords.MEDAL_COLORS[medal], 3.0)
 	if r.get("opponent_name", "") != "":
 		sc.text_centered(280, "%s: %s" % [str(r["opponent_name"]).to_upper(), Dashboard.fmt_time(r.get("opp_best", -1.0))], Palette.WHITE, 3.0)
 		sc.text_centered(320, Lang.t("FASTEST LAP: ") + (Lang.t("YOU") if r.get("player_fastest", false) else Lang.t("OPPONENT")), Palette.YELLOW, 3.0)
@@ -1192,6 +1229,11 @@ func _side_track(d: int) -> void:
 
 func _side_opponent(_d: int) -> void:
 	_practice_opponent = not _practice_opponent
+
+
+func _side_ghost(_d: int) -> void:
+	Settings.ghost = not Settings.ghost
+	Settings.save_settings()
 
 
 func _side_super(_d: int) -> void:
