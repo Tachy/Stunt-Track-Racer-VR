@@ -6,6 +6,7 @@ extends Control
 ##   left click   start point / first direction / place the previewed piece
 ##   Esc          remove the last piece (Ctrl+Z / Ctrl+Y undo / redo)
 ##   O, Shift+O   loop (shifted to the right / left)
+##   K, Shift+K   corkscrew to the right / left, as long as the mouse is ahead
 ##   wheel        zoom, right mouse button: pan
 ## Near the start the closing pieces are previewed in green; a click closes
 ## the lap. Closed tracks can be saved, test-driven and raced in practice.
@@ -343,6 +344,8 @@ func _input(event: InputEvent) -> void:
 		model.redo()
 	elif k.keycode == KEY_O and model.start_dir != Vector2.ZERO and not model.closed:
 		model.place(model.loop_group(-1 if k.shift_pressed else 1))
+	elif k.keycode == KEY_K and model.start_dir != Vector2.ZERO and not model.closed:
+		model.place(model.corkscrew_group(-1 if k.shift_pressed else 1, _mouse_world))
 	elif k.keycode in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN] and model.closed and _marked.x >= 0 and _drag == "":
 		_nudge(k.keycode)
 		get_viewport().set_input_as_handled()
@@ -556,6 +559,8 @@ static func _piece_text(p: Dictionary) -> String:
 			return ("%s %.0f M" if fmod(float(p["l"]), 1.0) < 0.05 else "%s %.1f M") % [Lang.t("RUN-OUT") if p.get("auto", false) else Lang.t("STRAIGHT"), float(p["l"])]
 		"O":
 			return "%s R%.1f M" % [Lang.t("LOOP"), TrackEditorModel.loop_radius(p)]
+		"K":
+			return "%s %.0f M" % [Lang.t("CORKSCREW"), float(p.get("l", Corkscrew.L_DEFAULT))]
 	return "%s %d° R%d (%d°)" % [p["t"], int(p["a"]), int(p["r"]), roundi(absf(float(p.get("bank", 0.0))))]
 
 

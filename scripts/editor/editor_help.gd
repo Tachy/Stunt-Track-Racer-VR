@@ -16,6 +16,7 @@ const PLAN := [
 		["Click", "Start point, then the end of the start straight"],
 		["Click", "Place the previewed piece (green: closes the lap)"],
 		["O / Shift+O", "Loop (shifted to the right / left; radius: in the heights)"],
+		["K / Shift+K", "Corkscrew to the right / left, as long as the mouse is ahead (80 to 160 m)"],
 	]],
 	["Closed lap", [
 		["Click on the road", "Mark a piece (click beside: unmark)"],

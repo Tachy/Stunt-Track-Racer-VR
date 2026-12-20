@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_lap_drive", "test_medal_times", "test_net_golden", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_lap_drive", "test_medal_times", "test_net_golden", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -1354,9 +1354,14 @@ func test_editor_basics() -> void:
 	m.redo()
 	check(m.pieces.size() == n, "redo puts it back")
 	_check_curve_chain()
-	# loops get a run-up after a curve
-	var lg := m.loop_group(1)
-	check(lg.size() == 2 and lg[0]["l"] == TrackEditorModel.LOOP_RUNWAY and lg[1]["t"] == "O", "loop with run-up")
+	# loops and corkscrews join directly - only loops to opposite sides would
+	# run through each other
+	check(m.loop_group(1).size() == 1, "loop right after a curve")
+	m.place(m.loop_group(1))
+	check(m.loop_group(1).size() == 1 and m.corkscrew_group(-1, Vector2.ZERO).size() == 1, "loop and corkscrew right after a loop")
+	check(m.group_for(TrackEditorModel.curve("L", 90, 55)).size() == 1, "curve right after a loop")
+	var lg := m.loop_group(-1)
+	check(lg.size() == 2 and lg[0]["l"] == TrackEditorModel.LOOP_GAP and lg[1]["t"] == "O", "a straight before a loop to the other side")
 
 
 func test_editor_closing() -> void:
@@ -1934,6 +1939,82 @@ func test_loop_radius() -> void:
 		top = maxf(top, p.center[i].y)
 	check(near(top - float(lp["h0"]), 34.0, 0.3), "loop of radius 17 is 34 m high (%.2f)" % (top - float(lp["h0"])))
 	check(p.closure_error < 0.5, "the lap stays closed (err %.2f)" % p.closure_error)
+
+
+## A lap with a corkscrew on both long sides (their shifts cancel out).
+func _corkscrew_oval(l: float, side: int, after := 40.0) -> TrackEditorModel:
+	var m := TrackEditorModel.new()
+	m.set_start(Vector2.ZERO)
+	m.place_first(Vector2(0, -250))
+	var k := {"t": "K", "side": side, "l": l}
+	for p in [k, TrackEditorModel.straight(after), TrackEditorModel.curve("R", 90, 55), TrackEditorModel.curve("R", 90, 55),
+			TrackEditorModel.straight(250), k, TrackEditorModel.straight(after), TrackEditorModel.curve("R", 90, 55),
+			TrackEditorModel.curve("R", 90, 55)]:
+		if float(p.get("l", 1.0)) > 0.0:
+			m.place(m.group_for(p))
+	m.closed = true
+	return m
+
+
+func test_corkscrew() -> void:
+	for l in [Corkscrew.L_MIN, Corkscrew.L_DEFAULT, Corkscrew.L_MAX]:
+		for side in [1, -1]:
+			var what := "corkscrew %d m %s" % [l, "right" if side > 0 else "left"]
+			var m := _corkscrew_oval(l, side)
+			var p := TrackPath.new(m.to_def("t"))
+			check(p.closure_error < 0.01, "%s: out in the same direction, SHIFT to the side (err %.2f)" % [what, p.closure_error])
+			check(near(p.profile_length, m.profile_length(), 0.01), "%s: no length in the height profile" % what)
+			var k: Dictionary = p.pieces[1]
+			var v := AiProfile.corkscrew_speed(p, k)
+			var top := 0.0
+			var turned := 0.0
+			var kink := 0.0
+			var least := INF
+			for i in range(int(k["i0"]) - 5, int(k["i1"]) + 5):
+				var h := p.center[i].y - float(k["h0"])
+				top = maxf(top, h)
+				turned += p.up[i].signed_angle_to(p.up[i + 1], p.forward[i])
+				kink = maxf(kink, rad_to_deg(p.up[i].angle_to(p.up[i + 1])))
+				var bend := (p.forward[i + 3] - p.forward[i - 3]).dot(p.up[i]) / 6.0
+				least = minf(least, bend * (v * v / 9.81 - 2.0 * h) + p.up[i].y)
+			check(near(top, Corkscrew.HEIGHT, 0.1), "%s: %.1f m high" % [what, top])
+			check(near(absf(turned), TAU, 0.35) and signf(turned) == side, "%s: one full turn (%.2f rad)" % [what, turned])
+			check(kink < 8.0, "%s: turns evenly (%.1f deg/m)" % [what, kink])
+			check(least > 0.3, "%s: the road always pushes the car at the computer's speed (%.2f g)" % [what, least])
+			check(v < AiProfile.VMAX * 0.75, "%s: the computer's speed is within reach (%.1f m/s)" % [what, v])
+			var mid := (int(k["i0"]) + int(k["i1"])) / 2
+			check(p.up[mid].y < -0.9 and p.deck[mid] == 1, "%s: upside down, a slab" % what)
+			var probe := p.center[mid] + p.right[mid] * 2.0 + p.up[mid] * 0.5
+			check(near(p.lateral(probe, mid), 2.0, 0.01) and near(p.height_above(probe, mid), 0.5, 0.01), "%s: beside the middle and above the road, upside down" % what)
+			check(near(p.recovery_s(float(k["s0"]) + 60.0), float(k["s0"]) - TrackPath.JUMP_RUNUP, 1.5), "%s: the crane leaves a run-up" % what)
+			# a banked curve right after it: its banking runs out on the corkscrew, smoothly
+			p = TrackPath.new(_corkscrew_oval(l, side, 0.0).to_def("t"))
+			kink = 0.0
+			for i in range(int(p.pieces[1]["i0"]) - 5, int(p.pieces[1]["i1"]) + 5):
+				kink = maxf(kink, rad_to_deg(p.up[i].angle_to(p.up[i + 1])))
+			check(p.pieces[2]["type"] == "R" and kink < 8.0, "%s: straight into a curve (%.1f deg/m)" % [what, kink])
+
+
+func test_corkscrew_editor() -> void:
+	var m := TrackEditorModel.new()
+	m.set_start(Vector2.ZERO)
+	m.place_first(Vector2(0, -100))
+	check(m.corkscrew_group(1, Vector2(30, -100 - 123))[-1]["l"] == 120.0, "as long as the mouse is ahead, in steps")
+	check(m.corkscrew_group(1, Vector2(0, 0))[-1]["l"] == Corkscrew.L_MIN and m.corkscrew_group(1, Vector2(0, -900))[-1]["l"] == Corkscrew.L_MAX, "within its limits")
+	m.place(m.corkscrew_group(-1, Vector2(0, -200)))
+	var e := m.end_pose()
+	check((e[0] as Vector2).is_equal_approx(Vector2(-40, -200)) and (e[1] as Vector2).is_equal_approx(Vector2(0, -1)), "to the left: %s" % [e])
+	var g := m.group_for(TrackEditorModel.curve("R", 90, 55))
+	check(g.size() == 1, "curve right after it")
+	m.place(g)
+	check(m.corkscrew_group(1, Vector2(500, -295)).size() == 1, "and right after a curve")
+	m.undo()
+	m.undo()
+	check(m.pieces.size() == 1, "undone")
+	m = _corkscrew_oval(100.0, 1)
+	check(m.reverse() and TrackPath.new(m.to_def("t")).closure_error < 0.01, "still closed the other way round")
+	var back := TrackEditorModel.from_dict(JSON.parse_string(JSON.stringify(m.to_dict("t"))))
+	check(LapRecords.track_hash(back.to_def("t")) == LapRecords.track_hash(m.to_def("t")), "the same after saving and loading")
 
 
 func _editor_oval() -> TrackEditorModel:

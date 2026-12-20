@@ -4,7 +4,9 @@ extends RefCounted
 ## banking, heights and road/gap flags. Used by the mesh builder, the AI,
 ## lap counting, the crane and the dashboard.
 ## Piece types: "S" straight, "L"/"R" curve, "O" loop (vertical circle that
-## ends shifted sideways so entry and exit pass each other).
+## ends shifted sideways so entry and exit pass each other), "K" corkscrew
+## (Corkscrew: the road turns once around itself). What holds for loops below
+## holds for corkscrews.
 ## Heights: either per piece ("h" end height, "p" profile, "bump"), or - own
 ## tracks from the editor - a HeightSpline along the lap (def "heights",
 ## between the start and the end of the lap, both at "base"). Its x is the
@@ -31,6 +33,8 @@ const BRIDGE_U1 := 0.8
 const BRIDGE_MAX_ANGLE := deg_to_rad(14.0)
 const BRIDGE_PERIOD := 14.0
 const LOOP_RADIUS := 12.0
+## A corkscrew stands on walls up to this tilt (cosine), then it is a slab.
+const DECK_ROLL := 0.6
 const LOOP_SHIFT := 11.0          # sideways shift of a loop: road width + 1 m
 ## Underpass: a road section with another part of the track below it is
 ## built as a deck (slab) instead of a wall down to the ground.
@@ -72,6 +76,7 @@ var n := 0
 var s_arr := PackedFloat64Array()     # distance along the lap per sample (sample_s, 64 bit)
 var center := PackedVector3Array()
 var right := PackedVector3Array()
+## Across the road, level (in a corkscrew: with the road, as `right`).
 var right_flat := PackedVector3Array()
 var up := PackedVector3Array()
 var forward := PackedVector3Array()
@@ -90,7 +95,7 @@ var steep := PackedByteArray()
 ## to be jumped over (original tracks have no missing road).
 var pits: Array = []
 var pit_mask := PackedByteArray()      # 1 = inside a pit (between lip and landing)
-## 1 = sample belongs to a loop piece
+## 1 = sample belongs to a loop or a corkscrew
 var loop_mask := PackedByteArray()
 ## 1 = build as a deck/slab with thickness (overhead part of a loop, or a
 ## section another part of the track passes under)
@@ -158,6 +163,13 @@ func _layout() -> void:
 			p["profile"] = "lin"
 			length = _loop_length(p)
 			pos += dir.rotated(PI * 0.5) * float(p["side"]) * float(p["shift"])
+		elif p["type"] == "K":
+			p["side"] = float(raw.get("side", 1))
+			p["run"] = float(raw.get("l", Corkscrew.L_DEFAULT))
+			p["h1"] = h
+			p["profile"] = "lin"
+			length = Corkscrew.way(p["run"])
+			pos += dir * float(p["run"]) + dir.rotated(PI * 0.5) * float(p["side"]) * Corkscrew.SHIFT
 		else:
 			var r := float(raw.get("r", DEFAULT_RADIUS))
 			var a := deg_to_rad(float(raw.get("a", 90.0)))
@@ -171,7 +183,7 @@ func _layout() -> void:
 			dir = dir.rotated(sgn * a)
 		p["length"] = length
 		s += length
-		if p["type"] != "O":
+		if not is_stunt(p):
 			x += length
 		h = p["h1"]
 		pieces.append(p)
@@ -181,7 +193,7 @@ func _layout() -> void:
 		spline = HeightSpline.points(float(def.get("base", 5.0)), def["heights"], x)
 		for p in pieces:
 			p["h0"] = HeightSpline.height(spline, p["x0"])
-			p["h1"] = p["h0"] if p["type"] == "O" else HeightSpline.height(spline, p["x0"] + p["length"])
+			p["h1"] = p["h0"] if is_stunt(p) else HeightSpline.height(spline, p["x0"] + p["length"])
 	closure_error = pos.length()
 	heading_error = absf(dir.angle_to(Vector2(0, -1)))
 
@@ -196,8 +208,15 @@ func _loop_length(p: Dictionary) -> float:
 	return total
 
 
-## Loop position relative to its start: (forward, up, sideways).
+## Loops and corkscrews: upside down on the way, no length in the profile.
+static func is_stunt(p: Dictionary) -> bool:
+	return p["type"] == "O" or p["type"] == "K"
+
+
+## Loop / corkscrew position relative to its start: (forward, up, sideways).
 func _loop_point(p: Dictionary, u: float) -> Vector3:
+	if p["type"] == "K":
+		return Corkscrew.point(Corkscrew.u_at(u, p["run"]), p["run"], p["side"])
 	var r: float = p["radius"]
 	var phi := TAU * u
 	var side_off: float = float(p["side"]) * float(p["shift"]) * (1.0 - cos(PI * u)) * 0.5
@@ -221,7 +240,7 @@ static func profile_value(profile: String, u: float) -> float:
 ## binary: 400 * (57 / 400) = 56.99999999999999, a hair before a wall at 57,
 ## while the sample's px became 57). Loops keep their start x.
 static func sample_x(p: Dictionary, k: int, m: int) -> float:
-	if p["type"] == "O":
+	if is_stunt(p):
 		return float(p["x0"])
 	return float(p["x0"]) + float(p["length"]) * k / m
 
@@ -234,7 +253,7 @@ static func sample_s(p: Dictionary, k: int, m: int) -> float:
 
 ## Height of piece p at fraction u, profile x (spline tracks; sample_x).
 func piece_height(p: Dictionary, u: float, x: float) -> float:
-	if p["type"] == "O":
+	if is_stunt(p):
 		return float(p["h0"]) + _loop_point(p, u).y
 	if not spline.is_empty():
 		return HeightSpline.height(spline, x)
@@ -247,7 +266,7 @@ func _piece_pos(p: Dictionary, u: float) -> Array:
 	if p["type"] == "S":
 		var d: Vector2 = p["dir"]
 		return [p["start"] + d * float(p["length"]) * u, d]
-	if p["type"] == "O":
+	if is_stunt(p):
 		var d2: Vector2 = p["dir"]
 		var lp := _loop_point(p, u)
 		return [p["start"] + d2 * lp.x + d2.rotated(PI * 0.5) * lp.z, d2]
@@ -289,10 +308,11 @@ func _sample() -> void:
 			road.append(0 if in_bridge else 1)
 			bridge_zone.append(1 if in_bridge else 0)
 			half_width.append(HALF_WIDTH)
-			loop_mask.append(1 if p["type"] == "O" else 0)
+			loop_mask.append(1 if is_stunt(p) else 0)
 		p["i1"] = s_arr.size()
 	n = s_arr.size()
 	_apply_banking()
+	_roll_corkscrews()
 	step.resize(n)
 	step.fill(0)
 	step_t.resize(n)
@@ -390,6 +410,23 @@ func _apply_banking() -> void:
 		right[i] = Vector3(rf.x * cos(bi), -sin(bi), rf.z * cos(bi))
 
 
+## The road of the corkscrews: its "up" points where the curve bends to (a
+## banking still running out at its ends turns it further).
+func _roll_corkscrews() -> void:
+	for p in pieces:
+		if p["type"] != "K":
+			continue
+		var i0: int = p["i0"]
+		var m := int(p["i1"]) - i0
+		for k in m:
+			var i := i0 + k
+			var l := Corkscrew.lift(Corkscrew.u_at(float(k) / m, p["run"]), p["side"])
+			var rf := right_flat[i]
+			var f := (center[(i + 1) % n] - center[(i - 1 + n) % n]).normalized()
+			var tilt := -asin(clampf(right[i].y, -1.0, 1.0))
+			right[i] = f.cross(Vector3.UP * l.x + rf * l.y).normalized().rotated(f, tilt)
+
+
 ## Lift (m) of the left and right edge at profile x from the waves.
 static func wave_lift(waves: Array, x: float, length: float) -> Vector2:
 	var out := Vector2.ZERO
@@ -434,7 +471,8 @@ func _apply_waves() -> void:
 			step_after[i] += lc[(i + 1) % n]
 
 
-## Deck samples: the overhead part of loops, and sections with another part
+## Deck samples: the overhead part of loops, the rolled over part of
+## corkscrews, and sections with another part
 ## of the track passing underneath (underpass). Uses a coarse spatial hash.
 func _detect_decks() -> void:
 	deck.resize(n)
@@ -447,7 +485,7 @@ func _detect_decks() -> void:
 			grid[key] = []
 		grid[key].append(i)    # plain Array: packed arrays are copied on access
 	for i in n:
-		if loop_mask[i] == 1 and up[i].y < 0.1:
+		if loop_mask[i] == 1 and up[i].y < (DECK_ROLL if pieces[piece_of[i]]["type"] == "K" else 0.1):
 			deck[i] = 1
 			continue
 		var key := Vector2i(floori(center[i].x / cell), floori(center[i].z / cell))
@@ -484,6 +522,8 @@ func _finish_frames() -> void:
 		forward[i] = f
 		up[i] = u3
 		right[i] = f.cross(u3).normalized()
+		if pieces[piece_of[i]]["type"] == "K":
+			right_flat[i] = right[i]
 
 
 func tunnel_half_width(i: int) -> float:
@@ -995,9 +1035,14 @@ func wall_jumps() -> Array:
 
 
 ## Everything the crane keeps JUMP_RUNUP away from (and never sets down
-## on): the gaps, pits and ski jumps, and the walls.
+## on): the gaps, pits and ski jumps, the walls, and the corkscrews (they
+## need a run-up, too).
 func crane_jumps() -> Array:
-	return gaps() + wall_jumps()
+	var out := gaps() + wall_jumps()
+	for p in pieces:
+		if p["type"] == "K":
+			out.append([p["i0"], int(p["i1"]) % n])
+	return out
 
 
 ## Returns [takeoff_index, landing_index] pairs for every gap.

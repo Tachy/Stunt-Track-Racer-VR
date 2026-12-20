@@ -22,7 +22,15 @@ static func compute(path: TrackPath, super_league := false) -> PackedFloat32Arra
 	var vmax := VMAX_SUPER if super_league else VMAX
 	var v := PackedFloat32Array()
 	v.resize(n)
+	var twists := {}         # corkscrew piece -> entry speed
+	for k in path.pieces.size():
+		if path.pieces[k]["type"] == "K":
+			twists[k] = corkscrew_speed(path, path.pieces[k])
 	for i in n:
+		var twist_piece := _near_corkscrew(path, i) if not twists.is_empty() else -1
+		if twist_piece >= 0:
+			v[i] = minf(vmax, float(twists[twist_piece]) * LOOP_CAP)
+			continue
 		if _near_loop(path, i):
 			# floors() give the minimum; cap just above it: faster only
 			# crushes the suspension into the bump stop (> 8 g) and the
@@ -113,11 +121,11 @@ static func floors(path: TrackPath, super_league := false) -> PackedFloat32Array
 			k = (k + 1) % n
 	# loops: enough speed to stay on the road at the top (v_top^2 > g*R)
 	for p in path.pieces:
-		if p["type"] != "O":
+		if not TrackPath.is_stunt(p):
 			continue
-		var r: float = p["radius"]
-		var v_top := sqrt(1.6 * G * r)
-		var req := minf(loop_speed(r), vmax)
+		var twist: bool = p["type"] == "K"
+		var v_top := 0.0 if twist else sqrt(1.6 * G * float(p["radius"]))
+		var req := minf(corkscrew_speed(path, p) if twist else loop_speed(p["radius"]), vmax)
 		var k: int = p["i0"]
 		var vv := req
 		for step in 600:
@@ -128,6 +136,8 @@ static func floors(path: TrackPath, super_league := false) -> PackedFloat32Array
 			f[k] = maxf(f[k], vv)
 			k = (k - 1 + n) % n
 		for i in range(p["i0"], p["i1"]):
+			if twist:     # what the climb leaves of it
+				v_top = sqrt(maxf(req * req - 2.0 * G * (path.center[i].y - float(p["h0"])), 0.0))
 			f[i] = maxf(f[i], v_top)
 	for i in n:
 		if path.bridge_zone[i] == 1:
@@ -141,6 +151,34 @@ static func floors(path: TrackPath, super_league := false) -> PackedFloat32Array
 ## at the top (v_top^2 = 1.6 g r), plus 12 % margin.
 static func loop_speed(r: float) -> float:
 	return sqrt(5.6 * G * r) * 1.12
+
+
+## Entry speed for a corkscrew: everywhere on it the road must push the car
+## (TWIST_PRESS g at least) and hold it sideways with the tyres (TWIST_GRIP).
+const TWIST_PRESS := 0.35
+const TWIST_GRIP := 0.9
+const TWIST_MARGIN := 1.04
+
+static func corkscrew_speed(path: TrackPath, p: Dictionary) -> float:
+	var need := 0.0
+	var n := path.n
+	for i in range(int(p["i0"]), int(p["i1"])):
+		var a := (i - 3 + n) % n
+		var b := (i + 3) % n
+		var bend := (path.forward[b] - path.forward[a]).dot(path.up[i]) / (6.0 * TrackPath.STEP)
+		var press := maxf(TWIST_PRESS, absf(path.right[i].y) / TWIST_GRIP)
+		if bend > 1e-3 and press > path.up[i].y:
+			need = maxf(need, G * (press - path.up[i].y) / bend + 2.0 * G * (path.center[i].y - float(p["h0"])))
+	return sqrt(need) * TWIST_MARGIN
+
+
+## The corkscrew (piece index) sample i is on or right beside; -1: none.
+static func _near_corkscrew(path: TrackPath, i: int) -> int:
+	for k in [-SPAN - 1, 0, SPAN + 1]:
+		var q := path.piece_of[(i + k + path.n) % path.n]
+		if path.pieces[q]["type"] == "K":
+			return q
+	return -1
 
 
 static func _loop_radius(path: TrackPath, i: int) -> float:

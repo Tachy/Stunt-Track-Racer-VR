@@ -5,7 +5,7 @@ extends RefCounted
 ## No autoload references, so the headless tests can use it.
 
 const MAGIC := 0xB1
-const VERSION := 3
+const VERSION := 4
 ## Race rules byte (set by whoever offers the race): super league, flight
 ## pitch assist switched off.
 const RULE_SUPER := 1

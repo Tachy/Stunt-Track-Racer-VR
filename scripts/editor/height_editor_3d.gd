@@ -332,7 +332,7 @@ func select_piece(k: int, move_camera := false) -> void:
 func _piece_at_x(x: float) -> int:
 	for k in path.pieces.size():
 		var pc: Dictionary = path.pieces[k]
-		if pc["type"] != "O" and x >= float(pc["x0"]) and x < float(pc["x0"]) + float(pc["length"]):
+		if not TrackPath.is_stunt(pc) and x >= float(pc["x0"]) and x < float(pc["x0"]) + float(pc["length"]):
 			return k
 	return path.pieces.size() - 1
 

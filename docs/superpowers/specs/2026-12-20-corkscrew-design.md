@@ -16,7 +16,7 @@ Shape of the twisted road, calculated for 80 to 180 km/h:
   start sideways; it pulls away from the wheels (down to -3 g at 108 km/h).
 - **Skewed helix** (chosen): the road first climbs, then rolls over, so the
   force always points into the road. The exit keeps the direction but lies
-  about 37 m to the side. Length 100 m, height 12 m: 0.3 to 3.7 g at 108 km/h,
+  40 m to the side. Length 100 m, height 12 m: 0.3 to 3.7 g at 108 km/h,
   1 to 6 g at 144 km/h. Below roughly 100 km/h at the entry the car falls off.
 
 ## The piece
@@ -24,7 +24,10 @@ Shape of the twisted road, calculated for 80 to 180 km/h:
 - Type "K" with `side` (-1 left, 1 right) and `l` (80 to 160 m, default 100).
   Height fixed at 12 m; the twist starts and ends smoothly.
 - Like a loop it has no length in the height profile: it keeps the height it
-  starts at, no waves, no banking of its own, straight run-up and run-out.
+  starts at, no waves, no banking of its own.
+- Loops and corkscrews join any piece directly, each other too (decided by the
+  user after trying it). Only curves banked differently keep their run-out, and
+  two loops shifted to opposite sides a 30 m straight: they would cross.
 - Wherever the loop has a special rule (upside-down deck, falling off, crane
   places, no signs, computer driver keeps to the middle), it applies here too.
 - Computer driver: entry speed from length and height, boosting in the run-up

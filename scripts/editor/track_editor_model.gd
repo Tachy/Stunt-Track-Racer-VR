@@ -17,8 +17,9 @@ const MIN_STRAIGHT := 10.0
 ## Run-out straight for a full change of banking (+36 -> -36 deg); smaller
 ## changes get a share of it (at least MIN_STRAIGHT).
 const TRANSITION_FULL := 40.0
-## Straight run-up / run-out next to a loop.
-const LOOP_RUNWAY := 30.0
+## Straight between two loops shifted to opposite sides: back to back they
+## would run through each other.
+const LOOP_GAP := 30.0
 ## Loop radius (the piece's "r", set in the height stage): range and step.
 const LOOP_R_MIN := 8.0
 const LOOP_R_MAX := 30.0
@@ -86,6 +87,8 @@ static func advance(pos: Vector2, dir: Vector2, p: Dictionary) -> Array:
 	var t: String = p.get("t", "S")
 	if t == "S":
 		return [pos + dir * float(p.get("l", 40.0)), dir]
+	if t == "K":
+		return [pos + dir * float(p.get("l", Corkscrew.L_DEFAULT)) + dir.rotated(PI * 0.5) * float(p.get("side", 1)) * Corkscrew.SHIFT, dir]
 	if t == "O":
 		return [pos + dir.rotated(PI * 0.5) * float(p.get("side", 1)) * TrackPath.LOOP_SHIFT, dir]
 	var r := float(p.get("r", TrackPath.DEFAULT_RADIUS))
@@ -104,6 +107,13 @@ static func sample(pos: Vector2, dir: Vector2, p: Dictionary, step := 2.0) -> Pa
 		var m := maxi(1, ceili(l / step))
 		for k in m + 1:
 			out.append(pos + dir * l * float(k) / m)
+		return out
+	if t == "K":
+		var run := float(p.get("l", Corkscrew.L_DEFAULT))
+		var mk := maxi(8, ceili(run / step))
+		for k in mk + 1:
+			var at := Corkscrew.point(float(k) / mk, run, float(p.get("side", 1)))
+			out.append(pos + dir * at.x + dir.rotated(PI * 0.5) * at.z)
 		return out
 	if t == "O":
 		var side := float(p.get("side", 1))
@@ -127,6 +137,8 @@ static func piece_length(p: Dictionary) -> float:
 	var t: String = p.get("t", "S")
 	if t == "S":
 		return float(p.get("l", 40.0))
+	if t == "K":
+		return Corkscrew.way(float(p.get("l", Corkscrew.L_DEFAULT)))
 	if t == "O":
 		return 2.0 * PI * loop_radius(p)
 	return float(p.get("r", TrackPath.DEFAULT_RADIUS)) * deg_to_rad(float(p.get("a", 90.0)))
@@ -154,17 +166,15 @@ static func snap(l: float) -> float:
 	return maxf(MIN_STRAIGHT, roundf(l / GRID) * GRID)
 
 
-## Length of the run-out straight needed between `last` and `next` (0 = none).
+## Length of the run-out straight needed between `last` and `next` (0 = none):
+## between curves banked differently. Loops and corkscrews join anything
+## directly (but see LOOP_GAP).
 static func transition_length(last: Dictionary, next: Dictionary) -> float:
 	if last.is_empty():
 		return 0.0
-	if next.get("t", "S") == "O":
-		return LOOP_RUNWAY if last.get("t", "S") != "S" else 0.0
-	if not is_curve(next):
-		return 0.0
-	if last.get("t", "S") == "O":
-		return LOOP_RUNWAY
-	if not is_curve(last):
+	if next.get("t", "S") == "O" and last.get("t", "S") == "O":
+		return LOOP_GAP if int(next.get("side", 1)) != int(last.get("side", 1)) else 0.0
+	if not is_curve(next) or not is_curve(last):
 		return 0.0
 	var change := absf(float(last.get("bank", 0.0)) - float(next.get("bank", 0.0)))
 	if change < 0.5:
@@ -280,7 +290,7 @@ func candidate(mouse: Vector2, stick := RADIUS_STICK) -> Array:
 	return best
 
 
-## Places a group (from candidate() / closing_group() / loop_group()).
+## Places a group (from candidate() / closing_group() / loop_group() ...).
 func place(group: Array, closes := false) -> void:
 	if group.is_empty():
 		return
@@ -306,9 +316,17 @@ func place_first(mouse: Vector2) -> void:
 	place([straight(f[1])])
 
 
-## A loop (with its run-up straight if needed), to the left or right.
+## A loop (with the straight before it if needed), to the left or right.
 func loop_group(side: int) -> Array:
 	return group_for({"t": "O", "side": side})
+
+
+## A corkscrew to the left or right, as long as the mouse is ahead.
+func corkscrew_group(side: int, mouse: Vector2) -> Array:
+	var e := end_pose()
+	var ahead := (mouse - (e[0] as Vector2)).dot(e[1])
+	return group_for({"t": "K", "side": side,
+		"l": clampf(snappedf(ahead, Corkscrew.L_STEP), Corkscrew.L_MIN, Corkscrew.L_MAX)})
 
 
 ## Removes the last placement group (Esc). Back to "no direction" / "no
@@ -886,7 +904,7 @@ func move_start(k: int, o: float) -> bool:
 
 
 ## Reverses the direction of the closed lap: the pieces backwards (left
-## curves turn right and bank the other way; a loop keeps its side), the
+## curves turn right and bank the other way; loops and corkscrews keep their side), the
 ## start line where it is, the height profile and the waves mirrored (the
 ## same heights at the same places; a wave on the other edge then). Esc
 ## undoes it.
@@ -1095,7 +1113,7 @@ const WALL_SNAP := 4.0
 const GROUND_SNAP := 5.0
 
 
-## Profile length of one piece (loops: 0, they keep their start height).
+## Profile length of one piece (loops, corkscrews: 0, they keep their start height).
 static func profile_len(p: Dictionary) -> float:
 	match p.get("t", "S"):
 		"S":
@@ -1554,7 +1572,7 @@ func toggle_corner(i: int) -> bool:
 ## False if not possible there.
 func toggle_flag(k: int, flag: String) -> bool:
 	var t: String = pieces[k].get("t", "S")
-	if t == "O":
+	if t == "O" or t == "K":
 		return false
 	if flag == "bridge" and (t != "S" or float(pieces[k]["l"]) < 40.0):
 		return false
@@ -1602,7 +1620,7 @@ func problems(path: TrackPath) -> Array:
 	# and its neighbours only
 	var grid := {}
 	for i in range(0, path.n, 3):
-		if path.loop_mask[i] == 0:
+		if path.loop_mask[i] == 0 or path.pieces[path.piece_of[i]]["type"] == "K":
 			var c := Vector2i(floori(path.center[i].x / 20.0), floori(path.center[i].z / 20.0))
 			if not grid.has(c):
 				grid[c] = []
@@ -1722,7 +1740,7 @@ func _heights_from_pieces() -> void:
 	for k in pieces.size():
 		var p: Dictionary = pieces[k]
 		x += profile_len(p)
-		if p.get("t", "S") != "O" and p.has("h") and k < pieces.size() - 1 and not is_equal_approx(float(p["h"]), h):
+		if not p.get("t", "S") in ["O", "K"] and p.has("h") and k < pieces.size() - 1 and not is_equal_approx(float(p["h"]), h):
 			heights.append([x, float(p["h"]), p.get("p", "") == "kick" or p.get("p", "") == "lin"])
 		h = float(p.get("h", h))
 		for key in ["h", "p", "bump"]:

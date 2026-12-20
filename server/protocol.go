@@ -12,7 +12,7 @@ import (
 
 const (
 	Magic      = 0xB1
-	Version    = 3
+	Version    = 4
 	MaxOffers  = 20 // entries in one LOBBY
 	HeaderSize = 10
 	StateSize  = 36
