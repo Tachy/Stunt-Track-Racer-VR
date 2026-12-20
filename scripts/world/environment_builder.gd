@@ -2,6 +2,8 @@ class_name EnvironmentBuilder
 ## Sky, flat olive ground to the horizon and low-poly backdrop scenery.
 ## Themes: 0 mountains, 1 hills, 2 tall peaks, 3 buildings, 4 snow peaks, 5 mixed.
 
+## Shadows of the sun reach this far (m).
+const SHADOW_DISTANCE := 1000.0
 const GROUND_SIZE := 8000.0
 
 
@@ -47,10 +49,12 @@ static func build(parent: Node3D, theme: int, track_bounds: AABB, holes: Array =
 	sun.shadow_normal_bias = 3.0
 	sun.shadow_blur = 0.5
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 160.0
-	sun.directional_shadow_split_1 = 0.04
-	sun.directional_shadow_split_2 = 0.12
-	sun.directional_shadow_split_3 = 0.35
+	# far enough for the track parts in sight from a hilltop; the splits (8,
+	# 35 and 170 m) keep the shadows near the car sharp
+	sun.directional_shadow_max_distance = SHADOW_DISTANCE
+	sun.directional_shadow_split_1 = 8.0 / SHADOW_DISTANCE
+	sun.directional_shadow_split_2 = 35.0 / SHADOW_DISTANCE
+	sun.directional_shadow_split_3 = 170.0 / SHADOW_DISTANCE
 	parent.add_child(sun)
 
 	# ground plane (visual + collision), open over tunnel cuts
