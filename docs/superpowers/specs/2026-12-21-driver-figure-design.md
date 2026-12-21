@@ -54,7 +54,11 @@ pedals - in the game's boxy style.
   cars turn their wheel by their steer value over the same range.
 - Gear change: the right hand leaves the wheel, moves to the lever, pushes
   it up (up-shift) or pulls it down (down-shift), returns - about 0.35 s in
-  all; while away the left hand alone holds the wheel.
+  all; while away the left hand alone holds the wheel. A right hand too far
+  round for the way to the lever first re-grips within reach of it, but the
+  shift never waits on that: when the left hand blocks the re-grip point,
+  or after two such re-grips, the hand goes to the lever from where it is
+  (the shift always starts within about 1 s of the gear change).
 - Network cars: the protocol sends steer, throttle and brake, not clutch or
   gear: their clutch foot and shifting hand stay at rest. No protocol change.
 - AI cars and the own car: steer, throttle, brake, clutch and gear from

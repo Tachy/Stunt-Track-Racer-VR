@@ -33,9 +33,12 @@ extends RefCounted
 ## already on its way back, turns it round where it is. A shift waits until
 ## the left hand holds (inside the range: in its standard grip) and the right
 ## one holds within SHIFT_BACK_LOW / _HIGH of home (else it re-grips there
-## first). The hand comes back onto its standard grip (beyond the range: at
-## its home side; far round, short of it, then it re-grips onto it); it
-## takes the rim where it comes down, even if that point has moved on.
+## first). It never waits on a blocked lever point: when the left hand is in
+## the way of that re-grip, or after SHIFT_TRIES of them, the hand goes to the
+## lever from where it is. The hand comes back onto its standard grip
+## (beyond the range: at its home side; far round, short of it, then it
+## re-grips onto it); it takes the rim where it comes down, even if that
+## point has moved on.
 
 ## Wheel angle (deg, either way) within which the hands keep the standard
 ## grip; no hand gets farther than this from its home side.
@@ -77,6 +80,9 @@ const LAND_STD := 1
 const LAND_BESIDE := 2
 ## .. or at a given point (the right hand before a shift, _right_far_round).
 const LAND_AT := 3
+## A waiting shift lets the right hand re-grip within reach of the lever at
+## most this often; then it goes to the lever from where it is.
+const SHIFT_TRIES := 2
 ## A hand this close (deg) to its standard grip inside the range takes it
 ## without re-gripping.
 const SNAP_DEG := 0.5
@@ -135,6 +141,8 @@ var _shift_dir := 1
 var _shift_next := 0
 var _shift_wait := false
 var _shift_off0 := 0.0
+# Re-grips of the right hand within reach of the lever while the shift waits.
+var _shift_tries := 0
 # Right foot: 0 on the accelerator .. 1 on the brake (-1: not placed yet).
 var _foot_side := -1.0
 
@@ -368,8 +376,9 @@ func _on_gear_change(dir: int) -> void:
 	_shift_dir = dir
 	if _shift_ready():
 		_begin_shift()
-	else:
+	elif not _shift_wait:
 		_shift_wait = true
+		_shift_tries = 0
 
 
 ## A shift can start: the left hand holds (inside the range in its standard
@@ -458,8 +467,7 @@ func _advance_lifts(dt: float) -> void:
 		if _lift_l >= _lift_time_l:
 			_lift_l = -1.0
 			_std_l = r[2]
-	if _lift_r >= 0.0:
-		_guard_lift(1)
+	if _lift_r >= 0.0 and not _guard_lift(1):
 		_lift_r += dt
 		var r := _advance_lift(1, _lift_r, _lift_time_r, _lift_mode_r, _lift_beside_r, _lift_dev_r)
 		dev_r = r[0]
@@ -472,17 +480,23 @@ func _advance_lifts(dt: float) -> void:
 ## Keeps a lift of hand side from landing on the other, holding hand (after a
 ## jump of the wheel it may have slid next to the landing point): the hand
 ## then lands PASS_DEG from it (LAND_BESIDE), its glide re-based so that it
-## goes on from where it is.
-func _guard_lift(side: int) -> void:
+## goes on from where it is. The right hand's re-grip before a shift
+## (LAND_AT) is not re-based (beside the left hand it would land out of reach
+## of the lever again): the shift starts, the hand goes on up to the lever.
+## Returns true when it started the shift (the lift is over).
+func _guard_lift(side: int) -> bool:
 	var mode := _lift_mode_l if side == 0 else _lift_mode_r
 	if mode == LAND_BESIDE or not (_holds_r() if side == 0 else _lift_l < 0.0):
-		return
+		return false
 	var target := _lift_target(side, mode, _lift_beside_l if side == 0 else _lift_beside_r)
 	var other := dev_r if side == 0 else dev_l
 	var dev := dev_l if side == 0 else dev_r
 	var best := _clear_of_other(side, target, PASS_DEG * 0.75)
 	if best == target:
-		return
+		return false
+	if side == 1 and mode == LAND_AT and _shift_wait and not _left_off_standard():
+		_begin_shift()
+		return true
 	var t := _lift_l if side == 0 else _lift_r
 	var time := _lift_time_l if side == 0 else _lift_time_r
 	var rest := maxf(1.0 - smoothstep(0.0, time, t), 0.05)
@@ -494,6 +508,7 @@ func _guard_lift(side: int) -> void:
 		_lift_mode_r = LAND_BESIDE
 		_lift_beside_r = best - other
 		_lift_dev_r = (dev - best) / rest
+	return false
 
 
 ## target (dev of hand side), or if that is within near (deg) of the other
@@ -567,11 +582,15 @@ func _start_lifts() -> void:
 		return
 	# A waiting shift lets the hands re-grip onto their standard grips (the
 	# left one first), then the right one within reach of the lever (see
-	# _right_far_round).
+	# _right_far_round; at most SHIFT_TRIES times, then the shift starts).
 	if _shift_wait:
 		if not _left_off_standard():
 			if _right_far_round():
-				_let_go(1, LAND_AT, clampf(dev_r, -SHIFT_BACK_LOW, SHIFT_BACK_HIGH))
+				if _shift_tries >= SHIFT_TRIES:
+					_begin_shift()
+				else:
+					_shift_tries += 1
+					_let_go(1, LAND_AT, clampf(dev_r, -SHIFT_BACK_LOW, SHIFT_BACK_HIGH))
 			return
 		# Only the left hand onto its standard grip (the right one is going
 		# to the lever): straight there if its way is free, else beside the
