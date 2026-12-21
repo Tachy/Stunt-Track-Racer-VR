@@ -5,7 +5,7 @@ extends Node3D
 ## then quits. For checking model changes without driving.
 
 const SHOTS := [
-	["wheel", Vector3(0.0, 0.92, 0.95), Vector3(0, 0.56, 0.58)],
+	["wheel", CarModel.SEAT_EYE + Vector3(0.0, -0.04, 0.05), CarModel.WHEEL_CENTER],
 	["suspension", Vector3(-2.3, 0.15, -2.6), Vector3(-0.8, -0.1, -1.6)],
 	["engine", Vector3(-1.5, 1.1, -2.4), Vector3(0, 0.35, -0.95)],
 	["rear", Vector3(2.4, 0.3, 2.5), Vector3(0.8, -0.1, 1.15)],
