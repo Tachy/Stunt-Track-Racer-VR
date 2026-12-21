@@ -6,7 +6,7 @@ extends Node3D
 ##     res://tests/editor_scene_check.tscn -- --no-xr [--case=<name>]
 ## Without --case every case runs.
 
-const CASES := ["new_track", "gap_cut", "loaded_gap", "frame_with_road", "edit_flow", "new_track_build", "move_flow", "official_roundtrip", "drag_history", "open_lap_marks"]
+const CASES := ["new_track", "gap_cut", "loaded_gap", "frame_with_road", "edit_flow", "new_track_build", "move_flow", "official_roundtrip", "drag_history", "open_lap_marks", "click_focus"]
 
 var _fails: Array = []
 
@@ -42,6 +42,8 @@ func _ready() -> void:
 				await case_drag_history()
 			"open_lap_marks":
 				await case_open_lap_marks()
+			"click_focus":
+				await case_click_focus()
 		if _fails.is_empty():
 			print("OK ", c)
 		else:
@@ -144,6 +146,20 @@ func _push_click(pos: Vector2, button := MOUSE_BUTTON_LEFT, shift := false) -> v
 		mb.pressed = down
 		mb.shift_pressed = shift
 		_push(mb)
+
+
+## A double click: press, release, press (double_click), release.
+func _push_double(pos: Vector2) -> void:
+	_push_move(pos)
+	for second in [false, true]:
+		for down in [true, false]:
+			var mb := InputEventMouseButton.new()
+			mb.button_index = MOUSE_BUTTON_LEFT
+			mb.position = pos
+			mb.global_position = pos
+			mb.pressed = down
+			mb.double_click = second and down
+			_push(mb)
 
 
 func _push_button(pos: Vector2, down: bool) -> void:
@@ -507,7 +523,7 @@ func case_move_flow() -> void:
 	h.mark_pieces(-1)
 	h.select_piece(0, true)
 	await _camera_still(h)
-	var s0: Vector3 = h._to_view(h.path.center[0] + h.path.right[0] * h.path.half_width[0] * 0.6)
+	var s0: Vector3 = h._to_view(h.path.center[0] + h.path.right[0] * h.path.half_width[0] * 0.9)     # beside the start point (it wins in the middle)
 	var ps: Variant = h.view.to_screen(s0)
 	var pe: Variant = _moved_screen(h, s0, m.start_dir * 10.0)
 	check(_on_screen(te, ps) and _on_screen(te, pe), "start line on the screen (%s, %s)" % [ps, pe])
@@ -705,5 +721,87 @@ func case_open_lap_marks() -> void:
 	te._nav.queue_redraw()
 	await _frames(5)
 	XrManager.save_screenshot("user://screenshots/editor_open_lap_marks.png")
+	te.queue_free()
+	await _frames(2)
+
+
+## A click on a piece or a point: the camera turns around it and zooms onto
+## it (a piece: by its size, a long one farther away; a point: FOCUS_DIST),
+## the wheel's distance is dropped; dragging a point leaves the camera; a
+## double click on a point kinks it (as C) and the next one takes the kink
+## back.
+func case_click_focus() -> void:
+	var m := _example()
+	var te: TrackEditor = await _track_editor(m)
+	var h := te.height_editor()
+	await _settle(h)
+	await _camera_still(h)
+	# a piece, after zooming with the wheel
+	h.zoom(1.5)
+	var k := -1
+	var sp: Variant = null
+	for c in h.path.pieces.size():
+		sp = _road_screen(te, c)
+		if sp != null:
+			k = c
+			break
+	check(sp != null, "a piece on the screen")
+	if sp == null:
+		te.queue_free()
+		return
+	_push_click(sp)
+	var pc: Dictionary = h.path.pieces[k]
+	var mid := h._to_view(h.path.center[(int(pc["i0"]) + int(pc["i1"])) / 2])
+	check(h.focus() != null and (h.focus() as Vector3).distance_to(mid) < 0.01, "click on a piece: the camera turns around it (%s / %s)" % [h.focus(), mid])
+	check(h._zoom_dist <= 0.0 and is_equal_approx(h._target_d, h._piece_dist(k)), "and zooms onto it (%f / %f)" % [h._target_d, h._piece_dist(k)])
+	var long_k := -1
+	var short_k := -1
+	for i in h.path.pieces.size():
+		var p: Dictionary = m.pieces[i]
+		if p.get("t", "S") == "S" and (long_k < 0 or float(p.get("l", 0.0)) > float(m.pieces[long_k].get("l", 0.0))):
+			long_k = i
+		if TrackEditorModel.is_curve(p) and (short_k < 0 or TrackEditorModel.piece_length(p) < TrackEditorModel.piece_length(m.pieces[short_k])):
+			short_k = i
+	check(long_k >= 0 and short_k >= 0 and TrackEditorModel.piece_length(m.pieces[long_k]) > TrackEditorModel.piece_length(m.pieces[short_k]) \
+			and h._piece_dist(long_k) > h._piece_dist(short_k), "a long piece is seen from farther away than a short one")
+	await _camera_still(h)
+	# a point
+	var i := 1
+	var pp: Variant = h.view.to_screen(h._to_view(h.point_pos(i)))
+	check(_on_screen(te, pp) and h._point_at(pp) == i, "point %d on the screen" % i)
+	if not (_on_screen(te, pp) and h._point_at(pp) == i):
+		te.queue_free()
+		return
+	_push_click(pp)
+	check(h.point == i and h.focus() != null and (h.focus() as Vector3).distance_to(h._to_view(h.point_pos(i))) < 0.01, "click on a point: the camera turns around it")
+	check(is_equal_approx(h._target_d, HeightEditor3D.FOCUS_DIST), "at FOCUS_DIST (%f)" % h._target_d)
+	await _camera_still(h)
+	# dragging another point: the camera stays
+	var j := 2
+	var f0: Variant = h.focus()
+	var jp: Variant = h.view.to_screen(h._to_view(h.point_pos(j)))
+	check(_on_screen(te, jp) and h._point_at(jp) == j, "point %d on the screen" % j)
+	if not (_on_screen(te, jp) and h._point_at(jp) == j):
+		te.queue_free()
+		return
+	var q0: Array = m.points()[j].duplicate()
+	_push_move(jp)
+	_push_button(jp, true)
+	_push_move(jp + Vector2(0, -30))
+	_push_button(jp + Vector2(0, -30), false)
+	check(m.points()[j] != q0, "the point was dragged")
+	check(h.focus() == f0, "dragging a point leaves the camera (%s / %s)" % [h.focus(), f0])
+	await _settle(h)
+	# a double click: kink on, again: off
+	jp = h.view.to_screen(h._to_view(h.point_pos(j)))
+	var corner: bool = m.points()[j][2]
+	var hist := m._history.size()
+	_push_double(jp)
+	check(bool(m.points()[j][2]) != corner, "double click: kink toggled (%s)" % [m.points()[j]])
+	check(m._history.size() == hist + 1, "one undo step (%d -> %d)" % [hist, m._history.size()])
+	await _settle(h)
+	jp = h.view.to_screen(h._to_view(h.point_pos(j)))
+	_push_double(jp)
+	check(bool(m.points()[j][2]) == corner, "double click again: back (%s)" % [m.points()[j]])
 	te.queue_free()
 	await _frames(2)

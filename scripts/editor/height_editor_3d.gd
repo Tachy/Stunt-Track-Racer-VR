@@ -2,14 +2,16 @@ class_name HeightEditor3D
 extends Node3D
 ## The track editor's 3D view (desktop and VR): the track with a
 ## see-through ground and tunnels, the height line and its points drawn on
-## the road, the camera circling the point double-clicked last or the piece
-## picked in the navigation window (XrManager's rig: the HMD adds the head's
-## own movement in VR).
+## the road, the camera circling the point or piece clicked last or the
+## piece picked in the navigation window (XrManager's rig: the HMD adds the
+## head's own movement in VR).
 ##   left click   a point: select it (blue) and drag it (along the lap and up
 ##                / down, on the vertical surface over the plan -
 ##                HeightRibbon); the road: mark its piece with its run-out
 ##                (red; Shift: a stretch up to it, beside the road: none).
-##                The camera stays. An open track: beside the road, on a new
+##                A click (not dragged) on a point or a piece turns the
+##                camera around it and zooms onto it (a piece: by its
+##                size). An open track: beside the road, on a new
 ##                track everywhere and while the suggestion closes the gap
 ##                (green) placed_click - TrackEditor places.
 ##   Shift+click  a point: all points from the one marked last up to it
@@ -17,8 +19,8 @@ extends Node3D
 ##                (blue). Dragging a
 ##                marked point moves all marked ones together (their
 ##                distances and heights to each other stay).
-##   double click a point: the camera turns around it from now on;
-##                the road: a new point there (not selected)
+##   double click a point: kink on / off (as C); the road: a new point
+##                there (not selected)
 ##   right click  a point: delete it; a marked piece: delete_clicked (the
 ##                marked go); dragged: turn the camera
 ##   middle mouse dragged: moves the camera and the point it turns around
@@ -84,7 +86,8 @@ const CLICK_SLOP := 4.0                 # px a click may move (else: turning, dr
 const START_MARK := 1.5                 # the start line across the road: this long (m) ...
 const START_GRAB_PX := 10.0             # ... and grabbed this near (pixels; at least START_MARK)
 const XRAY_ALPHA := 0.35                # line and points through walls and ground
-const FOCUS_DIST := 140.0               # camera distance onto a selection
+const FOCUS_DIST := 140.0               # camera distance onto a clicked point
+const PIECE_DIST_MIN := 60.0            # ... onto a clicked piece at least
 const CAM_SPEED := 5.0                  # camera travel (1/s)
 const PITCH_MIN := -0.6                 # below the (see-through) ground
 const PITCH_TOP := 1.5700               # straight down (the plan view)
@@ -128,9 +131,11 @@ var pieces_marked := Vector2i(-1, -1)
 var _piece_anchor := -1
 ## Problems of the built track: [{pos: plan point, kind, at: path point}].
 var problems: Array = []
-## Where the camera turns around (the point double-clicked last or the piece
-## picked in the navigation window; null: the whole track).
+## Where the camera turns around (the point or piece clicked last, or the
+## piece picked in the navigation window; null: the whole track) and how far
+## it stays from it.
 var _pivot: Variant = null
+var _focus_dist := FOCUS_DIST
 
 var _hover := -1
 ## VR: how far along the mouse ray the pointer is drawn (its direction is
@@ -733,8 +738,7 @@ func select_point(i: int, move_camera := false) -> void:
 		_unmark_pieces()
 		piece = _piece_at_x(float(model.points()[i][0]))
 		if move_camera:
-			_pivot = _to_view(point_pos(i))
-			_retarget()
+			_focus_on(_to_view(point_pos(i)), FOCUS_DIST)
 	_line_dirty = true
 	_static_dirty = true
 	selected.emit()
@@ -758,10 +762,8 @@ func select_piece(k: int, move_camera := false) -> void:
 	wave = -1
 	hold = []
 	loop = -1
-	if move_camera and path != null and k >= 0 and k < path.pieces.size():
-		var pc: Dictionary = path.pieces[k]
-		_pivot = _to_view(path.center[(int(pc["i0"]) + int(pc["i1"])) / 2])
-		_retarget()
+	if move_camera:
+		focus_piece(k)
 	_line_dirty = true
 	_static_dirty = true
 	selected.emit()
@@ -996,7 +998,7 @@ func focus() -> Variant:
 
 func _auto_dist() -> float:
 	if focus() != null:
-		return FOCUS_DIST
+		return _focus_dist
 	var b := _bounds()
 	return maxf(b.size.x, b.size.z) * 0.9 + 60.0
 
@@ -1032,6 +1034,35 @@ func _open_bounds() -> AABB:
 		var o := model.plan_to_path(model.start)
 		return AABB(Vector3(o.x - EMPTY_AREA * 0.5, 0.0, o.y - EMPTY_AREA * 0.5), Vector3(EMPTY_AREA, 0.0, EMPTY_AREA))
 	return b
+
+
+## The camera turns around p from now on, dist away (the wheel's distance
+## is dropped).
+func _focus_on(p: Vector3, dist: float) -> void:
+	_pivot = p
+	_focus_dist = dist
+	_zoom_dist = 0.0
+	_retarget()
+
+
+## The camera turns around the middle of piece k of the shown road and sees
+## all of it (no-op for k outside the road).
+func focus_piece(k: int) -> void:
+	if path == null or k < 0 or k >= path.pieces.size():
+		return
+	var pc: Dictionary = path.pieces[k]
+	_focus_on(_to_view(path.center[(int(pc["i0"]) + int(pc["i1"])) / 2]), _piece_dist(k))
+
+
+## Camera distance that shows all of piece k of the shown road: by its size,
+## at least about a road's width around it.
+func _piece_dist(k: int) -> float:
+	var pc: Dictionary = path.pieces[k]
+	var b := AABB(path.center[int(pc["i0"])], Vector3.ZERO)
+	for i in range(int(pc["i0"]), int(pc["i1"]) + 1):
+		b = b.expand(path.center[i])
+	var ext := maxf(b.size.x, maxf(b.size.y, b.size.z))
+	return clampf(ext * 1.3 + 40.0, PIECE_DIST_MIN, _max_dist())
 
 
 func _retarget() -> void:
@@ -1166,7 +1197,9 @@ func handle(event: InputEvent) -> bool:
 				edited.emit()
 			elif _drag >= 0:
 				if _drag_single and not _drag_moved:
-					select_point(_drag)       # a click on one of several: that one alone
+					select_point(_drag, true)       # a click on one of several: that one alone
+				elif not _drag_moved:
+					_focus_on(_to_view(point_pos(_drag)), FOCUS_DIST)     # a click: the camera turns around it
 				_drag = -1
 				model.end_drag()
 				_update_cursor()
@@ -1245,6 +1278,14 @@ func _left_click(pos: Vector2, double: bool, shift := false, ctrl := false) -> v
 			model.begin_drag()
 			_hold_drag = true
 			return
+	if i >= 0 and double:
+		# a double click kinks the point (as C) or takes the kink back; the
+		# first click of it already turned the camera onto the point
+		if i > 0 and i < model.points().size() - 1 and model.toggle_corner(i):
+			_line_dirty = true
+			rebuild(true)
+			edited.emit()
+		return
 	if i >= 0:
 		if (shift or ctrl) and not double:
 			mark_point(i, shift)
@@ -1259,8 +1300,6 @@ func _left_click(pos: Vector2, double: bool, shift := false, ctrl := false) -> v
 			_drag_single = true
 			return
 		_start_drag(i, pos)
-		if double:
-			select_point(i, true)      # the camera turns around it now
 		return
 	if not double and not shift and not ctrl and _begin_move(pos):
 		return     # (a click without moving marks on the release)
@@ -1287,7 +1326,9 @@ func _left_click(pos: Vector2, double: bool, shift := false, ctrl := false) -> v
 func _road_click(pos: Vector2, shift: bool) -> void:
 	var k := _lap_piece_at(pos)
 	if k >= 0 and heights_on():
-		select_piece(k)
+		select_piece(k, true)
+	elif k >= 0:
+		focus_piece(road_index(k))     # (a flat piece not on the shown road: the camera stays)
 	mark_pieces(k, shift)
 
 

@@ -35,6 +35,7 @@ const EDITOR := [
 	]],
 	["Heights", [
 		["Click on a point", "Select and drag (along the lap, up / down)"],
+		["Double click on a point", "Kink on / off (as C)"],
 		["Shift+click", "Mark all points from the one marked last"],
 		["Ctrl+click", "Mark a point too / no longer"],
 		["Double click on the road", "New point"],
@@ -52,7 +53,7 @@ const EDITOR := [
 		["B", "Drawbridge on / off (the piece clicked last)"],
 	]],
 	["View", [
-		["Double click on a point", "The camera turns around it"],
+		["Click on a point or piece", "The camera turns around it and zooms onto it"],
 		["Right mouse + drag", "Turn"],
 		["Middle mouse + drag", "Move"],
 		["Mouse wheel", "Distance"],
