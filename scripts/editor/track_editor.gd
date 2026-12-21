@@ -886,8 +886,8 @@ func _open_3d() -> void:
 	(world_parent if world_parent != null else get_parent()).add_child.call_deferred(_h3d)
 	if _palette != null and not _palette_setup:
 		_palette_setup = true
-		# deferred as well: the palette's miniatures join the same world parent
-		_palette.setup.call_deferred(world_parent if world_parent != null else get_parent(), view)
+		# deferred as well: the miniatures hang on the view's camera / dome
+		_palette.setup.call_deferred(view)
 	_h3d.dragged.connect(func(): _info.text = _info_text())
 	_h3d.edited.connect(_update)
 	_h3d.selected.connect(_update)

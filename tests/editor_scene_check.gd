@@ -903,6 +903,31 @@ func _check_spots(h: HeightEditor3D, pal: PiecePalette, tag: String) -> void:
 		check(off <= 5.0, "%s spot projects on its tile%s (%.1f px off)" % [kind, tag, off])
 
 
+## The miniatures as drawn (their interpolated transform) stay on their tiles
+## while the camera moves: each frame turn and zoom a step (the camera still
+## travelling), and after that frame is drawn check that every miniature's
+## origin (less its pedestal lift) projects within 2 px of its tile's centre.
+func _check_fixed_while_moving(h: HeightEditor3D, pal: PiecePalette) -> void:
+	var cam: Camera3D = h.view.camera
+	var worst := 0.0
+	var worst_kind := ""
+	for i in 24:
+		h.turn(Vector2(12.0, 2.0 if i < 12 else -2.0))
+		h.zoom(0.96 if i < 12 else 1.04)
+		await RenderingServer.frame_post_draw
+		for kind in pal.minis:
+			var mini: PieceMini = pal.minis[kind]
+			if not mini.visible:
+				continue
+			var o: Vector3 = mini.get_global_transform_interpolated() * Vector3(0, -float(pal._lift[kind]), 0)
+			var off := cam.unproject_position(o).distance_to(pal.tile_rect(kind).get_center())
+			if off > worst:
+				worst = off
+				worst_kind = kind
+	check(worst <= 2.0, "moving camera: the drawn miniatures stay on their tiles (worst %s %.1f px off)" % [worst_kind, worst])
+	print("  palette jitter check: worst %s %.2f px" % [worst_kind, worst])
+
+
 ## The palette bar in the whole editor: loops and corkscrews by click (sizes
 ## from the dropdowns), undo / redo, the normal tile places nothing, the hover
 ## turns a miniature, a closed lap dims the tiles and a click flashes a hint;
@@ -938,6 +963,8 @@ func case_palette() -> void:
 	check(is_equal_approx(pal.modulate.a, 1.0), "open end: the palette is lit (%.2f)" % pal.modulate.a)
 	# the miniatures stand on their tiles (desktop projection), also after zooming
 	_check_spots(h, pal, "")
+	# ... and as drawn, frame by frame, while the camera turns and zooms
+	await _check_fixed_while_moving(h, pal)
 	h.zoom(0.6)
 	await _camera_still(h)
 	await _frames(3)

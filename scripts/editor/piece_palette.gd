@@ -6,10 +6,14 @@ extends Control
 ## and the corkscrew pair a dropdown chooses their size. The squares stay
 ## clear in 2D (only a frame and a caption): on the desktop the 2D UI is drawn
 ## over the 3D view, so a filled square would hide the miniature.
-## The miniatures live in the 3D world (world_parent) and are moved each frame
-## to their tile: desktop in front of the camera on the ray through the tile's
-## centre; VR on the screen sphere's direction of the tile, a bit in front of
-## the sphere (real depth, stereo).
+## The miniatures are children of the camera (desktop) or of the screen
+## sphere's frame (VR: view.dome), with physics interpolation off and a fixed
+## local transform: desktop in front of the camera on the ray through the
+## tile's centre; VR in the tile's direction, a bit in front of the sphere
+## (real depth, stereo). So they move with the view in the same frame (no lag:
+## physics interpolation is on project-wide, and a world node set in _process
+## would trail the camera). The local transforms are computed again only when
+## the layout, the window size or the camera's projection changes.
 ## Drawn over the rest: the miniatures' materials go into the transparent pass
 ## after the VR screen sphere (render_priority above its 20, which is drawn
 ## without depth test) and write and test depth among themselves, so a
@@ -49,8 +53,11 @@ var minis := {}
 var loop_menu: OptionButton
 var cork_menu: OptionButton
 
-var _world: Node3D
+## The node the miniatures hang on: the camera (desktop) or the dome (VR).
+var _anchor: Node3D
 var _rect := Rect2()
+## What the miniatures' local transforms were computed for (see _layout_key).
+var _placed_for: Variant = null
 var _squares := {}
 ## Per kind: scale factor that fits the pedestal in too, and the lift (mini units) that centres it.
 var _fit := {}
@@ -62,7 +69,7 @@ var _hover := ""
 func _init() -> void:
 	name = "PiecePalette"
 	mouse_filter = Control.MOUSE_FILTER_STOP     # clicks on the bar do not reach the field
-	process_priority = 200                       # after the camera and the VR sphere have moved
+	process_priority = 200                       # after the editor's layout of the frame
 	loop_menu = _menu(PieceTiles.loop_sizes(), tiles.loop_r, "RADIUS %d M")
 	loop_menu.item_selected.connect(_on_loop)
 	cork_menu = _menu(PieceTiles.cork_sizes(), tiles.cork_len, "LENGTH %d M")
@@ -101,10 +108,10 @@ static func _caption(kind: String) -> String:
 	return Lang.t("CURVES AND STRAIGHTS")
 
 
-## Builds the five miniatures under world_parent; view tells where the screen is.
-func setup(world_parent: Node3D, v: EditorView) -> void:
-	_world = world_parent
+## Builds the miniatures on the view's camera (desktop) or dome (VR).
+func setup(v: EditorView) -> void:
 	view = v
+	_anchor = v.dome if v.dome != null else v.camera
 	for kind in PieceTiles.KINDS:
 		_make(kind)
 
@@ -122,9 +129,11 @@ func _make(kind: String) -> void:
 	var shown := (e.size.y + pedestal) * cos(TILT) + diag * sin(TILT)
 	_fit[kind] = 1.0 / maxf(1.0, maxf(shown, diag))
 	_lift[kind] = pedestal * 0.5
-	_world.add_child(mini)
+	mini.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_anchor.add_child(mini)
 	minis[kind] = mini
 	_dim(mini)
+	_placed_for = null     # its local transform is set on the next frame
 
 
 ## Throws the miniatures of kinds away and builds them anew (a size changed).
@@ -137,7 +146,7 @@ func _rebuild(kinds: Array) -> void:
 				old.queue_free()
 			else:
 				old.free()
-		if _world != null:
+		if _anchor != null:
 			_make(kind)
 
 
@@ -232,55 +241,79 @@ func _dim(mini: PieceMini) -> void:
 			(gi as GeometryInstance3D).transparency = fade
 
 
-## Where the miniature of kind stands (its body centred there; the pedestal
-## lift is added in _process): desktop on the ray through the tile's centre,
+## Where the miniature of kind stands in the world (its body centred there;
+## the pedestal lift comes on top): local_spot on the camera / the dome.
+func mini_spot(kind: String) -> Transform3D:
+	var anchor: Node3D = _anchor if _anchor != null else (view.dome if view.dome != null else view.camera)
+	return EditorView._xf(anchor) * local_spot(kind)
+
+
+## Where the miniature of kind stands, local to the camera (desktop) or the
+## dome (VR), its body centred there: desktop on the ray through the tile's centre,
 ## DESK_DEPTH in front of the camera, facing it (squashed against the slant
 ## of the image plane off the window's middle); VR in the tile's direction from the
 ## sphere's centre at MINI_DEPTH_FACTOR of its radius, facing the centre.
 ## Scaled so the miniature spans FILL of the tile; leaning back by TILT.
-func mini_spot(kind: String) -> Transform3D:
+func local_spot(kind: String) -> Transform3D:
 	var sq: Rect2 = _squares.get(kind, Rect2())
 	var c := sq.get_center()
 	var fit: float = _fit.get(kind, 1.0)
 	if view.dome == null:
-		var r := view.ray(c)
-		var dir: Vector3 = r[1]
-		var at: Vector3 = (r[0] as Vector3) + dir * DESK_DEPTH
+		var cam := view.camera
+		var dir := cam.project_local_ray_normal(c)
+		var at := dir * DESK_DEPTH
 		# Facing the ray, as if the camera looked straight at it. Off the
 		# window's middle (angle a) the image plane is slanted to the ray, so
 		# the image comes out stretched by 1 / cos(a) towards the middle
 		# (about 1.5 times at the right edge): the miniature is squashed by
 		# cos(a) along that direction to make up for it. Across, a pixel
 		# covers pixel_metres * cos(a) there (the depth along the view).
-		var cb := EditorView._xf(view.camera).basis.orthonormalized()
-		var ca := dir.dot(-cb.z)
-		var k := sq.size.x * FILL * view.pixel_metres(at) * ca * fit
-		var b := Basis.looking_at(dir, cb.y) * Basis(Vector3.RIGHT, TILT)
-		var rad := -cb.z - dir * ca
+		var ca := dir.dot(Vector3.FORWARD)
+		var h := cam.get_viewport().get_visible_rect().size.y
+		var k := sq.size.x * FILL * HeightRibbon.metres_per_pixels(1.0, DESK_DEPTH, cam.fov, h) * ca * fit
+		var b := Basis.looking_at(dir, Vector3.UP) * Basis(Vector3.RIGHT, TILT)
+		var rad := Vector3.FORWARD - dir * ca
 		if rad.length_squared() > 1e-8:
 			rad = rad.normalized()
 			var squash := func(v: Vector3) -> Vector3: return v + rad * (rad.dot(v) * (ca - 1.0))
 			b = Basis(squash.call(b.x), squash.call(b.y), squash.call(b.z))
 		return Transform3D(b, at).scaled_local(Vector3.ONE * k)
-	var t := EditorView._xf(view.dome)
-	var d := (view.sphere_point(c) - t.origin).normalized()
+	var d := view._dir(c)
 	var depth := view.radius * MINI_DEPTH_FACTOR
 	var kv := sq.size.x * FILL * deg_to_rad(view.deg_per_px) * depth * fit
-	var b := Basis.looking_at(d, t.basis.y.normalized()) * Basis(Vector3.RIGHT, TILT)
-	return Transform3D(b, t.origin + d * depth).scaled_local(Vector3.ONE * kv)
+	var b := Basis.looking_at(d, Vector3.UP) * Basis(Vector3.RIGHT, TILT)
+	return Transform3D(b, d * depth).scaled_local(Vector3.ONE * kv)
+
+
+## What the local transforms depend on: the layout, the window size and the
+## camera's projection (desktop) or the sphere's pixel angle (VR).
+func _layout_key() -> Array:
+	if view.dome != null:
+		return [_rect, view.radius, view.deg_per_px, view.size_px]
+	var cam := view.camera
+	var vs := cam.get_viewport().get_visible_rect().size if cam.is_inside_tree() else Vector2.ZERO
+	return [_rect, vs, cam.fov, cam.projection, cam.size, cam.keep_aspect]
+
+
+## Sets each miniature's local transform (with its pedestal lift).
+func _place_minis() -> void:
+	for kind in minis:
+		(minis[kind] as PieceMini).transform = local_spot(kind) * Transform3D(Basis.IDENTITY, Vector3(0, _lift[kind], 0))
 
 
 func _process(dt: float) -> void:
 	if view == null:
 		return
+	var key := _layout_key()
+	if key != _placed_for:
+		_placed_for = key
+		_place_minis()
 	var shown := is_visible_in_tree()
 	for kind in minis:
 		var mini: PieceMini = minis[kind]
 		mini.visible = shown and not _under_list(kind)
-		if not mini.visible or not mini.is_inside_tree():
-			continue
-		mini.global_transform = mini_spot(kind) * Transform3D(Basis.IDENTITY, Vector3(0, _lift[kind], 0))
-		mini.spin(dt, kind == _hover)
+		if mini.visible:
+			mini.spin(dt, kind == _hover)
 
 
 ## Whether an open dropdown list lies over the tile (in VR the miniature would
