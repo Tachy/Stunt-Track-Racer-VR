@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -2284,6 +2284,54 @@ func test_corkscrew_editor() -> void:
 	check(m.reverse() and TrackPath.new(m.to_def("t")).closure_error < 0.01, "still closed the other way round")
 	var back := TrackEditorModel.from_dict(JSON.parse_string(JSON.stringify(m.to_dict("t"))))
 	check(LapRecords.track_hash(back.to_def("t")) == LapRecords.track_hash(m.to_def("t")), "the same after saving and loading")
+
+
+func test_editor_widen_gap() -> void:
+	var m := _editor_oval()
+	var n := m.pieces.size()
+	check(m.delete(3, 3) and m.has_gap(), "first delete cuts")
+	check(m.pieces.size() == 3 and m.tail.size() == n - 4, "head 3, tail n-4")
+	# head side
+	var x2 := m.piece_x(2)
+	m.add_point(x2 + 5.0, 9.0)
+	check(m.delete(2, 2) and m.pieces.size() == 2 and m.heights.is_empty(), "head side: piece and its points go")
+	# tail side: lap index pieces.size() is tail[0]
+	var anchor_before := m.tail_pos
+	var t0: Dictionary = m.tail[0]
+	var after := TrackEditorModel.advance(m.tail_pos, m.tail_dir, t0)
+	check(m.delete(m.pieces.size(), m.pieces.size()) and m.tail.size() == n - 5, "tail side")
+	check(m.tail_pos.distance_to(after[0]) < 0.01 and m.tail_pos != anchor_before, "the anchor moved on")
+	# not next to the gap
+	check(not m.delete(0, 0), "elsewhere: refused while the gap is open")
+	# piece_at finds tail pieces in lap index space
+	var mid: Vector2 = TrackEditorModel.sample(m.tail_pos, m.tail_dir, m.tail[0])[2]
+	check(m.piece_at(mid) == m.pieces.size(), "piece_at: tail piece")
+	# still closes
+	m.place(m.closing_group(), true)
+	check(m.closed and _closes(m), "closes after widening")
+	# whole head gone: closes from the start pose onto the anchor
+	m = _editor_oval()
+	m.delete(1, 1)
+	check(m.delete(0, 0) and m.pieces.is_empty() and m.has_gap(), "head empty")
+	# tail emptied: the gap reaches the start
+	m = _editor_oval()
+	n = m.pieces.size()
+	m.delete(n - 3, n - 3)
+	m.delete(m.pieces.size(), m.pieces.size() + 1)
+	check(not m.has_gap() and not m.closed, "tail empty: closes onto the start")
+	m.place(m.closing_group(), true)
+	check(m.closed and _closes(m), "closed onto the start")
+	# an open new track: no deleting
+	var o := TrackEditorModel.new()
+	o.set_start(Vector2.ZERO)
+	o.place_first(Vector2(0, -100))
+	check(not o.delete(0, 0), "new track: no delete")
+	# undo of a widening
+	m = _editor_oval()
+	m.delete(3, 3)
+	var size := m.pieces.size()
+	m.delete(2, 2)
+	check(m.undo() and m.pieces.size() == size, "undo widen")
 
 
 func _editor_oval() -> TrackEditorModel:

@@ -397,7 +397,8 @@ func has_gap() -> bool:
 	return not tail.is_empty()
 
 
-## Piece under the plan point w (-1 if none).
+## Piece under the plan point w (-1 if none). Lap index: the head pieces
+## 0 .. pieces.size()-1, then (gap open) the tail pieces after them.
 func piece_at(w: Vector2) -> int:
 	var pos := start
 	var dir := start_dir
@@ -412,22 +413,37 @@ func piece_at(w: Vector2) -> int:
 		var e := advance(pos, dir, pieces[k])
 		pos = e[0]
 		dir = e[1]
+	pos = tail_pos
+	dir = tail_dir
+	for j in tail.size():
+		for q in sample(pos, dir, tail[j]):
+			var d := q.distance_to(w)
+			if d < best_d:
+				best_d = d
+				best = pieces.size() + j
+		var e := advance(pos, dir, tail[j])
+		pos = e[0]
+		dir = e[1]
 	return best
 
 
-## First and last piece a click on piece k marks: the piece with the
-## automatic run-out placed along with it (not the rest of its placement
+## First and last piece a click on piece k (lap index) marks: the piece with
+## the automatic run-out placed along with it (not the rest of its placement
 ## group - the pieces closing a lap are one group, but each its own piece).
-## The run-out lies before its piece, in a reversed lap after it.
+## The run-out lies before its piece, in a reversed lap after it. Never
+## reaches across an open gap.
 func group_range(k: int) -> Vector2i:
-	var g = pieces[k].get("g", null)
+	var n := pieces.size()
+	var all := pieces + tail
+	var g = all[k].get("g", null)
 	var r := Vector2i(k, k)
 	if g == null:
 		return r
-	var auto: bool = pieces[k].get("auto", false)
+	var auto: bool = all[k].get("auto", false)
 	for nb in [k + 1, k - 1] if auto else [k - 1, k + 1]:
-		if nb >= 0 and nb < pieces.size() and pieces[nb].get("g", null) == g \
-				and (not auto or not pieces[nb].get("auto", false)) and (auto or pieces[nb].get("auto", false)):
+		if nb >= 0 and nb < all.size() and (not has_gap() or (nb < n) == (k < n)) \
+				and all[nb].get("g", null) == g \
+				and (not auto or not all[nb].get("auto", false)) and (auto or all[nb].get("auto", false)):
 			r = Vector2i(mini(k, nb), maxi(k, nb))
 			break
 	return r
@@ -479,6 +495,67 @@ func cut(first: int, last: int) -> bool:
 	heights = head_h
 	closed = false
 	return true
+
+
+## Is the stretch first..last (lap index) next to an open gap: it ends at the
+## head's end or starts at the tail's start, and does not reach across.
+func next_to_gap(first: int, last: int) -> bool:
+	var n := pieces.size()
+	if not has_gap() or first < 0 or first > last or last >= n + tail.size():
+		return false
+	return last == n - 1 or first == n
+
+
+## Widens the open gap by removing the stretch first..last next to it (lap
+## index): head side - the pieces and the profile points / waves behind them
+## go; tail side - the pieces go and the anchor moves on past them. False
+## (nothing changed) if there is no gap, the stretch is not next to it or
+## nothing would be left of the lap.
+func widen(first: int, last: int) -> bool:
+	if not next_to_gap(first, last):
+		return false
+	var n := pieces.size()
+	var removed := last - first + 1
+	if n + tail.size() - removed <= 0:
+		return false
+	record()
+	if last == n - 1:
+		var x0 := piece_x(first)
+		heights = heights.filter(func(q): return float(q[0]) <= x0 + 0.01)
+		waves = waves.filter(func(q): return float(q[0]) <= x0 + 0.01)
+		pieces = pieces.slice(0, first)
+		return true
+	var count := last - n + 1
+	var plen := 0.0
+	var pos := tail_pos
+	var dir := tail_dir
+	for j in count:
+		plen += profile_len(tail[j])
+		var e := advance(pos, dir, tail[j])
+		pos = e[0]
+		dir = e[1]
+	for key in ["heights", "waves"]:
+		var rest := []
+		for q in _cut.get(key, []):
+			if float(q[0]) >= plen - 0.01:
+				var r: Array = (q as Array).duplicate()
+				r[0] = float(r[0]) - plen
+				rest.append(r)
+		_cut[key] = rest
+	tail = tail.slice(count)
+	tail_pos = pos
+	tail_dir = dir
+	return true
+
+
+## Deletes the stretch first..last (lap index): in a closed lap it cuts a
+## gap, next to an open gap it widens it. False elsewhere (also a new track).
+func delete(first: int, last: int) -> bool:
+	if closed:
+		return cut(first, last)
+	if has_gap():
+		return widen(first, last)
+	return false
 
 
 ## The gap is closed: the tail joins the head again (and its profile points
