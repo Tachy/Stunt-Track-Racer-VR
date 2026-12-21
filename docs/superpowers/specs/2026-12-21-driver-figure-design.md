@@ -105,3 +105,7 @@ pedals - in the game's boxy style.
   time) so that inside the range they are always in the standard position.
 - The hands' palms continue the forearms in a line as far as possible
   (tilted somewhat down and towards the driver).
+- Thumb grip (user): within that range the lower hand (the one the turn
+  carries down past the bottom) may open into a thumb grip and let the rim
+  slide through it instead of turning all the way down with the wheel; it
+  closes into the standard grip again as the wheel comes back.
