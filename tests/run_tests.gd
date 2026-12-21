@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_lever", "test_driver_feet", "test_cockpit_parts", "test_closed_footwell", "test_driver_figure", "test_driver_in_model", "test_driver_clear_of_dashboard", "test_ghost_driver_hidden",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_lever", "test_driver_feet", "test_cockpit_parts", "test_closed_footwell", "test_driver_figure", "test_driver_wrist_line", "test_driver_in_model", "test_driver_clear_of_dashboard", "test_ghost_driver_hidden",
 	]
 	for t in tests:
 		_current = t
@@ -3936,7 +3936,7 @@ func test_driver_ik() -> void:
 func test_driver_grip() -> void:
 	var m := DriverMotion.new()
 	m.update(0.0, 1, 0.0)
-	check(near(m.grip_l, 180.0) and near(m.grip_r, 0.0), "hands at 9 and 3 o'clock")
+	check(near(m.grip_l, DriverMotion.HOME_L) and near(m.grip_r, DriverMotion.HOME_R), "hands at home")
 	check(m.off_l == 0.0 and m.off_r == 0.0, "both hands on")
 	var dt := 1.0 / 60.0
 	var ok_both := true
@@ -3950,7 +3950,7 @@ func test_driver_grip() -> void:
 			m.update(w, 1, dt)
 			if m.off_l > 0.0 and m.off_r > 0.0:
 				ok_both = false
-			for h in [[m.grip_l, 180.0], [m.grip_r, 0.0]]:
+			for h in [[m.grip_l, DriverMotion.HOME_L], [m.grip_r, DriverMotion.HOME_R]]:
 				var dev := absf(rad_to_deg(angle_difference(deg_to_rad(h[1]), deg_to_rad(DriverMotion.world_deg(h[0], w)))))
 				worst = maxf(worst, dev)
 				if dev > DriverMotion.REGRIP_DEG + 1.0:
@@ -3998,7 +3998,7 @@ func test_driver_shift() -> void:
 		t += dt
 	check(m.shift_phase() == -1.0 and m.off_r == 0.0, "second shift ends on the wheel")
 	check(left_on, "left hand holds during both shifts")
-	check(near(DriverMotion.world_deg(m.grip_r, 0.0), 0.0, 0.01) or near(DriverMotion.world_deg(m.grip_r, 0.0), 360.0, 0.01), "right hand back home")
+	check(near(angle_difference(deg_to_rad(DriverMotion.world_deg(m.grip_r, 0.0)), deg_to_rad(DriverMotion.HOME_R)), 0.0, 1e-4), "right hand back home")
 
 
 func test_driver_pedals() -> void:
@@ -4511,6 +4511,50 @@ func test_driver_figure() -> void:
 	var fig2 := bare.driver
 	check(not fig2.parts.has("head"), "without head: no head part")
 	bare.free()
+
+
+## Angle (deg) between a forearm box and its palm box (0: wrist straight).
+func _wrist_bend(fig: DriverFigure, side: String) -> float:
+	var fore: Vector3 = (fig.parts["forearm_" + side] as MeshInstance3D).transform.basis.z.normalized()
+	var palm: Vector3 = (fig.parts["hand_" + side] as MeshInstance3D).transform.basis.z.normalized()
+	return rad_to_deg(fore.angle_to(-palm))
+
+
+func test_driver_wrist_line() -> void:
+	# At home the palms continue the forearms; over a slow wheel sweep a held
+	# hand turns smoothly (no jitter, no jumps).
+	var car := CarModel.new().build(Color.RED, false)
+	var fig := car.driver
+	var dt := 1.0 / 60.0
+	for f in 30:
+		fig.pose(0.0, 0.0, 0.0, 0.0, 1, dt)
+	var bend := Vector2(_wrist_bend(fig, "l"), _wrist_bend(fig, "r"))
+	check(bend.x < 15.0 and bend.y < 15.0, "wrists straight at home (bend %.1f / %.1f deg)" % [bend.x, bend.y])
+	var w := -200.0
+	for f in 30:
+		fig.pose(w, 0.0, 0.0, 0.0, 1, dt)
+	var last := [null, null]
+	var worst := 0.0
+	var at := ""
+	while w < 200.0:
+		w += 0.5
+		fig.pose(w, 0.0, 0.0, 0.0, 1, dt)
+		for k in 2:
+			var side := "l" if k == 0 else "r"
+			var off: float = fig.motion.off_l if k == 0 else fig.motion.off_r
+			var grip: float = fig.motion.grip_l if k == 0 else fig.motion.grip_r
+			if off > 0.0:
+				last[k] = null
+				continue
+			var q := (fig.parts["hand_" + side] as MeshInstance3D).transform.basis.get_rotation_quaternion()
+			if last[k] != null and is_equal_approx(last[k][1], grip):
+				var per_deg := rad_to_deg((last[k][0] as Quaternion).angle_to(q)) / 0.5
+				if per_deg > worst:
+					worst = per_deg
+					at = "%s hand at wheel %.1f" % [side, w]
+			last[k] = [q, grip]
+	check(worst < 4.0, "held hands turn smoothly with the wheel (worst %.2f deg per wheel deg, %s)" % [worst, at])
+	car.free()
 
 
 func test_driver_in_model() -> void:

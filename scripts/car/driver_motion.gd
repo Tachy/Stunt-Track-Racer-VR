@@ -28,9 +28,10 @@ const REGRIP_DEG := 90.0
 const SHIFT_TIME := 0.35
 ## One re-grip: off the rim, to the home side, back on (s).
 const REGRIP_TIME := 0.15
-## Home angles (wheel frame, wheel straight): left 9 o'clock, right 3 o'clock.
-const HOME_L := 180.0
-const HOME_R := 0.0
+## Home angles (wheel frame, wheel straight): a little above 9 and 3 o'clock
+## (left about 9:30, right about 2:30).
+const HOME_L := 165.0
+const HOME_R := 15.0
 ## Share of the shift spent going to the lever (and the same coming back).
 const SHIFT_REACH := 0.25
 ## A clutch value this small already moves the left foot fully onto the pedal.

@@ -85,20 +85,32 @@ const FINGER_X := [-0.033, -0.011, 0.011, 0.033]
 const FINGER_T := 0.017
 const FINGER_L := [0.0413, 0.0332]
 const FINGER_GAP := 0.007
+## Largest bend (deg, either way) of a finger at the knuckle: more would put
+## the first segment's corner into the palm.
+const KNUCKLE_BEND_DEG := 55.0
+## On the rim the fingertips point at most this far round it (deg, from its
+## outside towards its front): no farther into the wheel, onto the spokes.
+const FINGER_WRAP_DEG := 100.0
 ## Thumb: x of its pivot (beside the palm), the pivot's z (behind the grip
-## axis, clear of the rim), length and the gap from the pivot.
+## axis, or behind the rim where it crosses the thumb if that is farther
+## back; clear of the rim), length and the gap from the pivot.
 const THUMB_X := 0.0525
 const THUMB_PIVOT_Z := 0.035
 const THUMB_L := 0.045
 const THUMB_GAP := 0.01
 ## Grip radius (knuckle line from the grip axis): round the rim, round the knob.
-const GRIP_RIM := 0.036
+const GRIP_RIM := 0.04
 const GRIP_KNOB := 0.06
 ## The wrist (the arm's IK target) behind the palm.
 const WRIST_GAP := 0.03
 ## Largest turn (deg) of a hand round the rim, away from facing the driver,
-## towards its elbow (more would put the thumb or fingertips on the spokes).
-const HAND_ROLL_DEG := 25.0
+## towards its elbow.
+const HAND_ROLL_DEG := 60.0
+## Largest turn (deg) of a hand round its palm's normal, either way: the rim
+## then runs across the palm (more and the fingers reach the rim or a spoke).
+const HAND_YAW_DEG := 40.0
+## Rounds of aiming the hand at the elbow (see _pose_arm).
+const HAND_AIM_PASSES := 3
 ## A hand let go of the rim: how far it lifts (out, towards the wrist) when off = 1.
 const LIFT := Vector2(0.02, 0.05)
 ## On the way to the lever the hand arcs this far up and out (m).
@@ -112,9 +124,6 @@ var _model: CarModel
 var _hands: Array = []      # per side: {palm, fingers[[seg0, seg1] x4], thumb}
 var _limbs: Array = []      # per side: [upper_arm, forearm, thigh, shin, foot]
 var _elbow := [Vector3.ZERO, Vector3.ZERO]
-# Finger bend angles (deg, from straight) when curled round the rim / the knob.
-var _curl_rim := Vector2.ZERO
-var _curl_knob := Vector2.ZERO
 static var _meshes: Dictionary = {}
 # Torso faces ([point, normal], car space) the limbs keep clear of: per arm
 # its side and the front; for the legs the front, the bottom and the edge
@@ -129,8 +138,6 @@ static var _leg_planes: Array = []
 func setup(model: CarModel, with_head: bool) -> DriverFigure:
 	name = "Driver"
 	_model = model
-	_curl_rim = _curl(GRIP_RIM)
-	_curl_knob = _curl(GRIP_KNOB)
 	if _leg_planes.is_empty():
 		var tb := Basis(Vector3.RIGHT, deg_to_rad(TORSO_TILT_DEG))
 		var front := [TORSO_POS - tb.z * (TORSO_SIZE.z * 0.5), -tb.z]
@@ -187,11 +194,12 @@ func pose(wheel_deg: float, throttle: float, brake: float, clutch: float, gear: 
 	_model.set_steering_wheel_deg(wheel_deg)
 	_model.set_pedals(throttle, brake, clutch)
 	_model.set_lever(phase, dir)
-	_pose_arm(0, motion.grip_l, motion.off_l, 0.0, wheel_deg)
+	_pose_arm(0, motion.grip_l, motion.off_l, 0.0, 0.0, wheel_deg)
 	# During a shift off_r runs 0 -> 1 on the way to the lever and back to 0
 	# on the way back; the hand leaves the rim once its fingers are open.
 	var at_lever := smoothstep(0.3, 1.0, motion.off_r) if phase >= 0.0 else 0.0
-	_pose_arm(1, motion.grip_r, motion.off_r, at_lever, wheel_deg)
+	var to_rim := smoothstep(0.0, 0.3, motion.off_r) if phase >= 0.0 else 0.0
+	_pose_arm(1, motion.grip_r, motion.off_r, at_lever, to_rim, wheel_deg)
 	var feet := motion.update_feet(throttle, brake, clutch, dt, _model.pedals)
 	# Right foot: the pads' lean between brake and gas by where it is across.
 	var gas_x: float = CarModel.PEDAL_X["gas"]
@@ -261,12 +269,17 @@ func _part(part_name: String, size: Vector3, col: Color) -> MeshInstance3D:
 
 
 ## Finger bend angles (deg from straight, seg 0 and seg 1) that lay the two
-## segments on a circle of radius r round the grip axis, starting at the
-## knuckle: each chord turns by half the arc it spans past the last one.
-static func _curl(r: float) -> Vector2:
-	var a1 := 2.0 * asin(FINGER_L[0] / (2.0 * r))
-	var a2 := a1 + 2.0 * asin(FINGER_L[1] / (2.0 * r))
-	return Vector2(rad_to_deg(a1 * 0.5), rad_to_deg((a1 + a2) * 0.5))
+## segments on a circle round the grip axis, starting at the knuckle (r out
+## along y from the hand's grip line); c: where the axis crosses the finger's
+## plane, (y, z) off that line. Each chord turns by half the arc it spans past
+## the last one; the first by at most KNUCKLE_BEND_DEG.
+static func _curl(r: float, c := Vector2.ZERO) -> Vector2:
+	var rad := Vector2(r - c.x, -c.y).length()
+	var a0 := atan2(c.y, r - c.x)
+	var a1 := a0 + 2.0 * asin(FINGER_L[0] / (2.0 * rad))
+	var a2 := a1 + 2.0 * asin(FINGER_L[1] / (2.0 * rad))
+	var b0 := clampf(rad_to_deg((a0 + a1) * 0.5), -KNUCKLE_BEND_DEG, KNUCKLE_BEND_DEG)
+	return Vector2(b0, rad_to_deg((a1 + a2) * 0.5))
 
 
 ## Basis with z along dir and x as close to side as possible.
@@ -354,25 +367,44 @@ static func _sole_normal(lean_deg: float) -> Vector3:
 
 ## One arm: the hand's grip axis point and frame from the rim (lifted by off)
 ## or the lever knob (at_lever 0..1), the wrist from them, the elbow by IK.
-func _pose_arm(i: int, grip: float, off: float, at_lever: float, wheel_deg: float) -> void:
+## to_rim 0..1: how far the hand turns back to the plain rim frame (on the
+## way to the lever: aimed at the elbow its wrist would swing out over the
+## side wall).
+func _pose_arm(i: int, grip: float, off: float, at_lever: float, to_rim: float, wheel_deg: float) -> void:
 	var shoulder := CarModel.SHOULDER_L if i == 0 else CarModel.SHOULDER_R
 	var sx := -1.0 if i == 0 else 1.0
 	# Rim frame: x along the rim (clockwise as the driver sees it), z towards
-	# the driver turned towards the elbow (last frame's) by up to
-	# HAND_ROLL_DEG, y out through the palm.
+	# the driver, y out through the palm; the hand turns from it towards the
+	# elbow so that the palm continues the forearm. The elbow it aims at comes
+	# from HAND_AIM_PASSES rounds of hand -> wrist -> IK, starting from the
+	# rim frame (not from the last frame: no feedback, no jitter).
 	var a := deg_to_rad(DriverMotion.world_deg(grip, wheel_deg))
 	var tilt := Basis(Vector3.RIGHT, deg_to_rad(CarModel.WHEEL_TILT_DEG))
 	var radial := tilt * Vector3(cos(a), sin(a), 0.0)
 	var along := tilt * Vector3(sin(a), -cos(a), 0.0)
 	var rim := CarModel.WHEEL_CENTER + radial * CarModel.WHEEL_RIM_R
-	var to_elbow: Vector3 = _elbow[i] - rim
-	var roll := clampf(atan2(to_elbow.dot(radial), to_elbow.dot(tilt.z)), -deg_to_rad(HAND_ROLL_DEG), deg_to_rad(HAND_ROLL_DEG))
-	var z := tilt.z * cos(roll) + radial * sin(roll)
-	var hand_b := Basis(along, z.cross(along), z)
+	var palm_z := PALM_GAP + PALM.z * 0.5
+	var to_wrist := Vector3(0.0, GRIP_RIM, palm_z + PALM.z * 0.5 + WRIST_GAP)
+	var rim_b := Basis(along, tilt.z.cross(along), tilt.z)
+	var hand_b := rim_b
+	for k in HAND_AIM_PASSES:
+		var aim: Vector3 = _arm_ik(shoulder, rim + hand_b * to_wrist, sx, 0.0)[0]
+		hand_b = _wrist_line(along, radial, tilt.z, aim - rim)
+	if to_rim > 0.0:
+		hand_b = Basis(hand_b.get_rotation_quaternion().slerp(rim_b.get_rotation_quaternion(), to_rim))
+	# The rim across the palm, in hand space: its tangent, the way to the centre.
+	var rim_h := hand_b.transposed() * along
+	var in_h := hand_b.transposed() * -radial
+	var on_rim := 1.0
+	# How far the knuckles sit round the rim from its outside, towards its front.
+	var knuckle_deg := rad_to_deg(atan2(hand_b.y.dot(-tilt.z), hand_b.y.dot(radial)))
+	# The thumb's pivot keeps its distance behind the rim where it crosses the
+	# thumb (the farther back of its two sides).
+	var thumb_z := maxf(maxf(_rim_cross(rim_h, in_h, (THUMB_X - FINGER_T * 0.5) * -sx).y, _rim_cross(rim_h, in_h, (THUMB_X + FINGER_T * 0.5) * -sx).y), 0.0)
 	var lift := smoothstep(0.3, 1.0, off)
 	var g := rim + (hand_b.y * LIFT.x + hand_b.z * LIFT.y) * lift
 	var r := GRIP_RIM
-	var curl := _curl_rim * (1.0 - smoothstep(0.0, 0.3, off))
+	var close := 1.0 - smoothstep(0.0, 0.3, off)
 	var thumb := 1.0 - smoothstep(0.0, 0.3, off)
 	var tuck := 0.0
 	var thumb_knob := 0.0
@@ -385,15 +417,14 @@ func _pose_arm(i: int, grip: float, off: float, at_lever: float, wheel_deg: floa
 		# On the way the thumb lies along the palm (not spread towards the
 		# right knee), then closes on the knob.
 		tuck = smoothstep(0.3, 0.6, at_lever)
+		thumb_z *= 1.0 - smoothstep(0.0, 0.5, at_lever)
 		thumb_knob = smoothstep(0.85, 1.0, at_lever)
 		if at_lever > 0.5:
-			curl = _curl_knob * thumb_knob
+			close = thumb_knob
+			on_rim = 0.0
 	var hand := Transform3D(hand_b, g)
-	var palm_z := PALM_GAP + PALM.z * 0.5
-	var wrist := hand * Vector3(0.0, r, palm_z + PALM.z * 0.5 + WRIST_GAP)
-	var pole := Vector3(ELBOW_POLE.x * sx, lerpf(ELBOW_POLE_Y_LOW, ELBOW_POLE_Y_HIGH, smoothstep(ELBOW_WRIST_Y_HIGH, ELBOW_WRIST_Y_LOW, wrist.y)), ELBOW_POLE.z)
-	pole = pole.lerp(ELBOW_POLE_LEVER * Vector3(sx, 1.0, 1.0), at_lever)
-	var ik := DriverMotion.two_bone(shoulder, wrist, UPPER_ARM, FOREARM, shoulder + pole)
+	var wrist := hand * Vector3(0.0, r, to_wrist.z)
+	var ik := _arm_ik(shoulder, wrist, sx, at_lever)
 	var elbow: Vector3 = ik[0]
 	var end: Vector3 = ik[1]
 	_elbow[i] = elbow
@@ -417,13 +448,18 @@ func _pose_arm(i: int, grip: float, off: float, at_lever: float, wheel_deg: floa
 	_set_limb(limbs[1], elbow, bf, FOREARM, Vector2(at_elbow.y, end_f))
 	var h: Dictionary = _hands[i]
 	(h["palm"] as MeshInstance3D).transform = Transform3D(hand_b, hand * Vector3(0.0, r, palm_z))
-	# Fingers: two segments from the knuckle, bent by curl.
-	var d0 := Vector3(0.0, -sin(deg_to_rad(curl.x)), -cos(deg_to_rad(curl.x)))
-	var d1 := Vector3(0.0, -sin(deg_to_rad(curl.y)), -cos(deg_to_rad(curl.y)))
-	var b0 := hand_b * _orient(d0, Vector3.RIGHT)
-	var b1 := hand_b * _orient(d1, Vector3.RIGHT)
+	# Fingers: two segments from the knuckle, curled round where the rim (or
+	# the knob) crosses the finger's plane, opened by close.
 	var fingers: Array = h["fingers"]
 	for f in FINGER_X.size():
+		var curl := _curl(r, _rim_cross(rim_h, in_h, FINGER_X[f]) * on_rim)
+		if on_rim > 0.0:
+			curl.y = minf(curl.y, FINGER_WRAP_DEG - knuckle_deg)
+		curl *= close
+		var d0 := Vector3(0.0, -sin(deg_to_rad(curl.x)), -cos(deg_to_rad(curl.x)))
+		var d1 := Vector3(0.0, -sin(deg_to_rad(curl.y)), -cos(deg_to_rad(curl.y)))
+		var b0 := hand_b * _orient(d0, Vector3.RIGHT)
+		var b1 := hand_b * _orient(d1, Vector3.RIGHT)
 		var k0 := Vector3(FINGER_X[f], r, 0.0)
 		var k1: Vector3 = k0 + d0 * FINGER_L[0]
 		var segs: Array = fingers[f]
@@ -436,8 +472,51 @@ func _pose_arm(i: int, grip: float, off: float, at_lever: float, wheel_deg: floa
 	var td := Vector3(-sx * cos(t), -sin(t), 0.0)
 	td = td.lerp(Vector3.FORWARD, tuck).normalized()
 	td = td.lerp(Vector3.DOWN, thumb_knob).normalized()
-	var pivot := Vector3(THUMB_X * -sx, r, THUMB_PIVOT_Z)
+	var pivot := Vector3(THUMB_X * -sx, r, THUMB_PIVOT_Z + thumb_z)
 	(h["thumb"] as MeshInstance3D).transform = Transform3D(hand_b * _orient(td, Vector3.BACK), hand * (pivot + td * (THUMB_GAP + THUMB_L * 0.5)))
+
+
+## Where the rim crosses the hand's plane x = u, as (y, z) in hand space:
+## rim_h the rim's tangent there, in_h the way to the wheel's centre.
+static func _rim_cross(rim_h: Vector3, in_h: Vector3, u: float) -> Vector2:
+	# rim(phi) = R * (in_h * (1 - cos phi) + rim_h * sin phi), x(phi) = u.
+	var rr := CarModel.WHEEL_RIM_R
+	var k := Vector2(rim_h.x, in_h.x)
+	var phi := atan2(in_h.x, rim_h.x) + asin(clampf((u / rr - in_h.x) / k.length(), -1.0, 1.0))
+	# Near the hand only (a hand turned far may see no crossing at all).
+	phi = clampf(phi, -0.5, 0.5)
+	var p := (in_h * (1.0 - cos(phi)) + rim_h * sin(phi)) * rr
+	return Vector2(p.y, p.z)
+
+
+## The arm's IK to wrist: [elbow, end]. sx: -1 left, 1 right.
+static func _arm_ik(shoulder: Vector3, wrist: Vector3, sx: float, at_lever: float) -> Array:
+	var pole := Vector3(ELBOW_POLE.x * sx, lerpf(ELBOW_POLE_Y_LOW, ELBOW_POLE_Y_HIGH, smoothstep(ELBOW_WRIST_Y_HIGH, ELBOW_WRIST_Y_LOW, wrist.y)), ELBOW_POLE.z)
+	pole = pole.lerp(ELBOW_POLE_LEVER * Vector3(sx, 1.0, 1.0), at_lever)
+	return DriverMotion.two_bone(shoulder, wrist, UPPER_ARM, FOREARM, shoulder + pole)
+
+
+## Hand frame on the rim (x the grip axis, y out through the palm, z from the
+## knuckles towards the wrist) with the wrist straight: z points from the
+## wrist's line (GRIP_RIM out along y) at the elbow (to_elbow, from the grip
+## point), turned from the wheel axis w round the rim tangent t (roll, up to
+## HAND_ROLL_DEG) and round y (yaw, up to HAND_YAW_DEG: the rim then runs
+## across the palm).
+static func _wrist_line(t: Vector3, n: Vector3, w: Vector3, to_elbow: Vector3) -> Basis:
+	var b := _hand_frame(t, n, w, to_elbow)
+	return _hand_frame(t, n, w, to_elbow - b.y * GRIP_RIM)
+
+
+## The rim hand frame with z as close to d as the roll and yaw limits allow.
+static func _hand_frame(t: Vector3, n: Vector3, w: Vector3, d: Vector3) -> Basis:
+	var roll_max := deg_to_rad(HAND_ROLL_DEG)
+	var roll := clampf(atan2(d.dot(n), d.dot(w)), -roll_max, roll_max)
+	var yaw_max := deg_to_rad(HAND_YAW_DEG)
+	var yaw := clampf(atan2(d.dot(t), Vector2(d.dot(n), d.dot(w)).length()), -yaw_max, yaw_max)
+	var q := w * cos(roll) + n * sin(roll)
+	var z := q * cos(yaw) + t * sin(yaw)
+	var x := t * cos(yaw) - q * sin(yaw)
+	return Basis(x, z.cross(x), z)
 
 
 ## One leg: the foot on its target (the ball of the foot) leaning like the
