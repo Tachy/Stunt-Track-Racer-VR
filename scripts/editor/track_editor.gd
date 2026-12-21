@@ -336,10 +336,11 @@ func _input(event: InputEvent) -> void:
 	elif k.keycode == KEY_ESCAPE:
 		if get_viewport().gui_get_focus_owner() == _name_edit:
 			_name_edit.release_focus()
-		else:
-			model.undo()
+		elif not model.undo():
+			_flash(Lang.t("NOTHING TO UNDO"))
 	elif k.keycode == KEY_Z and k.ctrl_pressed:
-		model.undo()
+		if not model.undo():
+			_flash(Lang.t("NOTHING TO UNDO"))
 	elif k.keycode == KEY_Y and k.ctrl_pressed:
 		model.redo()
 	elif k.keycode == KEY_O and model.start_dir != Vector2.ZERO and not model.closed:
@@ -978,7 +979,7 @@ func _exit_tree() -> void:
 func _height_key(k: InputEventKey) -> bool:
 	match k.keycode:
 		KEY_ESCAPE:
-			if not model.undo_height():
+			if not model.undo():
 				_flash(Lang.t("NOTHING TO UNDO"))
 				return true
 			_h3d.wave = -1

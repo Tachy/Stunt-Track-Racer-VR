@@ -708,24 +708,24 @@ func _left_click(pos: Vector2, double: bool, shift := false, ctrl := false) -> v
 		var wk := _wave_at(pos)
 		if wk >= 0:
 			select_wave(wk)
-			model.snapshot_heights()
+			model.record()
 			_wave_drag = true
 			return
 		var hk := _hold_at(pos)
 		if not hk.is_empty():
 			select_hold(hk)
-			model.snapshot_heights()
+			model.record()
 			_hold_drag = true
 			return
 	if i >= 0:
 		if (shift or ctrl) and not double:
 			mark_point(i, shift)
 			if marked.has(i):
-				model.snapshot_heights()
+				model.record()
 				_begin_drag(i, pos)
 			return
 		if not double:
-			model.snapshot_heights()     # (the first click of a double click took one)
+			model.record()     # (the first click of a double click took one)
 		if marked.size() > 1 and marked.has(i) and not double:
 			point = i
 			_begin_drag(i, pos)

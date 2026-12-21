@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -1545,6 +1545,35 @@ func test_editor_crossings() -> void:
 
 ## Marked pieces deleted in the middle of a closed lap; the gap drawn anew
 ## and closed onto its anchor.
+func test_editor_history() -> void:
+	var m := _editor_oval()
+	var n := m.pieces.size()
+	m.add_point(m.piece_x(1) + 10.0, 12.0)
+	check(m.cut(3, 3) and m.has_gap(), "cut")
+	m.place(m.closing_group(), true)
+	check(m.closed and not m.has_gap(), "gap closed")
+	check(m.undo() and m.has_gap() and not m.closed and m.pieces.size() == 3, "undo: the gap is open again")
+	check(m.undo() and m.closed and m.pieces.size() == n and m.heights.size() == 1, "undo: the lap before the cut")
+	check(m.redo() and m.has_gap() and m.pieces.size() == 3, "redo: cut again")
+	check(m.redo() and m.closed, "redo: closed again")
+	check(not m.redo(), "nothing left to redo")
+	# height edits and plan edits in one history (a fresh lap: the stretch to move must fit)
+	m = _editor_oval()
+	m.add_point(m.piece_x(2) + 5.0, 20.0)
+	var hs := m.heights.size()
+	check(m.move_block(3, 3, Vector2(60, 0)), "moved")
+	check(m.undo() and m.heights.size() == hs, "undo: the move")
+	check(m.undo() and m.heights.size() == hs - 1, "undo: the height point")
+	# a new edit drops the redo list
+	m.add_point(m.piece_x(2) + 5.0, 20.0)
+	check(not m.redo(), "redo cleared by a new edit")
+	# a drag: one record(), many moves without, one undo
+	m.record()
+	for k in 5:
+		m.move_point(1, float(m.points()[1][0]) + 1.0, 15.0, false)
+	check(m.undo() and m.heights.size() == hs, "a whole drag is one step")
+
+
 func test_editor_cut() -> void:
 	var m := _editor_oval()
 	var n := m.pieces.size()
@@ -1739,7 +1768,7 @@ func test_track_waves() -> void:
 	var m := _editor_oval()
 	var flat := TrackPath.new(m.to_def("t"))
 	check(m.add_wave(100.0, 1) == 0 and m.waves[0] == [100.0, 1, TrackEditorModel.WAVE_HEIGHT], "wave added")
-	check(m.undo_height() and m.waves.is_empty(), "Esc takes it back")
+	check(m.undo() and m.waves.is_empty(), "Esc takes it back")
 	m.add_wave(100.0, 1)
 	var p := TrackPath.new(m.to_def("t"))
 	check(p.n == flat.n and p.closure_error < 0.5, "the lap as before")
@@ -1841,13 +1870,13 @@ func test_editor_move_points() -> void:
 	check(near(pts[1][0], 120.0) and near(pts[2][0], 150.0) and near(pts[3][0], 180.0), "distances stay")
 	check(near(pts[1][1], 10.0) and near(pts[2][1], 14.0) and near(pts[3][1], 12.0), "heights to each other stay")
 	check(near(pts[4][0], 300.0) and near(pts[4][1], 10.0), "the point not moved stays")
-	check(m.undo_height() and near(m.points()[1][0], 100.0), "Esc: one step back")
+	check(m.undo() and near(m.points()[1][0], 100.0), "Esc: one step back")
 	# not past the next point
 	got = m.move_points([1, 2, 3], 500.0, 0.0)
 	pts = m.points()
 	check(got.x > 0.0 and float(pts[3][0]) <= 300.0 - TrackEditorModel.MIN_POINT_GAP + 0.01, "stops before the next point (%s)" % [pts])
 	check(near(float(pts[2][0]) - float(pts[1][0]), 30.0) and near(float(pts[3][0]) - float(pts[2][0]), 30.0), "distances stay at the stop")
-	m.undo_height()
+	m.undo()
 	# far up: no slope limit, only the height range
 	got = m.move_points([2, 3], 0.0, 45.0)
 	pts = m.points()
@@ -1872,7 +1901,7 @@ func test_editor_move_points() -> void:
 	pts = m.points()
 	check(near(pts[1][0], 130.0) and near(pts[2][0], 200.0) and int(pts[2][3]) == 0 and not HeightSpline.is_wall(pts, 1),
 		"the wall's other point is a plain point now")
-	check(m.undo_height() and m.heights.size() == 5, "one Esc brings both back")
+	check(m.undo() and m.heights.size() == 5, "one Esc brings both back")
 	check(not m.delete_points([0]), "nothing to delete: false")
 
 
@@ -2050,7 +2079,7 @@ func test_loop_radius() -> void:
 	check(near(TrackEditorModel.piece_length(m.pieces[k]), TAU * 16.0), "loop length 2 pi r")
 	check(m.set_loop_radius(k, 99.0) and near(m.pieces[k]["r"], TrackEditorModel.LOOP_R_MAX), "clamped to the largest radius")
 	check(not m.set_loop_radius(k, 99.0), "no change: false")
-	check(m.undo_height() and near(m.pieces[k]["r"], 16.0), "undo")
+	check(m.undo() and near(m.pieces[k]["r"], 16.0), "undo")
 	check(m.set_loop_radius(k, TrackPath.LOOP_RADIUS) and not m.pieces[k].has("r"), "default radius not stored")
 	# the definition: TrackPath builds the loop with it
 	var def: Dictionary = TrackLibrary.get_def("example/loop_and_jump").duplicate(true)
@@ -2288,7 +2317,7 @@ func test_editor_heights() -> void:
 	check(not m.delete_point(0) and not m.delete_point(m.points().size() - 1), "start and end stay")
 	check(m.delete_point(1) and m.points().size() == 3, "point deleted")
 	for u in 5:
-		m.undo_height()
+		m.undo()
 	check(m.points().size() == 4 and near(m.base, TrackEditorModel.DEFAULT_BASE), "undo")
 	# old files: piece end heights become points
 	var old := m.to_dict("o")
@@ -2344,7 +2373,7 @@ func test_editor_heights() -> void:
 	# pulled away to the right: a spline point again
 	m.move_point(ib, 112.0, 7.0)
 	check(m.points()[ib][3] == 0 and not HeightSpline.is_wall(m.points(), ia), "pulled off: a spline point again")
-	m.undo_height()
+	m.undo()
 	check(HeightSpline.is_wall(m.points(), ia), "undo: the wall is back")
 	var back := TrackEditorModel.from_dict(JSON.parse_string(JSON.stringify(m.to_dict("x"))))
 	check(HeightSpline.is_wall(back.points(), ia) and HeightSpline.is_wall(back.points(), ic), "walls saved")
@@ -2723,7 +2752,7 @@ func test_bank_hold() -> void:
 	m.move_hold(4, "out", x4 + 60.0)
 	check(near(float(m.pieces[4]["bank_out"]), 60.0) and near(m.hold_x(4, "out"), x4 + 60.0), "moved")
 	check(m.hold_marks().size() == 2, "two points shown")
-	check(m.delete_hold(4, "in") and not m.pieces[4].has("bank_in") and m.undo_height() and m.pieces[4].has("bank_in"), "deleted, Esc: back")
+	check(m.delete_hold(4, "in") and not m.pieces[4].has("bank_in") and m.undo() and m.pieces[4].has("bank_in"), "deleted, Esc: back")
 	# reversed: the hold after the curve is one before it now
 	var n := m.pieces.size()
 	m.reverse()
