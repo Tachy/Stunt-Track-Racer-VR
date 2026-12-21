@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -3618,6 +3618,31 @@ func test_editor_crossing_heights() -> void:
 	p = TrackPath.new(m.to_def("t"))
 	crossings = m.problems(p).filter(func(o): return o["kind"] == "crossing")
 	check(crossings.is_empty(), "no crossing problem once 16 m apart (%d)" % crossings.size())
+
+
+func test_piece_tiles() -> void:
+	var m := TrackEditorModel.new()
+	check(not PieceTiles.acts(m), "no start: tiles do not act")
+	m.set_start(Vector2.ZERO)
+	check(not PieceTiles.acts(m), "no start straight: tiles do not act")
+	m.place_first(Vector2(0, -100))
+	check(PieceTiles.acts(m), "open end: tiles act")
+	var t := PieceTiles.new()
+	check(t.group("normal", m).is_empty(), "the normal tile places nothing")
+	t.loop_r = 20.0
+	var g := t.group("loop_l", m)
+	check(g[-1]["t"] == "O" and int(g[-1]["side"]) == -1 and near(TrackEditorModel.loop_radius(g[-1]), 20.0), "loop left, radius 20")
+	check(not m.loop_group(1)[-1].has("r"), "default loop: no radius key")
+	t.cork_len = 133.0
+	var k := t.group("cork_r", m)
+	check(k[-1]["t"] == "K" and int(k[-1]["side"]) == 1 and near(float(k[-1]["l"]), 130.0), "corkscrew right, length snapped to 130")
+	check(near(float(m.corkscrew_group_len(1, 500.0)[-1]["l"]), Corkscrew.L_MAX), "length clamped")
+	check(PieceTiles.loop_sizes()[0] == 8.0 and PieceTiles.loop_sizes()[-1] == 30.0 and PieceTiles.loop_sizes().size() == 12, "loop sizes 8..30 by 2")
+	check(PieceTiles.cork_sizes() == [80.0, 90.0, 100.0, 110.0, 120.0, 130.0, 140.0, 150.0, 160.0], "corkscrew sizes")
+	m.place(g)
+	check(m.pieces[-1]["t"] == "O", "placed")
+	check(m.undo() and m.pieces[-1]["t"] != "O", "one undo step")
+	check(t.pieces("normal").size() == 2 and t.pieces("cork_l")[0]["t"] == "K", "miniature pieces")
 
 
 func test_before_the_line() -> void:

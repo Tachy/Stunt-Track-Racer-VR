@@ -341,16 +341,24 @@ func place_first(mouse: Vector2) -> void:
 
 
 ## A loop (with the straight before it if needed), to the left or right.
-func loop_group(side: int) -> Array:
-	return group_for({"t": "O", "side": side})
+## The radius is stored only when it differs from the default.
+func loop_group(side: int, radius := TrackPath.LOOP_RADIUS) -> Array:
+	var p := {"t": "O", "side": side}
+	if not is_equal_approx(radius, TrackPath.LOOP_RADIUS):
+		p["r"] = radius
+	return group_for(p)
 
 
 ## A corkscrew to the left or right, as long as the mouse is ahead.
 func corkscrew_group(side: int, mouse: Vector2) -> Array:
 	var e := end_pose()
-	var ahead := (mouse - (e[0] as Vector2)).dot(e[1])
+	return corkscrew_group_len(side, (mouse - (e[0] as Vector2)).dot(e[1]))
+
+
+## A corkscrew of the given length (snapped and clamped), to the left or right.
+func corkscrew_group_len(side: int, length: float) -> Array:
 	return group_for({"t": "K", "side": side,
-		"l": clampf(snappedf(ahead, Corkscrew.L_STEP), Corkscrew.L_MIN, Corkscrew.L_MAX)})
+		"l": clampf(snappedf(length, Corkscrew.L_STEP), Corkscrew.L_MIN, Corkscrew.L_MAX)})
 
 
 ## The state an undo step brings back (deep copies).
