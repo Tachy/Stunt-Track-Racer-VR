@@ -327,7 +327,7 @@ func _take(out: Dictionary) -> void:
 		_content.queue_free()
 	_content = out["node"]
 	# built in another frame (the start moved meanwhile): kept where it is in the plan
-	_content.transform = _reframe(out["frame"], model.frame_key())
+	_content.transform = RoadMap.reframe(out["frame"], model.frame_key())
 	add_child(_content)
 	path = out["path"]
 	_road_boxes = out["boxes"]
@@ -389,26 +389,13 @@ func _grid() -> MeshInstance3D:
 	return mi
 
 
-## How path coordinates of frame `from` map to those of frame `to`
-## (TrackEditorModel.frame_key(): start x, y and the angle of the start direction).
-static func _reframe(from: Vector3, to: Vector3) -> Transform3D:
-	if from == to:
-		return Transform3D.IDENTITY
-	var f := func(v: Vector3) -> Vector3:
-		var w := Vector2(from.x, from.y) + Vector2(v.x, v.z).rotated(from.z)
-		var q := (w - Vector2(to.x, to.y)).rotated(-to.z)
-		return Vector3(q.x, v.y, q.y)
-	var o: Vector3 = f.call(Vector3.ZERO)
-	return Transform3D(Basis(f.call(Vector3.RIGHT) - o, Vector3.UP, f.call(Vector3.BACK) - o), o)
-
-
 ## The model's frame changed (start moved, lap reversed, first piece placed):
 ## camera and shown world turn / move along, so the picture does not jump.
 func _follow_frame() -> void:
 	var key := model.frame_key()
 	if key == _frame:
 		return
-	var t := _reframe(_frame, key)
+	var t := RoadMap.reframe(_frame, key)
 	_frame = key
 	_c = t * _c
 	_target_c = t * _target_c
@@ -423,52 +410,29 @@ func _follow_frame() -> void:
 	show_open(_preview, _preview_closes, _preview_dir)
 
 
-## Pieces at the head of the model that are on the shown road (built_for).
+## Pieces at the head of the model that are on the shown road (RoadMap).
 func _road_prefix() -> int:
-	var old: Array = built_for.get("pieces", [])
-	var k := 0
-	while k < old.size() and k < model.pieces.size() and old[k] == model.pieces[k]:
-		k += 1
-	return k
+	return RoadMap.prefix(built_for, model)
 
 
 ## Whether the model's tail is the end of the shown road's lap.
 func _tail_on_road() -> bool:
-	var old: Array = built_for.get("pieces", [])
-	var n := model.tail.size()
-	return not built_for.is_empty() and old.size() - n >= _road_prefix() and old.slice(old.size() - n) == model.tail
+	return RoadMap.tail_on_road(built_for, model)
 
 
-## Pieces of the shown road that are no longer in the model (indices into
-## built_for's pieces): after the common head, up to the tail.
+## Pieces of the shown road that are no longer in the model.
 func _gone() -> PackedInt32Array:
-	var old: Array = built_for.get("pieces", [])
-	var out := PackedInt32Array()
-	for i in range(_road_prefix(), old.size() - (model.tail.size() if _tail_on_road() else 0)):
-		out.append(i)
-	return out
+	return RoadMap.gone(built_for, model)
 
 
-## Lap index (TrackEditorModel.piece_at) of piece i of the shown road; -1 if
-## that piece is no longer in the model.
+## Lap index of piece i of the shown road (-1: no longer in the model).
 func _lap_index(i: int) -> int:
-	if i < _road_prefix():
-		return i
-	var old_n: int = (built_for.get("pieces", []) as Array).size()
-	var first_tail := old_n - model.tail.size()
-	if model.has_gap() and _tail_on_road() and i >= first_tail:
-		return model.pieces.size() + i - first_tail
-	return -1
+	return RoadMap.lap_index(built_for, model, i)
 
 
 ## Piece of the shown road for lap index k (-1: not on it - a flat ribbon).
 func road_index(k: int) -> int:
-	if k < _road_prefix():
-		return k
-	var n := model.pieces.size()
-	if k >= n and model.has_gap() and _tail_on_road():
-		return (built_for.get("pieces", []) as Array).size() - model.tail.size() + k - n
-	return -1
+	return RoadMap.road_index(built_for, model, k)
 
 
 ## Lap index of the piece under the screen position (-1: none): on the shown

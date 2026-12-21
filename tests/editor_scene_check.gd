@@ -295,7 +295,7 @@ func case_frame_with_road() -> void:
 	check(m.reverse(), "lap reversed")
 	check(m.frame_key() != old_key, "the frame changed")
 	h.changed()       # the old road is still shown (the rebuild runs on the worker)
-	var want: Vector3 = HeightEditor3D._reframe(old_key, m.frame_key()) * old_centre
+	var want: Vector3 = RoadMap.reframe(old_key, m.frame_key()) * old_centre
 	check(h._target_c.distance_to(want) < 0.01, "target moved with the road (%s / %s)" % [h._target_c, want])
 	h.queue_free()
 	await _frames(2)
