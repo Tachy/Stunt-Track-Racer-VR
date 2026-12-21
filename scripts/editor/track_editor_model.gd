@@ -219,7 +219,11 @@ func total_length() -> float:
 ## The pieces one click would add for `next`: an automatic run-out (if the
 ## banking changes) and the piece itself.
 func group_for(next: Dictionary, after: Dictionary = {}) -> Array:
-	var last := after if not after.is_empty() else last_piece()
+	return group_after(next, after if not after.is_empty() else last_piece())
+
+
+## `next` preceded by the automatic run-out that follows from `last` (if any).
+static func group_after(next: Dictionary, last: Dictionary) -> Array:
 	var g := []
 	var tl := transition_length(last, next)
 	if tl > 0.0:
@@ -228,6 +232,18 @@ func group_for(next: Dictionary, after: Dictionary = {}) -> Array:
 		g.append(s)
 	g.append(next)
 	return g
+
+
+## `group` with its curve (last piece) stepped `d_angle` places through ANGLES
+## and `d_radius` places through RADII (clamped), run-out recomputed after
+## `after`. A group that does not end in a curve comes back unchanged.
+static func stepped(group: Array, d_angle: int, d_radius: int, after: Dictionary) -> Array:
+	if group.is_empty() or not is_curve(group[-1]):
+		return group
+	var c: Dictionary = group[-1]
+	var ia := clampi(ANGLES.find(int(c["a"])) + d_angle, 0, ANGLES.size() - 1)
+	var ir := clampi(RADII.find(int(c["r"])) + d_radius, 0, RADII.size() - 1)
+	return group_after(curve(str(c["t"]), ANGLES[ia], RADII[ir]), after)
 
 
 func set_start(p: Vector2) -> void:

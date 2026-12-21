@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -1490,6 +1490,28 @@ func test_editor_basics() -> void:
 	check(m.group_for(TrackEditorModel.curve("L", 90, 55)).size() == 1, "curve right after a loop")
 	var lg := m.loop_group(-1)
 	check(lg.size() == 2 and lg[0]["l"] == TrackEditorModel.LOOP_GAP and lg[1]["t"] == "O", "a straight before a loop to the other side")
+
+
+func test_editor_step_piece() -> void:
+	var m := TrackEditorModel.new()
+	m.set_start(Vector2.ZERO)
+	m.place_first(Vector2(0, -100))
+	var g := m.group_for(TrackEditorModel.curve("R", 60, 55))
+	var s := TrackEditorModel.stepped(g, 1, 0, m.last_piece())
+	check(s[-1]["t"] == "R" and int(s[-1]["a"]) == 90 and int(s[-1]["r"]) == 55, "angle up: 60 -> 90")
+	s = TrackEditorModel.stepped(g, 0, -1, m.last_piece())
+	check(int(s[-1]["r"]) == 40 and near(float(s[-1]["bank"]), 36.0), "radius down: 55 -> 40, banking follows")
+	s = TrackEditorModel.stepped(TrackEditorModel.stepped(g, 9, 9, m.last_piece()), 0, 0, m.last_piece())
+	check(int(s[-1]["a"]) == 120 and int(s[-1]["r"]) == 100, "clamped at the ends")
+	var st := [TrackEditorModel.straight(40)]
+	check(TrackEditorModel.stepped(st, 1, 1, m.last_piece()) == st, "a straight: unchanged")
+	var lp := m.loop_group(1)
+	check(TrackEditorModel.stepped(lp, 1, 0, m.last_piece()) == lp, "a loop: unchanged")
+	# the run-out follows the new banking
+	m.place(m.group_for(TrackEditorModel.curve("R", 90, 40)))
+	var l := m.group_for(TrackEditorModel.curve("L", 90, 40))
+	var l2 := TrackEditorModel.stepped(l, 0, 3, m.last_piece())
+	check(l[0].get("auto", false) and l2[0].get("auto", false) and float(l2[0]["l"]) < float(l[0]["l"]), "run-out recomputed")
 
 
 func test_editor_closing() -> void:
