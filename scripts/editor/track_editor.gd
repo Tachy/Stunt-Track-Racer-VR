@@ -11,8 +11,8 @@ extends Control
 ##                until placed or the mouse moves on by STEP_KEEP
 ##   O, Shift+O   loop (shifted to the right / left)
 ##   K, Shift+K   corkscrew to the right / left, as long as the mouse is ahead
-## Deleting: a click on the road marks its piece (with its run-out),
-## Shift+click a stretch; a right click on them (not dragged) or Del deletes
+## Deleting: a click on the road marks its piece (with its run-out) or
+## takes it off again, the marks staying one stretch; Shift+click a stretch; a right click on them (not dragged) or Del deletes
 ## them and leaves a gap (the rest of the lap stays where it is). The gap is
 ## filled like the end of a new track and closed onto its anchor (yellow
 ## mark); with a gap open only the pieces next to it can be deleted (they

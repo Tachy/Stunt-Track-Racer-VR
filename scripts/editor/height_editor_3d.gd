@@ -8,7 +8,8 @@ extends Node3D
 ##   left click   a point: select it (blue) and drag it (along the lap and up
 ##                / down, on the vertical surface over the plan -
 ##                HeightRibbon); the road: mark its piece with its run-out
-##                (red; Shift: a stretch up to it, beside the road: none).
+##                or take it off (red, one stretch - mark_pieces; Shift: a
+##                stretch up to it, beside the road: none).
 ##                A click (not dragged) on a point or a piece turns the
 ##                camera around it and zooms onto it (a piece: by its
 ##                size). An open track: beside the road, on a new
@@ -466,19 +467,35 @@ func _lap_piece_at(pos: Vector2) -> int:
 	return j if j >= 0 and (path == null or road_index(j) < 0) else -1
 
 
-## Marks the piece of lap index k with its run-out (TrackEditorModel.group_range);
-## span: the stretch from the piece marked last up to it. k < 0: none.
+## A click on the piece of lap index k (with its run-out,
+## TrackEditorModel.group_range). The marks stay one stretch: the piece next
+## to them joins, their first or last leaves (the only one: none), one inside
+## them or farther away is marked alone. span (Shift): the stretch from the
+## piece marked last up to it. k < 0: none.
 func mark_pieces(k: int, span := false) -> void:
 	var count := model.pieces.size() + model.tail.size()
 	if k < 0 or k >= count:
 		mark_range(Vector2i(-1, -1))
 		return
 	var r := model.group_range(k)
+	var pm := pieces_marked
 	if span and _piece_anchor >= 0 and _piece_anchor < count:
 		var a := model.group_range(_piece_anchor)
 		mark_range(Vector2i(mini(a.x, r.x), maxi(a.y, r.y)), _piece_anchor)
-	else:
+	elif pm.x < 0:
 		mark_range(r, k)
+	elif r == pm:
+		mark_range(Vector2i(-1, -1))                  # the only one leaves
+	elif r.x == pm.y + 1:
+		mark_range(Vector2i(pm.x, r.y), k)            # the next one joins
+	elif r.y == pm.x - 1:
+		mark_range(Vector2i(r.x, pm.y), k)            # the one before joins
+	elif r.x == pm.x and r.y < pm.y:
+		mark_range(Vector2i(r.y + 1, pm.y))           # the first leaves
+	elif r.y == pm.y and r.x > pm.x:
+		mark_range(Vector2i(pm.x, r.x - 1))           # the last leaves
+	else:
+		mark_range(r, k)                              # inside or farther away: alone
 
 
 ## Marks the pieces r.x .. r.y (lap index; x < 0: none); Shift+click marks a

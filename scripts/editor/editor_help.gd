@@ -24,7 +24,7 @@ const EDITOR := [
 		["Ctrl+S", "Save"],
 	]],
 	["Pieces of a closed lap", [
-		["Click on the road", "Mark a piece (click beside: unmark)"],
+		["Click on the road", "Mark a piece / no longer (beside: none)"],
 		["Shift+click", "Mark a stretch up to here"],
 		["Right click / Del", "Delete the marked, fill the gap to the yellow mark"],
 		["Gap open", "Only the pieces next to it can be deleted (they widen it)"],

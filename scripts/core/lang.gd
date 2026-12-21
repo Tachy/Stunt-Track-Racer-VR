@@ -321,7 +321,7 @@ const DE := {
 	"LOOP RADIUS %.1f M  HEIGHT %.1f M": "LOOPING RADIUS %.1f M  HÖHE %.1f M",
 	"LOOP RADIUS: %d TO %d M": "LOOPING-RADIUS: %d BIS %d M",
 	"Click on the road": "Klick auf die Fahrbahn",
-	"Mark a piece (click beside: unmark)": "Teil markieren (Klick daneben: aufheben)",
+	"Mark a piece / no longer (beside: none)": "Teil markieren / nicht mehr (daneben: keins)",
 	"Shift+click": "Shift+Klick",
 	"Mark a stretch up to here": "Strecke bis hierher markieren",
 	"Drag the marked": "Markierte ziehen",

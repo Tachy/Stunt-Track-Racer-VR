@@ -6,7 +6,7 @@ extends Node3D
 ##     res://tests/editor_scene_check.tscn -- --no-xr [--case=<name>]
 ## Without --case every case runs.
 
-const CASES := ["new_track", "gap_cut", "loaded_gap", "frame_with_road", "edit_flow", "new_track_build", "move_flow", "official_roundtrip", "drag_history", "open_lap_marks", "click_focus"]
+const CASES := ["new_track", "gap_cut", "loaded_gap", "frame_with_road", "edit_flow", "new_track_build", "move_flow", "official_roundtrip", "drag_history", "open_lap_marks", "click_focus", "piece_marks"]
 
 var _fails: Array = []
 
@@ -44,6 +44,8 @@ func _ready() -> void:
 				await case_open_lap_marks()
 			"click_focus":
 				await case_click_focus()
+			"piece_marks":
+				await case_piece_marks()
 		if _fails.is_empty():
 			print("OK ", c)
 		else:
@@ -479,12 +481,17 @@ func case_move_flow() -> void:
 	_push_click(p2)
 	var r2 := m.group_range(2)
 	check(h.pieces_marked == r2, "piece 2 marked (%s / %s)" % [h.pieces_marked, r2])
-	# pressed on it and moved less than CLICK_SLOP: a click (it stays marked), no drag
+	# pressed on it and moved less than CLICK_SLOP: a click (it is taken off), no drag
+	await _wait_double()
 	_push_button(p2, true)
 	_push_move(p2 + Vector2(2, 1))
 	_push_button(p2 + Vector2(2, 1), false)
-	check(h.pieces_marked == r2 and h._move == "" and m.to_dict("check")["pieces"] == old,
-		"a click without moving marks (%s)" % [h.pieces_marked])
+	check(h.pieces_marked.x < 0 and h._move == "" and m.to_dict("check")["pieces"] == old,
+		"a click without moving takes the mark off (%s)" % [h.pieces_marked])
+	await _wait_double()
+	_push_click(p2)
+	check(h.pieces_marked == r2, "marked again (%s)" % [h.pieces_marked])
+	await _wait_double()
 	h.select_piece(7, true)
 	await _camera_still(h)
 	var p7: Variant = _road_screen(te, 7)
@@ -814,5 +821,66 @@ func case_click_focus() -> void:
 	jp = h.view.to_screen(h._to_view(h.point_pos(j)))
 	_push_double(jp)
 	check(bool(m.points()[j][2]) == corner, "double click again: back (%s)" % [m.points()[j]])
+	te.queue_free()
+	await _frames(2)
+
+
+## A click on a piece marks it alone or takes it off, the marks stay one
+## stretch: the piece next to them joins, their first or last leaves, one
+## inside or farther away is marked alone; Shift+click still marks a
+## stretch; beside the road: none.
+func case_piece_marks() -> void:
+	var m := _example()
+	var te: TrackEditor = await _track_editor(m)
+	var h := te.height_editor()
+	await _settle(h)
+	# the groups (a piece with its run-out) along the lap
+	var groups: Array = []
+	var k := 0
+	while k < m.pieces.size():
+		var r := m.group_range(k)
+		groups.append(r)
+		k = r.y + 1
+	check(groups.size() >= 6, "enough groups (%d)" % groups.size())
+	if groups.size() < 6:
+		te.queue_free()
+		return
+	var g: Callable = func(a: int, b: int) -> Vector2i: return Vector2i(groups[a].x, groups[b].y)
+	h.mark_pieces(groups[2].x)
+	check(h.pieces_marked == g.call(2, 2), "a click marks the piece (%s)" % h.pieces_marked)
+	h.mark_pieces(groups[3].x)
+	check(h.pieces_marked == g.call(2, 3), "the next one joins (%s)" % h.pieces_marked)
+	h.mark_pieces(groups[1].y)
+	check(h.pieces_marked == g.call(1, 3), "the one before joins (%s)" % h.pieces_marked)
+	h.mark_pieces(groups[3].x)
+	check(h.pieces_marked == g.call(1, 2), "the last leaves (%s)" % h.pieces_marked)
+	h.mark_pieces(groups[1].x)
+	check(h.pieces_marked == g.call(2, 2), "the first leaves (%s)" % h.pieces_marked)
+	h.mark_pieces(groups[2].x)
+	check(h.pieces_marked.x < 0, "the only one leaves: none (%s)" % h.pieces_marked)
+	h.mark_pieces(groups[1].x)
+	h.mark_pieces(groups[2].x)
+	h.mark_pieces(groups[3].x)
+	h.mark_pieces(groups[2].x)
+	check(h.pieces_marked == g.call(2, 2), "one inside: that one alone (%s)" % h.pieces_marked)
+	h.mark_pieces(groups[5].x)
+	check(h.pieces_marked == g.call(5, 5), "one farther away: that one alone (%s)" % h.pieces_marked)
+	h.mark_pieces(groups[2].x, true)
+	check(h.pieces_marked == g.call(2, 5), "Shift: a stretch (%s)" % h.pieces_marked)
+	h.mark_pieces(-1)
+	check(h.pieces_marked.x < 0, "beside the road: none")
+	# through the mouse: a click on a piece, again: off
+	var sp: Variant = null
+	for c in h.path.pieces.size():
+		sp = _road_screen(te, c)
+		if sp != null:
+			break
+	check(sp != null, "a piece on the screen")
+	if sp != null:
+		_push_click(sp)
+		check(h.pieces_marked.x >= 0, "a click marks it")
+		await _wait_double()
+		_push_click(sp)
+		check(h.pieces_marked.x < 0, "a click again takes it off (%s)" % h.pieces_marked)
 	te.queue_free()
 	await _frames(2)
