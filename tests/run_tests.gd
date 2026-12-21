@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_lever", "test_driver_feet", "test_cockpit_parts", "test_driver_figure", "test_driver_in_model", "test_driver_clear_of_dashboard", "test_ghost_driver_hidden",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_lever", "test_driver_feet", "test_cockpit_parts", "test_closed_footwell", "test_driver_figure", "test_driver_in_model", "test_driver_clear_of_dashboard", "test_ghost_driver_hidden",
 	]
 	for t in tests:
 		_current = t
@@ -4244,12 +4244,12 @@ func test_cockpit_parts() -> void:
 		var via_node: Vector3 = car.steering_pivot.transform * car.steering_rot.transform * local
 		check(via_node.is_equal_approx(car.wheel_rim_point(123.0, wd)), "rim point follows the node at %f" % wd)
 	# Reach for an adult of about 1.8 m.
-	var arm := 0.3 + 0.28
+	var arm := DriverFigure.UPPER_ARM + DriverFigure.FOREARM
 	for side in [[CarModel.SHOULDER_L, 180.0], [CarModel.SHOULDER_R, 0.0]]:
 		for a in [side[1] - 90.0, side[1], side[1] + 90.0]:
 			check(side[0].distance_to(car.wheel_rim_point(a, 0.0)) < arm, "rim point %f within arm reach" % a)
 	check(CarModel.SHOULDER_R.distance_to(car.lever_grip(0.5, 1)) < arm and CarModel.SHOULDER_R.distance_to(car.lever_grip(0.5, -1)) < arm, "lever within arm reach")
-	var leg := 0.9
+	var leg := DriverFigure.THIGH + DriverFigure.SHIN
 	for hip in [CarModel.HIP_L, CarModel.HIP_R]:
 		for k in ["gas", "brake", "clutch"]:
 			for i in 2:
@@ -4257,7 +4257,8 @@ func test_cockpit_parts() -> void:
 		check(hip.distance_to(car.pedals["left_rest"]) < leg, "left rest within leg reach")
 	car.set_pedals(1.0, 0.0, 0.0)
 	check(car.pedals["gas"][1].y < car.pedals["gas"][0].y, "pedals after set_pedals")
-	# A fully pressed pad stays clear of the firewall (back face z 0.28).
+	# A fully pressed pad stays 0.04 m clear of the firewall's back face.
+	var firewall_back := CarModel.pillar_foot_z() + CarModel.FIREWALL_T * 0.5
 	car.set_pedals(1.0, 1.0, 1.0)
 	for k in ["gas", "brake", "clutch"]:
 		var pad := (car.get_node("Pedal_" + k) as Node3D).transform * Transform3D(Basis.IDENTITY, Vector3(0, CarModel.PEDAL_ARM, 0))
@@ -4265,8 +4266,82 @@ func test_cockpit_parts() -> void:
 		for i in 8:
 			var c := Vector3(0.045 if i & 1 else -0.045, 0.06 if i & 2 else -0.06, 0.01 if i & 4 else -0.01)
 			min_z = minf(min_z, (pad * c).z)
-		check(min_z > 0.28, "%s pad pressed clears the firewall (z %f)" % [k, min_z])
+		check(min_z > firewall_back + 0.04, "%s pad pressed clears the firewall (z %f)" % [k, min_z])
 	car.free()
+
+
+func test_closed_footwell() -> void:
+	# The footwell reaches forward to the A-pillar feet and is closed: the
+	# cover meets the walls, the firewall and the cowl without a gap.
+	var boxes := {}
+	for b: Dictionary in CarModel.footwell_boxes():
+		boxes[b["name"]] = _box_mi(b["pos"], b["size"], b["basis"])
+	var fw: MeshInstance3D = boxes["firewall"]
+	var cover: MeshInstance3D = boxes["cover"]
+	var foot := CarModel.pillar_foot_z()
+	check(near(fw.position.z, foot, 1e-6), "firewall below the A-pillar feet")
+	for side in ["wall left", "wall right"]:
+		var w: MeshInstance3D = boxes[side]
+		var front: float = w.position.z - (w.mesh as BoxMesh).size.z * 0.5
+		check(near(front, foot - CarModel.FIREWALL_T * 0.5, 1e-6), "%s reaches the firewall's front face" % side)
+	# Seams: points just inside the cover's underside / ends lie in both boxes.
+	var csz: Vector3 = (cover.mesh as BoxMesh).size
+	# Along each side the cover's underside runs in the wall (at the very back,
+	# where it rises above the wall's top, in the cowl); its front end face
+	# lies in the firewall and its back end face in the cowl, all across.
+	var seam_ok := {"walls": true, "firewall": true, "cowl": true}
+	for k in 41:
+		var s := lerpf(-csz.z * 0.5, csz.z * 0.5, k / 40.0)
+		for x in [-CarModel.WALL_X, CarModel.WALL_X]:
+			var p := cover.transform * Vector3(x, -csz.y * 0.5 + 0.002, s)
+			var w: MeshInstance3D = boxes["wall left" if x < 0.0 else "wall right"]
+			if DriverFigure.box_distance(w, p) > 1e-6 and DriverFigure.box_distance(boxes["cowl"], p) > 1e-6:
+				seam_ok["walls"] = false
+	for k in 21:
+		var x := lerpf(-csz.x * 0.5 + 0.002, csz.x * 0.5 - 0.002, k / 20.0)
+		for t in 6:
+			var y := lerpf(-csz.y * 0.5 + 0.001, csz.y * 0.5 - 0.005, t / 5.0)
+			if DriverFigure.box_distance(fw, cover.transform * Vector3(x, y, -csz.z * 0.5 + 0.0005)) > 1e-6:
+				seam_ok["firewall"] = false
+			if DriverFigure.box_distance(boxes["cowl"], cover.transform * Vector3(x, y, csz.z * 0.5 - 0.0005)) > 1e-6:
+				seam_ok["cowl"] = false
+	# Firewall into both walls over its whole height.
+	var fsz: Vector3 = (fw.mesh as BoxMesh).size
+	for k in 11:
+		var y := lerpf(-fsz.y * 0.5 + 0.002, fsz.y * 0.5 - 0.002, k / 10.0)
+		for x in [-CarModel.WALL_X, CarModel.WALL_X]:
+			if DriverFigure.box_distance(boxes["wall left" if x < 0.0 else "wall right"], fw.transform * Vector3(x, y, 0.0)) > 1e-6:
+				seam_ok["walls"] = false
+	for k in seam_ok:
+		check(seam_ok[k], "no gap between the cover and the %s" % k)
+	# The cover's top lies in the line of sight over the cowl's front edge:
+	# the eye is not below its plane (it hides no more road than the cowl).
+	var top := cover.transform * Vector3(0, csz.y * 0.5, 0)
+	check((CarModel.SEAT_EYE - top).dot(cover.transform.basis.y.normalized()) > -1e-4, "the cover hides no more road than the cowl")
+	var edge := cover.transform * Vector3(0, csz.y * 0.5, csz.z * 0.5)
+	check(near(edge.y, CarModel.COWL_POS.y + CarModel.COWL_SIZE.y * 0.5, 1e-4) and near(edge.z, CarModel.COWL_POS.z - CarModel.COWL_SIZE.z * 0.5, 1e-4), "the cover meets the cowl's top front edge (no step)")
+	for b in boxes.values():
+		b.free()
+	# Eye and head: the eye in the head behind the visor, the head clear of the
+	# cage and the fuel tank.
+	check(near(CarModel.SEAT_EYE.z, DriverFigure.HEAD_POS.z - 0.1, 1e-6) and CarModel.SEAT_EYE.y == DriverFigure.HEAD_POS.y, "the eye sits in the head")
+	var head := _box_mi(DriverFigure.HEAD_POS, DriverFigure.HEAD_SIZE)
+	var tank := _box_mi(Vector3(0, 0.62, 1.9), Vector3(0.9, 0.36, 0.26))
+	check(not DriverFigure.boxes_overlap(head, tank), "the head clear of the fuel tank")
+	var hh := CarModel.HEADER_HALF
+	var bars := [[Vector3(-hh, CarModel.HEADER_Y, CarModel.HEADER_Z), Vector3(-hh, CarModel.HEADER_Y, 1.4)],
+		[Vector3(hh, CarModel.HEADER_Y, CarModel.HEADER_Z), Vector3(hh, CarModel.HEADER_Y, 1.4)],
+		[Vector3(-hh, CarModel.HEADER_Y, 1.4), Vector3(hh, CarModel.HEADER_Y, 1.4)],
+		[Vector3(-hh, CarModel.HEADER_Y, 1.4), Vector3(0.4, 0.45, 1.68)],
+		[Vector3(-hh, CarModel.HEADER_Y, 1.4), Vector3(-0.52, 0.42, 1.68)],
+		[Vector3(hh, CarModel.HEADER_Y, 1.4), Vector3(0.52, 0.42, 1.68)]]
+	var nearest := INF
+	for bar: Array in bars:
+		for k in 41:
+			nearest = minf(nearest, DriverFigure.box_distance(head, (bar[0] as Vector3).lerp(bar[1], k / 40.0)))
+	check(nearest > 0.1, "the head clear of the cage bars (%.3f m)" % nearest)
+	head.free()
+	tank.free()
 
 
 ## A box in car space for the driver figure's clearance checks.
@@ -4280,27 +4355,25 @@ func _box_mi(center: Vector3, size: Vector3, basis := Basis.IDENTITY) -> MeshIns
 
 
 ## The cockpit parts the driver must not pierce, as boxes in car space:
-## seat cushion and back first (the brief's seat), then tub floor, firewall,
-## cowl, side walls, steering column, lever stick and knob, pedal pads. The
+## seat cushion and back first (the brief's seat), then the closed footwell
+## (CarModel.footwell_boxes: tub, firewall, side walls, cover, cowl), steering column, lever stick and knob, pedal pads. The
 ## moving ones (lever, pads) follow the model's nodes (call again per pose).
 func _cockpit_boxes(car: CarModel, boxes: Array) -> Array:
 	if boxes.is_empty():
-		boxes.append(["seat", _box_mi(Vector3(0, -0.02, 0.98), Vector3(0.5, 0.16, 0.5))])
-		boxes.append(["seat back", _box_mi(Vector3(0, 0.36, 1.26), Vector3(0.5, 0.66, 0.1), Basis(Vector3.RIGHT, deg_to_rad(-12.0)))])
-		boxes.append(["tub", _box_mi(Vector3(0, -0.14, 0.95), Vector3(1.04, 0.08, 1.5))])
-		boxes.append(["firewall", _box_mi(Vector3(0, 0.14, 0.24), Vector3(1.12, 0.54, 0.08))])
-		boxes.append(["cowl", _box_mi(Vector3(0, 0.43, 0.33), Vector3(1.12, 0.06, 0.2))])
-		boxes.append(["wall left", _box_mi(Vector3(-0.52, 0.12, 0.98), Vector3(0.08, 0.56, 1.46))])
-		boxes.append(["wall right", _box_mi(Vector3(0.52, 0.12, 0.98), Vector3(0.08, 0.56, 1.46))])
+		boxes.append(["seat", _box_mi(CarModel.SEAT_POS, CarModel.SEAT_SIZE)])
+		boxes.append(["seat back", _box_mi(CarModel.SEAT_BACK_POS, CarModel.SEAT_BACK_SIZE, Basis(Vector3.RIGHT, deg_to_rad(CarModel.SEAT_BACK_TILT_DEG)))])
+		for b: Dictionary in CarModel.footwell_boxes():
+			boxes.append([b["name"], _box_mi(b["pos"], b["size"], b["basis"])])
 		boxes.append(["column", _box_mi(car.steering_pivot.transform * Vector3(0, 0, -0.175), Vector3(0.04, 0.04, 0.25), car.steering_pivot.transform.basis)])
 		boxes.append(["lever", _box_mi(Vector3.ZERO, Vector3(0.02, CarModel.LEVER_LEN, 0.02))])
 		boxes.append(["knob", _box_mi(Vector3.ZERO, Vector3(0.05, 0.05, 0.05))])
 		for k in ["gas", "brake", "clutch"]:
 			boxes.append(["pad " + k, _box_mi(Vector3.ZERO, Vector3(0.09, 0.12, 0.02))])
 	var lever := car.lever_pivot.transform
-	(boxes[8][1] as MeshInstance3D).transform = lever * Transform3D(Basis.IDENTITY, Vector3(0, CarModel.LEVER_LEN * 0.5, 0))
-	(boxes[9][1] as MeshInstance3D).transform = lever * Transform3D(Basis.IDENTITY, Vector3(0, CarModel.LEVER_LEN, 0))
-	var i := 10
+	var i := boxes.size() - 5
+	(boxes[i][1] as MeshInstance3D).transform = lever * Transform3D(Basis.IDENTITY, Vector3(0, CarModel.LEVER_LEN * 0.5, 0))
+	(boxes[i + 1][1] as MeshInstance3D).transform = lever * Transform3D(Basis.IDENTITY, Vector3(0, CarModel.LEVER_LEN, 0))
+	i += 2
 	for k in ["gas", "brake", "clutch"]:
 		(boxes[i][1] as MeshInstance3D).transform = (car.get_node("Pedal_" + k) as Node3D).transform * Transform3D(Basis.IDENTITY, Vector3(0, CarModel.PEDAL_ARM, 0))
 		i += 1

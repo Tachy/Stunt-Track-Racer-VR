@@ -35,9 +35,11 @@ const TREAD := Color("#2b2b2b")    # worn rubber of the block tops
 ## Mount height above the road at rest (rest length - static sag + radius).
 const RIDE_HEIGHT := 0.80
 
-const SEAT_EYE := Vector3(0.0, 0.96, 0.9)
+## The own driver's eye (the cockpit camera): in the head of the figure,
+## 0.06 m behind its visor.
+const SEAT_EYE := Vector3(0.0, 0.96, 1.0)
 ## The steering wheel: centre, tilt about x and rim radius (car space).
-const WHEEL_CENTER := Vector3(0.0, 0.56, 0.58)
+const WHEEL_CENTER := Vector3(0.0, 0.56, 0.62)
 const WHEEL_TILT_DEG := -35.0
 const WHEEL_RIM_R := 0.15
 ## The dashboard (car space, tilted back by DASHBOARD_TILT_DEG): on the cowl,
@@ -46,25 +48,44 @@ const WHEEL_RIM_R := 0.15
 const DASHBOARD_POS := Vector3(0.0, 0.67, 0.247)
 const DASHBOARD_TILT_DEG := -30.0
 ## Joints of an adult of about 1.8 m sitting on the seat (car space): shoulders
-## 0.2 m either side above the seat back's middle, hips on the cushion.
-const SHOULDER_L := Vector3(-0.2, 0.6, 1.0)
-const SHOULDER_R := Vector3(0.2, 0.6, 1.0)
+## 0.2 m either side of the torso's top (leaning back with the seat back),
+## hips on the cushion.
+const SHOULDER_L := Vector3(-0.2, 0.606, 1.084)
+const SHOULDER_R := Vector3(0.2, 0.606, 1.084)
 const HIP_L := Vector3(-0.09, 0.14, 1.1)
 const HIP_R := Vector3(0.09, 0.14, 1.1)
 ## Pedals: x of clutch / brake / gas, the hinge on the floor, the pad's distance
 ## from the hinge and the arm's lean from vertical (deg, top forward) at rest
 ## and pressed.
 const PEDAL_X := {"clutch": -0.12, "brake": 0.0, "gas": 0.12}
-const PEDAL_HINGE := Vector3(0.0, -0.06, 0.44)
+const PEDAL_HINGE := Vector3(0.0, -0.06, 0.32)
 const PEDAL_ARM := 0.2
 const PEDAL_REST_DEG := -20.0
 const PEDAL_PRESSED_DEG := -35.0
 ## Where the left foot rests beside the clutch.
-const LEFT_REST := Vector3(-0.25, -0.04, 0.5)
+const LEFT_REST := Vector3(-0.25, -0.04, 0.38)
 ## Gear lever: pivot on the floor right of the seat, length, largest swing (deg).
-const LEVER_PIVOT := Vector3(0.35, -0.06, 0.88)
+const LEVER_PIVOT := Vector3(0.35, -0.06, 0.86)
 const LEVER_LEN := 0.26
 const LEVER_SWING_DEG := 25.0
+## Seat: cushion, and the back leaning back by SEAT_BACK_TILT_DEG (top
+## towards +z), 0.01 m behind the figure's torso.
+const SEAT_POS := Vector3(0.0, -0.02, 0.98)
+const SEAT_SIZE := Vector3(0.5, 0.16, 0.5)
+const SEAT_BACK_POS := Vector3(0.0, 0.36, 1.27)
+const SEAT_BACK_SIZE := Vector3(0.5, 0.66, 0.1)
+const SEAT_BACK_TILT_DEG := 5.0
+## The closed footwell: body width, side walls (x of their middle, rear end
+## z), the firewall's bottom (in the tub floor), firewall and cover
+## thickness, and the black cowl under the dashboard (stays where it was).
+const BODY_W := 1.12
+const WALL_X := 0.52
+const WALL_BACK_Z := 1.71
+const FIREWALL_BOTTOM := -0.14
+const FIREWALL_T := 0.08
+const COVER_T := 0.06
+const COWL_POS := Vector3(0.0, 0.43, 0.33)
+const COWL_SIZE := Vector3(1.12, 0.06, 0.2)
 const HEADER_Y := 1.32
 const HEADER_Z := 0.36
 const HEADER_HALF := 0.46
@@ -233,25 +254,17 @@ func _build_engine(kit: MeshKit) -> void:
 
 func _build_cabin(kit: MeshKit, body_color: Color, _cockpit: bool) -> void:
 	var dark := Palette.INTERIOR
-	# tub
-	kit.box(Vector3(0, -0.14, 0.95), Vector3(1.04, 0.08, 1.5), dark)
-	# the front cage feet stand this far ahead of the header (raked frame)
-	var foot_z := HEADER_Z - (HEADER_Y - PILLAR_FOOT_Y) * tan(deg_to_rad(SCREEN_RAKE_DEG))
-	for sx in [-1.0, 1.0]:
-		kit.box(Vector3(0.52 * sx, 0.12, 0.98), Vector3(0.08, 0.56, 1.46), body_color)
-		# a slim rail carries the raked front frame forward, braced down to
-		# the chassis frame (keeps the view onto the front wheels free)
-		kit.box(Vector3(0.52 * sx, PILLAR_FOOT_Y - 0.04, (foot_z - 0.05 + 0.25) * 0.5), Vector3(0.08, 0.1, 0.25 - foot_z + 0.05), body_color)
-		kit.bar(Vector3(0.52 * sx, PILLAR_FOOT_Y - 0.06, foot_z + 0.04), Vector3(FRAME_X * sx, -0.16, 0.1), 0.05, METAL)
+	var foot_z := pillar_foot_z()
+	# closed footwell: tub floor, side walls, firewall below the A-pillar
+	# feet, the cover from there up to the black cowl
+	for b: Dictionary in footwell_boxes():
+		kit.box(b["pos"], b["size"], dark if b["name"] in ["tub", "cowl"] else body_color, b["basis"])
 	kit.box(Vector3(0, 0.16, 1.72), Vector3(1.12, 0.64, 0.08), body_color)
-	# firewall / scuttle with dashboard cowl
-	kit.box(Vector3(0, 0.14, 0.24), Vector3(1.12, 0.54, 0.08), body_color)
-	kit.box(Vector3(0, 0.43, 0.33), Vector3(1.12, 0.06, 0.2), dark)
 	# fuel tank behind the seat
 	kit.box(Vector3(0, 0.62, 1.9), Vector3(0.9, 0.36, 0.26), body_color.darkened(0.15))
 	# seat
-	kit.box(Vector3(0, -0.02, 0.98), Vector3(0.5, 0.16, 0.5), dark.lightened(0.12))
-	kit.box(Vector3(0, 0.36, 1.26), Vector3(0.5, 0.66, 0.1), dark.lightened(0.12), Basis(Vector3.RIGHT, deg_to_rad(-12.0)))
+	kit.box(SEAT_POS, SEAT_SIZE, dark.lightened(0.12))
+	kit.box(SEAT_BACK_POS, SEAT_BACK_SIZE, dark.lightened(0.12), Basis(Vector3.RIGHT, deg_to_rad(SEAT_BACK_TILT_DEG)))
 	# roll cage
 	var t := 0.065
 	for sx in [-1.0, 1.0]:
@@ -261,6 +274,41 @@ func _build_cabin(kit: MeshKit, body_color: Color, _cockpit: bool) -> void:
 	kit.box(Vector3(0, HEADER_Y, HEADER_Z), Vector3(HEADER_HALF * 2.0 + t, 0.11, 0.05), Palette.CAGE)
 	kit.bar(Vector3(-HEADER_HALF, HEADER_Y, 1.4), Vector3(HEADER_HALF, HEADER_Y, 1.4), t, Palette.CAGE)
 	kit.bar(Vector3(-HEADER_HALF, HEADER_Y, 1.4), Vector3(0.4, 0.45, 1.68), t * 0.8, Palette.CAGE)
+
+
+## z of the front cage feet: this far ahead of the header (raked frame).
+static func pillar_foot_z() -> float:
+	return HEADER_Z - (HEADER_Y - PILLAR_FOOT_Y) * tan(deg_to_rad(SCREEN_RAKE_DEG))
+
+
+## The boxes that close the footwell, in car space: tub floor, firewall
+## (centred on the A-pillar feet), the two side walls from the firewall's
+## front face back to the rear wall, the cover and the cowl. Each is
+## {"name", "pos", "size", "basis"}. The cover's top runs from the cowl's
+## front top edge down to the firewall's front top edge along the line of
+## sight from SEAT_EYE over that edge: it meets the cowl without a step and
+## hides no more of the road than the cowl does.
+static func footwell_boxes() -> Array:
+	var front := pillar_foot_z() - FIREWALL_T * 0.5
+	var edge := Vector2(COWL_POS.y + COWL_SIZE.y * 0.5, COWL_POS.z - COWL_SIZE.z * 0.5)   # (y, z)
+	var slope := (SEAT_EYE.y - edge.x) / (SEAT_EYE.z - edge.y)
+	var top_front := edge.x - slope * (edge.y - front)
+	var along := Vector3(0.0, edge.x - top_front, edge.y - front)
+	var u := along.normalized()
+	var n := Vector3(0.0, u.z, -u.y)        # the cover's top face normal (up and forward)
+	var top_mid := Vector3(0.0, (top_front + edge.x) * 0.5, (front + edge.y) * 0.5)
+	var floor_len := WALL_BACK_Z - 0.01 - front
+	var wall_len := WALL_BACK_Z - front
+	return [
+		{"name": "tub", "pos": Vector3(0, -0.14, front + floor_len * 0.5), "size": Vector3(1.04, 0.08, floor_len), "basis": Basis.IDENTITY},
+		{"name": "firewall", "pos": Vector3(0, (FIREWALL_BOTTOM + top_front) * 0.5, pillar_foot_z()),
+			"size": Vector3(BODY_W, top_front - FIREWALL_BOTTOM, FIREWALL_T), "basis": Basis.IDENTITY},
+		{"name": "wall left", "pos": Vector3(-WALL_X, 0.12, front + wall_len * 0.5), "size": Vector3(0.08, 0.56, wall_len), "basis": Basis.IDENTITY},
+		{"name": "wall right", "pos": Vector3(WALL_X, 0.12, front + wall_len * 0.5), "size": Vector3(0.08, 0.56, wall_len), "basis": Basis.IDENTITY},
+		{"name": "cover", "pos": top_mid - n * (COVER_T * 0.5), "size": Vector3(BODY_W, COVER_T, along.length()),
+			"basis": Basis(Vector3.RIGHT, n, u)},
+		{"name": "cowl", "pos": COWL_POS, "size": COWL_SIZE, "basis": Basis.IDENTITY},
+	]
 
 
 # --- boost flames ---------------------------------------------------------------------

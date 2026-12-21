@@ -17,19 +17,21 @@ extends Node3D
 ## fingers curl round its front (-z), the thumb lies on its back (+z).
 
 ## Bone lengths (m), an adult of about 1.8 m.
-const UPPER_ARM := 0.3
-const FOREARM := 0.28
-const THIGH := 0.45
+const UPPER_ARM := 0.32
+const FOREARM := 0.3
+const THIGH := 0.47
 const SHIN := 0.45
-## Torso: rigid, leaning like the seat back and 0.01 m in front of it, from
-## y 0.25 (the thighs start below it) to the shoulders' top at y 0.7.
-const TORSO_POS := Vector3(0.0, 0.475, 1.072)
+## Torso: rigid, leaning back like the seat back (CarModel.SEAT_BACK_TILT_DEG,
+## top towards +z) and 0.01 m in front of it, from y 0.27 (the thighs start
+## below it) to the shoulders' top at y 0.68.
+const TORSO_POS := Vector3(0.0, 0.475, 1.118)
 const TORSO_SIZE := Vector3(0.36, 0.418, 0.2)
-const TORSO_TILT_DEG := -12.0
-## Head with visor, as CarModel drew it before the figure.
-const HEAD_POS := Vector3(0.0, 0.96, 1.0)
+const TORSO_TILT_DEG := 5.0
+## Head with visor (the box CarModel drew before the figure), just ahead of
+## the leaning torso's top; CarModel.SEAT_EYE sits in it behind the visor.
+const HEAD_POS := Vector3(0.0, 0.96, 1.1)
 const HEAD_SIZE := Vector3(0.3, 0.3, 0.32)
-const VISOR_POS := Vector3(0.0, 0.96, 0.85)
+const VISOR_POS := Vector3(0.0, 0.96, 0.95)
 const VISOR_SIZE := Vector3(0.26, 0.1, 0.04)
 ## Limb boxes: cross section (width, thickness). Their length follows the
 ## pose: each end stops short of its joint just so far that the box stays on
@@ -66,6 +68,9 @@ const FINGER_VIEW_RANGE := 12.0
 ## ELBOW_WRIST_Y_HIGH to ELBOW_WRIST_Y_LOW (up only when the wrist is low). Knees: up, forward and out (high knees spread
 ## clear of the hands at the bottom of the rim).
 const ELBOW_POLE := Vector3(1.0, 0.0, 0.2)
+## Pole with the hand at the lever (x mirrored): the elbow bends back, along
+## the side of the torso, not out over the right side wall.
+const ELBOW_POLE_LEVER := Vector3(0.5, 0.0, 0.8)
 const ELBOW_POLE_Y_LOW := -0.4
 const ELBOW_POLE_Y_HIGH := 0.5
 const ELBOW_WRIST_Y_HIGH := 0.56
@@ -386,7 +391,9 @@ func _pose_arm(i: int, grip: float, off: float, at_lever: float, wheel_deg: floa
 	var hand := Transform3D(hand_b, g)
 	var palm_z := PALM_GAP + PALM.z * 0.5
 	var wrist := hand * Vector3(0.0, r, palm_z + PALM.z * 0.5 + WRIST_GAP)
-	var ik := DriverMotion.two_bone(shoulder, wrist, UPPER_ARM, FOREARM, shoulder + Vector3(ELBOW_POLE.x * sx, lerpf(ELBOW_POLE_Y_LOW, ELBOW_POLE_Y_HIGH, smoothstep(ELBOW_WRIST_Y_HIGH, ELBOW_WRIST_Y_LOW, wrist.y)), ELBOW_POLE.z))
+	var pole := Vector3(ELBOW_POLE.x * sx, lerpf(ELBOW_POLE_Y_LOW, ELBOW_POLE_Y_HIGH, smoothstep(ELBOW_WRIST_Y_HIGH, ELBOW_WRIST_Y_LOW, wrist.y)), ELBOW_POLE.z)
+	pole = pole.lerp(ELBOW_POLE_LEVER * Vector3(sx, 1.0, 1.0), at_lever)
+	var ik := DriverMotion.two_bone(shoulder, wrist, UPPER_ARM, FOREARM, shoulder + pole)
 	var elbow: Vector3 = ik[0]
 	var end: Vector3 = ik[1]
 	_elbow[i] = elbow
