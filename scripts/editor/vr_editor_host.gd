@@ -10,6 +10,10 @@ extends Node3D
 ## (EditorView). The sphere is fixed to the XR rig at the seat's eye point:
 ## it moves with the camera (in the height stage it circles the pivot with
 ## it), and the head moves and turns freely inside it (6DOF).
+## The piece palette bar sits right of the controls; its miniatures are 3D
+## meshes in the world (PiecePalette), drawn in the transparent pass after the
+## sphere (render priority 21) and standing a bit in front of it, so they have
+## real depth in stereo instead of being flat on the screen.
 ## The pointer is a 3D arrow, not part of the screen: on the sphere it would
 ## sit at another depth than the track behind it and the eyes would not
 ## agree what it points at. Its direction is always the pointer's own on the

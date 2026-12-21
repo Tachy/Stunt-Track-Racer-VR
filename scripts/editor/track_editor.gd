@@ -11,6 +11,14 @@ extends Control
 ##                until placed or the mouse moves on by STEP_KEEP
 ##   O, Shift+O   loop (shifted to the right / left)
 ##   K, Shift+K   corkscrew to the right / left, as long as the mouse is ahead
+## Piece palette (PiecePalette, bar PALETTE_W wide at the right): tiles for
+##   normal, loop left / right and corkscrew left / right, each with a 3D
+##   miniature that turns slowly while the mouse is over it. A click on a loop
+##   or corkscrew tile places it at the open end (like O / K); the normal tile
+##   is the default mode and never places. The radius dropdown under the loops
+##   and the length dropdown under the corkscrews set their size (kept for the
+##   session; O / K do not change them). With no open end the tiles are dimmed.
+##   In VR the miniatures have real depth just in front of the screen sphere.
 ## Deleting: a click on the road marks its piece (with its run-out) or
 ## takes it off again, the marks staying one stretch; Shift+click a stretch; a right click on them (not dragged) or Del deletes
 ## them and leaves a gap (the rest of the lap stays where it is). The gap is
