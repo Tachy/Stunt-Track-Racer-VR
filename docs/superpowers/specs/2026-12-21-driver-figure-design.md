@@ -114,3 +114,9 @@ pedals - in the game's boxy style.
   line; the thumb lies over the rim's front face, hooked at the spoke root;
   the fingers hang loosely round the rim's underside / back, not closed.
   The rim can slide through this hand.
+- Standard grip reference (user's photo, left hand, wheel straight): the hand
+  holds the rim a little above 9 o'clock (about 9:30-10); the fingers wrap
+  the rim from the outside round its back; the thumb lies on the inner side
+  of the rim along the spoke root, not around it; the back of the hand faces
+  the driver and outward, the forearm comes from below-outside and wrist and
+  forearm form one straight line. The right hand mirrors it (about 2-2:30).
