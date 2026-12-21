@@ -36,11 +36,16 @@ pedals - in the game's boxy style.
 - Right foot: accelerator or brake (moves across between them, presses by
   the pedal value); left foot: clutch (its pedal value; manual modes with a
   clutch), else resting beside the clutch pedal.
-- Grip points at about 9 and 3 o'clock. A hand follows the wheel up to
-  about 90 deg from where it gripped, then lets go and grips again at its
-  home side; the other hand holds meanwhile (never both off). Steering wheel
-  range: Settings.wheel_range_deg (900 deg, 1:1) on the own car; other cars
-  turn their wheel by their steer value over the same range.
+- Grip points: the standard grip a little above 9 and 3 o'clock of the
+  wheel itself (DriverMotion HOME_L 165 / HOME_R 15 deg in the wheel's
+  frame). Within -135..+135 deg of wheel angle both hands keep it and turn
+  with the wheel, never re-gripping (the lower hand may be in the thumb
+  grip, see below). Beyond that they go hand over hand: a hand follows the
+  wheel up to about 90 deg from its home side, then lets go and grips again
+  there; the other hand holds meanwhile (never both off). Back inside the
+  range the hands re-grip onto the standard grip, one at a time. Steering
+  wheel range: Settings.wheel_range_deg (900 deg, 1:1) on the own car; other
+  cars turn their wheel by their steer value over the same range.
 - Gear change: the right hand leaves the wheel, moves to the lever, pushes
   it up (up-shift) or pulls it down (down-shift), returns - about 0.35 s in
   all; while away the left hand alone holds the wheel.
