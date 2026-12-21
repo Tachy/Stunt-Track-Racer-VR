@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_piece_mini", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -3643,6 +3643,40 @@ func test_piece_tiles() -> void:
 	check(m.pieces[-1]["t"] == "O", "placed")
 	check(m.undo() and m.pieces[-1]["t"] != "O", "one undo step")
 	check(t.pieces("normal").size() == 2 and t.pieces("cork_l")[0]["t"] == "K", "miniature pieces")
+
+
+func test_piece_mini() -> void:
+	var t := PieceTiles.new()
+	for kind in PieceTiles.KINDS:
+		var mini := PieceMini.build(t.pieces(kind), 1.0)
+		var e := mini.extent()
+		var big := maxf(e.size.x, maxf(e.size.y, e.size.z))
+		check(_mesh_triangles(mini) > 0, "%s: miniature has triangles" % kind)
+		check(e.position.x >= -0.51 and e.end.x <= 0.51 and e.position.y >= -0.51 and e.end.y <= 0.51 and e.position.z >= -0.51 and e.end.z <= 0.51, "%s: extent in the cube (%s)" % [kind, e])
+		check(big > 0.95, "%s: largest side fills the size (%.3f)" % [kind, big])
+		if kind == "loop_l":
+			check(e.size.y > 0.5, "loop is tall (%.3f)" % e.size.y)
+		if kind == "normal":
+			check(e.size.y < 0.25, "normal tile is flat (%.3f)" % e.size.y)
+		var y0 := mini.body.rotation.y
+		mini.spin(1.0, true)
+		check(near(absf(mini.body.rotation.y - y0), TAU / 4.0, 0.05), "%s: hover turn of a quarter (%.3f)" % [kind, mini.body.rotation.y - y0])
+		mini.spin(10.0, false)
+		check(absf(angle_difference(mini.body.rotation.y, mini.rest_yaw)) < 0.01, "%s: back at the rest angle" % kind)
+		mini.free()
+
+
+## Triangles in the mesh instances below n.
+func _mesh_triangles(n: Node) -> int:
+	var count := 0
+	for ch in n.get_children():
+		if ch is MeshInstance3D and ch.mesh != null:
+			for s in ch.mesh.get_surface_count():
+				var arr: Array = ch.mesh.surface_get_arrays(s)
+				var idx: Variant = arr[Mesh.ARRAY_INDEX]
+				count += (idx.size() if idx != null else (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
+		count += _mesh_triangles(ch)
+	return count
 
 
 func test_before_the_line() -> void:
