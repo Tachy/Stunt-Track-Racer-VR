@@ -32,6 +32,11 @@ const SEAT_EYE := Vector3(0.0, 0.96, 0.9)
 const WHEEL_CENTER := Vector3(0.0, 0.56, 0.58)
 const WHEEL_TILT_DEG := -35.0
 const WHEEL_RIM_R := 0.15
+## The dashboard (car space, tilted back by DASHBOARD_TILT_DEG): on the cowl,
+## half the panel's height (0.046 m) up its own plane, so that a hand holding
+## the wheel near 12 o'clock stays below it, seen from SEAT_EYE.
+const DASHBOARD_POS := Vector3(0.0, 0.67, 0.247)
+const DASHBOARD_TILT_DEG := -30.0
 ## Joints of an adult of about 1.8 m sitting on the seat (car space): shoulders
 ## 0.2 m either side above the seat back's middle, hips on the cushion.
 const SHOULDER_L := Vector3(-0.2, 0.6, 1.0)
@@ -149,8 +154,8 @@ func build(body_color: Color, cockpit: bool, show_head := false) -> CarModel:
 	if cockpit:
 		dashboard_anchor = Node3D.new()
 		dashboard_anchor.name = "DashboardAnchor"
-		dashboard_anchor.position = Vector3(0, 0.63, 0.27)
-		dashboard_anchor.rotation = Vector3(deg_to_rad(-30.0), 0, 0)
+		dashboard_anchor.position = DASHBOARD_POS
+		dashboard_anchor.rotation = Vector3(deg_to_rad(DASHBOARD_TILT_DEG), 0, 0)
 		add_child(dashboard_anchor)
 		_build_crack_holder()
 	update_wheels(PackedFloat32Array([0.13, 0.13, 0.13, 0.13]), 0.0, PackedFloat32Array([0, 0, 0, 0]), _rest, 0.0)

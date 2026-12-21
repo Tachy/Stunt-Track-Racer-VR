@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_lever", "test_driver_feet", "test_cockpit_parts", "test_driver_figure", "test_driver_in_model",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_lever", "test_driver_feet", "test_cockpit_parts", "test_driver_figure", "test_driver_in_model", "test_driver_clear_of_dashboard",
 	]
 	for t in tests:
 		_current = t
@@ -4462,3 +4462,63 @@ func test_driver_in_model() -> void:
 	check(absf(CarModel.wheel_deg_for(-deg_to_rad(30.0), 30.0, 900.0) + 450.0) < 1e-3, "full lock left = half the range")
 	own.free()
 	other.free()
+
+
+## Share of the dashboard panel (0..1) that the arm and hand of one side cover,
+## seen from SEAT_EYE: every box projected onto the panel's plane.
+func _dash_covered(car: CarModel, side: String) -> float:
+	# Panel in the anchor's plane: Dashboard.SIZE * DISPLAY_SCALE around
+	# (0, -(OLD_HEIGHT - SIZE.y) / 2) (Dashboard itself needs autoloads).
+	var half := Vector2(0.42, 0.42 * 140.0 / 640.0) * 0.8 * 0.5
+	var mid := Vector2(0.0, -(0.138 - 0.42 * 140.0 / 640.0) * 0.5)
+	var panel := PackedVector2Array([mid + Vector2(-half.x, -half.y), mid + Vector2(half.x, -half.y), mid + half, mid + Vector2(-half.x, half.y)])
+	var to_anchor := car.dashboard_anchor.transform.affine_inverse()
+	var eye := to_anchor * CarModel.SEAT_EYE
+	var area := 0.0
+	for key: String in car.driver.parts:
+		if not (key.begins_with("hand_") or key.begins_with("finger_") or key.begins_with("thumb_") or key.contains("arm_")):
+			continue
+		if not (key.ends_with("_" + side) or key.contains("_" + side + "_")):
+			continue
+		var mi: MeshInstance3D = car.driver.parts[key]
+		var bb := mi.get_aabb()
+		var flat := PackedVector2Array()
+		for c in 8:
+			var p := to_anchor * (car.driver.transform * (mi.transform * bb.get_endpoint(c)))
+			# ray from the eye through the corner onto the plane z = 0
+			var t := eye.z / (eye.z - p.z)
+			var hit := eye + (p - eye) * t
+			flat.append(Vector2(hit.x, hit.y))
+		var hull := Geometry2D.convex_hull(flat)
+		for poly in Geometry2D.intersect_polygons(hull, panel):
+			var a := 0.0
+			for i in poly.size():
+				a += poly[i].cross(poly[(i + 1) % poly.size()])
+			area += absf(a) * 0.5
+	return area / (4.0 * half.x * half.y)
+
+
+func test_driver_clear_of_dashboard() -> void:
+	# A hand holding the wheel never covers the dashboard, whatever the angle
+	# (a hand lifted for a re-grip may cross a corner for a moment).
+	var car := CarModel.new().build(Color.RED, true)
+	var worst := 0.0
+	var at := ""
+	var path := []
+	var w := 0.0
+	for target in [200.0, -200.0, 0.0]:
+		while absf(target - w) > 0.01:
+			w = move_toward(w, target, 2.0)
+			path.append(w)
+	for wd: float in path:
+		car.drive(wd, 0.5, 0.0, 0.0, 0, 1.0 / 60.0)
+		for side in ["l", "r"]:
+			var off: float = car.driver.motion.off_l if side == "l" else car.driver.motion.off_r
+			if off > 0.0:
+				continue
+			var cov := _dash_covered(car, side)
+			if cov > worst:
+				worst = cov
+				at = "%s hand at wheel %.0f deg" % [side, wd]
+	check(worst < 0.01, "held hands leave the dashboard clear (worst %.3f, %s)" % [worst, at])
+	car.free()
