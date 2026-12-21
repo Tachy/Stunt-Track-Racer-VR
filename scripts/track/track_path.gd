@@ -1084,8 +1084,10 @@ func _recovery_back(r: float, jumps: Array) -> float:
 	return r
 
 
-## Whether the crane may set a car down at sample i.
-func _crane_spot(i: int) -> bool:
+## Whether the crane may set a car down at sample i. With covered_ok a road
+## another part of the track passes over still counts (the start drops its
+## cars there anyway, see StartGrid).
+func _crane_spot(i: int, covered_ok := false) -> bool:
 	var p: Dictionary = pieces[piece_of[i]]
 	if p["bridge"]:
 		return false
@@ -1097,7 +1099,7 @@ func _crane_spot(i: int) -> bool:
 		for d in range(-PIT_CRANE, PIT_CRANE + 1):
 			if dug[posmod(i + d, n)] == 1:
 				return false
-	return not _covered(i)
+	return covered_ok or not _covered(i)
 
 
 ## Another part of the track passes over sample i (the crane's chain would

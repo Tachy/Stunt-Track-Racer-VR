@@ -29,6 +29,8 @@ static func places(path: TrackPath, cars: int) -> Array:
 			s -= ROW
 		else:
 			s -= 1.0
+	if out.is_empty():
+		out.append([FIRST, LAT])    # no room at all: the single car's start
 	return out
 
 
@@ -45,6 +47,6 @@ static func first_stunt(path: TrackPath) -> float:
 
 static func _fits(path: TrackPath, s: float) -> bool:
 	for k in range(-ROOM, ROOM + 1, 2):
-		if not path._crane_spot(path.index_at_s(s + k)):
+		if not path._crane_spot(path.index_at_s(s + k), true):
 			return false
 	return true
