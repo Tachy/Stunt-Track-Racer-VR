@@ -3650,10 +3650,18 @@ func test_piece_mini() -> void:
 	for kind in PieceTiles.KINDS:
 		var mini := PieceMini.build(t.pieces(kind), 1.0)
 		var e := mini.extent()
-		var big := maxf(e.size.x, maxf(e.size.y, e.size.z))
+		var big := maxf(e.size.y, Vector2(e.size.x, e.size.z).length())
 		check(_mesh_triangles(mini) > 0, "%s: miniature has triangles" % kind)
 		check(e.position.x >= -0.51 and e.end.x <= 0.51 and e.position.y >= -0.51 and e.end.y <= 0.51 and e.position.z >= -0.51 and e.end.z <= 0.51, "%s: extent in the cube (%s)" % [kind, e])
-		check(big > 0.95, "%s: largest side fills the size (%.3f)" % [kind, big])
+		check(big > 0.95 and big < 1.02, "%s: height or footprint diagonal fills the size (%.3f)" % [kind, big])
+		check(_collision_count(mini) == 0, "%s: no collision objects" % kind)
+		# real meshes (body scale, no yaw) inside a 1.02 cube; pillars may hang BASE m (scaled) below
+		var road: Node3D = mini.body.get_child(0)
+		var k: float = mini.body.scale.x
+		var cube := AABB(Vector3(-0.51, -0.51 - PieceMini.BASE * k, -0.51), Vector3(1.02, 1.02 + PieceMini.BASE * k, 1.02))
+		for mi in _mesh_nodes(road):
+			var a: AABB = Transform3D(Basis.from_scale(Vector3.ONE * k), road.position * k) * (mi.transform * mi.mesh.get_aabb())
+			check(cube.encloses(a.grow(-0.0005)), "%s: mesh %s inside the cube (%s)" % [kind, mi.name, a])
 		if kind == "loop_l":
 			check(e.size.y > 0.5, "loop is tall (%.3f)" % e.size.y)
 		if kind == "normal":
@@ -3664,6 +3672,23 @@ func test_piece_mini() -> void:
 		mini.spin(10.0, false)
 		check(absf(angle_difference(mini.body.rotation.y, mini.rest_yaw)) < 0.01, "%s: back at the rest angle" % kind)
 		mini.free()
+
+
+## Collision objects below n.
+func _collision_count(n: Node) -> int:
+	var count := 1 if n is CollisionObject3D else 0
+	for ch in n.get_children():
+		count += _collision_count(ch)
+	return count
+
+
+## Mesh instances (with a mesh) directly below n (the road's meshes sit one level down).
+func _mesh_nodes(n: Node) -> Array:
+	var out := []
+	for ch in n.get_children():
+		if ch is MeshInstance3D and ch.mesh != null:
+			out.append(ch)
+	return out
 
 
 ## Triangles in the mesh instances below n.

@@ -8,8 +8,9 @@ extends Node3D
 const TURN_SPEED := TAU / 4.0
 ## Length of the straights before and after the pieces (corkscrews need neighbours).
 const LEAD := 8.0
-## Height of the road above the ground (low values put a tunnel around the road).
-const BASE := 3.0
+## Height of the road above the ground (low values put a tunnel around the road,
+## also under the banked tile curve: 3 m is not enough).
+const BASE := 5.0
 ## Rough height of the walls above the deck.
 const WALL := 1.0
 
@@ -21,17 +22,20 @@ var body: Node3D
 var _extent := AABB()
 
 
-## The miniature of pieces, its largest side being size long.
+## The miniature of pieces. Its height or, while it turns, its horizontal
+## footprint (the diagonal of the box) is at most size long. The road is built
+## see-through (the editor's mode), so it carries no collision.
 static func build(pieces: Array, size: float) -> PieceMini:
 	var mini := PieceMini.new()
 	mini.body = Node3D.new()
 	mini.add_child(mini.body)
 	var all := [TrackEditorModel.straight(LEAD)] + pieces + [TrackEditorModel.straight(LEAD)]
 	var path := TrackPath.new({"name": "mini", "base": BASE, "pieces": all, "heights": []})
-	var road := TrackNode.new().build(path)
+	var road := TrackNode.new().build(path, true)
 	mini.body.add_child(road)
 	var box := _bounds(path)
-	var big := maxf(box.size.x, maxf(box.size.y, box.size.z))
+	# the body turns about y: the footprint circle (the diagonal) must fit, not the box
+	var big := maxf(box.size.y, Vector2(box.size.x, box.size.z).length())
 	var k := size / maxf(big, 0.001)
 	var c := box.get_center()
 	road.position = -c
@@ -62,6 +66,6 @@ func spin(dt: float, hovered: bool) -> void:
 		body.rotation.y = rest_yaw if absf(d) <= TURN_SPEED * dt else body.rotation.y + signf(d) * TURN_SPEED * dt
 
 
-## The scaled bounds of the road, local to this node (centred on the origin).
+## The scaled bounds of the road at rest yaw 0, local to this node (centred on the origin).
 func extent() -> AABB:
 	return _extent
