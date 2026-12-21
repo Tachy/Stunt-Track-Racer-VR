@@ -5,6 +5,14 @@ extends Node3D
 ## free-standing front wheels on visible double-wishbone suspension with
 ## coil-over springs that compress and extend with the physics.
 ## Origin = suspension mount height, forward = -Z.
+##
+## The cockpit is furnished on every car, not only the own one: a steering
+## wheel (turned by update_wheels), three pedals (set_pedals), a gear lever
+## right of the seat (set_lever) and a boxy DriverFigure that holds the wheel,
+## shifts and works the pedals (drive). The dashboard anchor (DASHBOARD_POS, on
+## the cowl, tilted back) exists only for the own car's cockpit view. Head rule:
+## the own car in its cockpit view has no head (the camera sits there); every
+## other model, and the own car seen from outside, shows the head.
 
 ## Wheel mount points (FL, FR, RL, RR) and radii - shared with PlayerCar.
 const WHEEL_POS := [Vector3(-1.1, 0.0, -1.75), Vector3(1.1, 0.0, -1.75),
@@ -27,7 +35,57 @@ const TREAD := Color("#2b2b2b")    # worn rubber of the block tops
 ## Mount height above the road at rest (rest length - static sag + radius).
 const RIDE_HEIGHT := 0.80
 
-const SEAT_EYE := Vector3(0.0, 0.96, 0.9)
+## The own driver's eye (the cockpit camera): in the head of the figure,
+## 0.06 m behind its visor.
+const SEAT_EYE := Vector3(0.0, 0.96, 1.0)
+## The steering wheel: centre, tilt about x and rim radius (car space).
+const WHEEL_CENTER := Vector3(0.0, 0.56, 0.62)
+const WHEEL_TILT_DEG := -35.0
+const WHEEL_RIM_R := 0.15
+## The dashboard (car space, tilted back by DASHBOARD_TILT_DEG): on the cowl,
+## half the panel's height (0.046 m) up its own plane, so that a hand holding
+## the wheel near 12 o'clock stays below it, seen from SEAT_EYE.
+const DASHBOARD_POS := Vector3(0.0, 0.67, 0.247)
+const DASHBOARD_TILT_DEG := -30.0
+## Joints of an adult of about 1.8 m sitting on the seat (car space): shoulders
+## 0.2 m either side of the torso's top (leaning back with the seat back),
+## hips on the cushion.
+const SHOULDER_L := Vector3(-0.2, 0.606, 1.084)
+const SHOULDER_R := Vector3(0.2, 0.606, 1.084)
+const HIP_L := Vector3(-0.09, 0.14, 1.1)
+const HIP_R := Vector3(0.09, 0.14, 1.1)
+## Pedals: x of clutch / brake / gas, the hinge on the floor, the pad's distance
+## from the hinge and the arm's lean from vertical (deg, top forward) at rest
+## and pressed.
+const PEDAL_X := {"clutch": -0.12, "brake": 0.0, "gas": 0.12}
+const PEDAL_HINGE := Vector3(0.0, -0.06, 0.32)
+const PEDAL_ARM := 0.2
+const PEDAL_REST_DEG := -20.0
+const PEDAL_PRESSED_DEG := -35.0
+## Where the left foot rests beside the clutch.
+const LEFT_REST := Vector3(-0.25, -0.04, 0.38)
+## Gear lever: pivot on the floor right of the seat, length, largest swing (deg).
+const LEVER_PIVOT := Vector3(0.35, -0.06, 0.86)
+const LEVER_LEN := 0.26
+const LEVER_SWING_DEG := 25.0
+## Seat: cushion, and the back leaning back by SEAT_BACK_TILT_DEG (top
+## towards +z), 0.01 m behind the figure's torso.
+const SEAT_POS := Vector3(0.0, -0.02, 0.98)
+const SEAT_SIZE := Vector3(0.5, 0.16, 0.5)
+const SEAT_BACK_POS := Vector3(0.0, 0.36, 1.27)
+const SEAT_BACK_SIZE := Vector3(0.5, 0.66, 0.1)
+const SEAT_BACK_TILT_DEG := 5.0
+## The closed footwell: body width, side walls (x of their middle, rear end
+## z), the firewall's bottom (in the tub floor), firewall and cover
+## thickness, and the black cowl under the dashboard (stays where it was).
+const BODY_W := 1.12
+const WALL_X := 0.52
+const WALL_BACK_Z := 1.71
+const FIREWALL_BOTTOM := -0.14
+const FIREWALL_T := 0.08
+const COVER_T := 0.06
+const COWL_POS := Vector3(0.0, 0.43, 0.33)
+const COWL_SIZE := Vector3(1.12, 0.06, 0.2)
 const HEADER_Y := 1.32
 const HEADER_Z := 0.36
 const HEADER_HALF := 0.46
@@ -76,6 +134,13 @@ var wheel_spinners: Array[Node3D] = []
 var steering_pivot: Node3D
 var steering_rot: Node3D
 var dashboard_anchor: Node3D
+## Foot targets in car space, the input format of DriverMotion.foot_targets:
+## {"gas": [rest, pressed], "brake": [...], "clutch": [...], "left_rest": Vector3}.
+var pedals: Dictionary = {}
+var lever_pivot: Node3D
+## The driver in the seat (built with the model).
+var driver: DriverFigure
+var _pedal_nodes: Dictionary = {}
 
 var _links: Array = []          # per wheel: {arms, spring, damper_body, damper_rod, tie_rod, boot}
 var _shown_comp := PackedFloat32Array([0, 0, 0, 0])
@@ -97,7 +162,10 @@ static var _unit_rod: ArrayMesh
 static var _unit_damper: ArrayMesh
 
 
-func build(body_color: Color, cockpit: bool) -> CarModel:
+## Builds the car. cockpit: the own car's cockpit view (dashboard anchor,
+## crack holder, a driver without head - the camera sits there). show_head:
+## the driver's head even so (the own car seen from outside).
+func build(body_color: Color, cockpit: bool, show_head := false) -> CarModel:
 	var kit := MeshKit.new()
 	_build_chassis(kit, body_color)
 	_build_engine(kit)
@@ -108,12 +176,15 @@ func build(body_color: Color, cockpit: bool) -> CarModel:
 
 	_build_wheels()
 	_build_flames()
+	_build_steering_wheel()
+	_build_pedals()
+	_build_lever()
+	driver = DriverFigure.new().setup(self, show_head or not cockpit)
 	if cockpit:
-		_build_steering_wheel()
 		dashboard_anchor = Node3D.new()
 		dashboard_anchor.name = "DashboardAnchor"
-		dashboard_anchor.position = Vector3(0, 0.63, 0.27)
-		dashboard_anchor.rotation = Vector3(deg_to_rad(-30.0), 0, 0)
+		dashboard_anchor.position = DASHBOARD_POS
+		dashboard_anchor.rotation = Vector3(deg_to_rad(DASHBOARD_TILT_DEG), 0, 0)
 		add_child(dashboard_anchor)
 		_build_crack_holder()
 	update_wheels(PackedFloat32Array([0.13, 0.13, 0.13, 0.13]), 0.0, PackedFloat32Array([0, 0, 0, 0]), _rest, 0.0)
@@ -181,27 +252,19 @@ func _build_engine(kit: MeshKit) -> void:
 	kit.cylinder(Vector3(0, -0.05, z0 - 0.56), Vector3.BACK, 0.09, 0.06, 10, Palette.BLACK)
 
 
-func _build_cabin(kit: MeshKit, body_color: Color, cockpit: bool) -> void:
+func _build_cabin(kit: MeshKit, body_color: Color, _cockpit: bool) -> void:
 	var dark := Palette.INTERIOR
-	# tub
-	kit.box(Vector3(0, -0.14, 0.95), Vector3(1.04, 0.08, 1.5), dark)
-	# the front cage feet stand this far ahead of the header (raked frame)
-	var foot_z := HEADER_Z - (HEADER_Y - PILLAR_FOOT_Y) * tan(deg_to_rad(SCREEN_RAKE_DEG))
-	for sx in [-1.0, 1.0]:
-		kit.box(Vector3(0.52 * sx, 0.12, 0.98), Vector3(0.08, 0.56, 1.46), body_color)
-		# a slim rail carries the raked front frame forward, braced down to
-		# the chassis frame (keeps the view onto the front wheels free)
-		kit.box(Vector3(0.52 * sx, PILLAR_FOOT_Y - 0.04, (foot_z - 0.05 + 0.25) * 0.5), Vector3(0.08, 0.1, 0.25 - foot_z + 0.05), body_color)
-		kit.bar(Vector3(0.52 * sx, PILLAR_FOOT_Y - 0.06, foot_z + 0.04), Vector3(FRAME_X * sx, -0.16, 0.1), 0.05, METAL)
+	var foot_z := pillar_foot_z()
+	# closed footwell: tub floor, side walls, firewall below the A-pillar
+	# feet, the cover from there up to the black cowl
+	for b: Dictionary in footwell_boxes():
+		kit.box(b["pos"], b["size"], dark if b["name"] in ["tub", "cowl"] else body_color, b["basis"])
 	kit.box(Vector3(0, 0.16, 1.72), Vector3(1.12, 0.64, 0.08), body_color)
-	# firewall / scuttle with dashboard cowl
-	kit.box(Vector3(0, 0.14, 0.24), Vector3(1.12, 0.54, 0.08), body_color)
-	kit.box(Vector3(0, 0.43, 0.33), Vector3(1.12, 0.06, 0.2), dark)
 	# fuel tank behind the seat
 	kit.box(Vector3(0, 0.62, 1.9), Vector3(0.9, 0.36, 0.26), body_color.darkened(0.15))
 	# seat
-	kit.box(Vector3(0, -0.02, 0.98), Vector3(0.5, 0.16, 0.5), dark.lightened(0.12))
-	kit.box(Vector3(0, 0.36, 1.26), Vector3(0.5, 0.66, 0.1), dark.lightened(0.12), Basis(Vector3.RIGHT, deg_to_rad(-12.0)))
+	kit.box(SEAT_POS, SEAT_SIZE, dark.lightened(0.12))
+	kit.box(SEAT_BACK_POS, SEAT_BACK_SIZE, dark.lightened(0.12), Basis(Vector3.RIGHT, deg_to_rad(SEAT_BACK_TILT_DEG)))
 	# roll cage
 	var t := 0.065
 	for sx in [-1.0, 1.0]:
@@ -211,9 +274,41 @@ func _build_cabin(kit: MeshKit, body_color: Color, cockpit: bool) -> void:
 	kit.box(Vector3(0, HEADER_Y, HEADER_Z), Vector3(HEADER_HALF * 2.0 + t, 0.11, 0.05), Palette.CAGE)
 	kit.bar(Vector3(-HEADER_HALF, HEADER_Y, 1.4), Vector3(HEADER_HALF, HEADER_Y, 1.4), t, Palette.CAGE)
 	kit.bar(Vector3(-HEADER_HALF, HEADER_Y, 1.4), Vector3(0.4, 0.45, 1.68), t * 0.8, Palette.CAGE)
-	if not cockpit:
-		kit.box(Vector3(0, 0.96, 1.0), Vector3(0.3, 0.3, 0.32), Palette.WHITE)
-		kit.box(Vector3(0, 0.96, 0.85), Vector3(0.26, 0.1, 0.04), Palette.BLACK)
+
+
+## z of the front cage feet: this far ahead of the header (raked frame).
+static func pillar_foot_z() -> float:
+	return HEADER_Z - (HEADER_Y - PILLAR_FOOT_Y) * tan(deg_to_rad(SCREEN_RAKE_DEG))
+
+
+## The boxes that close the footwell, in car space: tub floor, firewall
+## (centred on the A-pillar feet), the two side walls from the firewall's
+## front face back to the rear wall, the cover and the cowl. Each is
+## {"name", "pos", "size", "basis"}. The cover's top runs from the cowl's
+## front top edge down to the firewall's front top edge along the line of
+## sight from SEAT_EYE over that edge: it meets the cowl without a step and
+## hides no more of the road than the cowl does.
+static func footwell_boxes() -> Array:
+	var front := pillar_foot_z() - FIREWALL_T * 0.5
+	var edge := Vector2(COWL_POS.y + COWL_SIZE.y * 0.5, COWL_POS.z - COWL_SIZE.z * 0.5)   # (y, z)
+	var slope := (SEAT_EYE.y - edge.x) / (SEAT_EYE.z - edge.y)
+	var top_front := edge.x - slope * (edge.y - front)
+	var along := Vector3(0.0, edge.x - top_front, edge.y - front)
+	var u := along.normalized()
+	var n := Vector3(0.0, u.z, -u.y)        # the cover's top face normal (up and forward)
+	var top_mid := Vector3(0.0, (top_front + edge.x) * 0.5, (front + edge.y) * 0.5)
+	var floor_len := WALL_BACK_Z - 0.01 - front
+	var wall_len := WALL_BACK_Z - front
+	return [
+		{"name": "tub", "pos": Vector3(0, -0.14, front + floor_len * 0.5), "size": Vector3(1.04, 0.08, floor_len), "basis": Basis.IDENTITY},
+		{"name": "firewall", "pos": Vector3(0, (FIREWALL_BOTTOM + top_front) * 0.5, pillar_foot_z()),
+			"size": Vector3(BODY_W, top_front - FIREWALL_BOTTOM, FIREWALL_T), "basis": Basis.IDENTITY},
+		{"name": "wall left", "pos": Vector3(-WALL_X, 0.12, front + wall_len * 0.5), "size": Vector3(0.08, 0.56, wall_len), "basis": Basis.IDENTITY},
+		{"name": "wall right", "pos": Vector3(WALL_X, 0.12, front + wall_len * 0.5), "size": Vector3(0.08, 0.56, wall_len), "basis": Basis.IDENTITY},
+		{"name": "cover", "pos": top_mid - n * (COVER_T * 0.5), "size": Vector3(BODY_W, COVER_T, along.length()),
+			"basis": Basis(Vector3.RIGHT, n, u)},
+		{"name": "cowl", "pos": COWL_POS, "size": COWL_SIZE, "basis": Basis.IDENTITY},
+	]
 
 
 # --- boost flames ---------------------------------------------------------------------
@@ -589,14 +684,14 @@ func update_wheels(comp: PackedFloat32Array, steer: float, spin: PackedFloat32Ar
 func _build_steering_wheel() -> void:
 	steering_pivot = Node3D.new()
 	steering_pivot.name = "SteeringWheel"
-	steering_pivot.position = Vector3(0, 0.56, 0.58)
-	steering_pivot.rotation = Vector3(deg_to_rad(-35.0), 0, 0)
+	steering_pivot.position = WHEEL_CENTER
+	steering_pivot.rotation = Vector3(deg_to_rad(WHEEL_TILT_DEG), 0, 0)
 	add_child(steering_pivot)
 	steering_rot = Node3D.new()
 	steering_pivot.add_child(steering_rot)
 	var kit := MeshKit.new()
 	# round rim: one closed tube, three spokes into a round hub
-	var r := 0.15
+	var r := WHEEL_RIM_R
 	var rim := PackedVector3Array()
 	for i in 48:
 		var a := TAU * i / 48
@@ -616,6 +711,83 @@ func _build_steering_wheel() -> void:
 	var col := MeshKit.new()
 	col.bar(Vector3(0, 0, -0.05), Vector3(0, 0, -0.3), 0.04, Palette.HUB.darkened(0.4))
 	steering_pivot.add_child(col.build_instance())
+
+
+## Three pedals in the footwell ahead of the seat (clutch left, brake middle,
+## gas right). Each is an arm and a pad that turns about a hinge on the floor.
+func _build_pedals() -> void:
+	pedals = {"left_rest": LEFT_REST}
+	for k in PEDAL_X:
+		var x: float = PEDAL_X[k]
+		var node := Node3D.new()
+		node.name = "Pedal_" + k
+		node.position = PEDAL_HINGE + Vector3(x, 0.0, 0.0)
+		add_child(node)
+		var kit := MeshKit.new()
+		kit.bar(Vector3.ZERO, Vector3(0, PEDAL_ARM - 0.06, 0), 0.02, METAL)
+		kit.box(Vector3(0, PEDAL_ARM, 0), Vector3(0.09, 0.12, 0.02), Palette.BLACK)
+		node.add_child(kit.build_instance())
+		node.rotation.x = deg_to_rad(PEDAL_REST_DEG)
+		_pedal_nodes[k] = node
+		pedals[k] = [_pedal_point(k, 0.0), _pedal_point(k, 1.0)]
+
+
+## The centre of a pedal's pad in car space, value 0 (rest) .. 1 (pressed).
+func _pedal_point(key: String, value: float) -> Vector3:
+	var a := deg_to_rad(lerpf(PEDAL_REST_DEG, PEDAL_PRESSED_DEG, clampf(value, 0.0, 1.0)))
+	return PEDAL_HINGE + Vector3(PEDAL_X[key], 0.0, 0.0) + Basis(Vector3.RIGHT, a) * Vector3(0, PEDAL_ARM, 0)
+
+
+## Turns the pedal pads by the pedal values (0..1).
+func set_pedals(throttle: float, brake: float, clutch: float) -> void:
+	_set_pedal("gas", throttle)
+	_set_pedal("brake", brake)
+	_set_pedal("clutch", clutch)
+
+
+func _set_pedal(key: String, value: float) -> void:
+	var node: Node3D = _pedal_nodes.get(key)
+	if node:
+		node.rotation.x = deg_to_rad(lerpf(PEDAL_REST_DEG, PEDAL_PRESSED_DEG, clampf(value, 0.0, 1.0)))
+
+
+## The gear lever right of the seat: a stick with a knob that swings about x.
+func _build_lever() -> void:
+	lever_pivot = Node3D.new()
+	lever_pivot.name = "GearLever"
+	lever_pivot.position = LEVER_PIVOT
+	add_child(lever_pivot)
+	var kit := MeshKit.new()
+	kit.bar(Vector3.ZERO, Vector3(0, LEVER_LEN, 0), 0.02, METAL)
+	kit.box(Vector3(0, LEVER_LEN, 0), Vector3(0.05, 0.05, 0.05), Palette.BLACK)
+	lever_pivot.add_child(kit.build_instance())
+	var base := MeshKit.new()
+	base.box(LEVER_PIVOT + Vector3(0, -0.02, 0), Vector3(0.1, 0.06, 0.16), METAL.darkened(0.3))
+	add_child(base.build_instance())
+
+
+## The knob in car space at a point (phase 0..1) of a shift going dir (+1 up,
+## -1 down). Up-shifts push it forward, down-shifts pull it back; at rest
+## (DriverMotion.lever_push is 0) it stands upright, so it never jumps.
+func lever_grip(phase: float, dir: int) -> Vector3:
+	var swing := -deg_to_rad(LEVER_SWING_DEG) * DriverMotion.lever_push(phase) * float(dir)
+	return LEVER_PIVOT + Basis(Vector3.RIGHT, swing) * Vector3(0, LEVER_LEN, 0)
+
+
+## Swings the lever node to where lever_grip puts the knob. Phase < 0: at rest.
+func set_lever(phase: float, dir: int) -> void:
+	if lever_pivot:
+		var push := DriverMotion.lever_push(phase) if phase >= 0.0 else 0.0
+		lever_pivot.rotation.x = -deg_to_rad(LEVER_SWING_DEG) * push * float(dir)
+
+
+## A point on the steering wheel's rim in car space. angle_deg is in the wheel's
+## own frame (3 o'clock = 0, 9 o'clock = 180, counter-clockwise as the driver
+## sees it); wheel_deg is the wheel's turn (clockwise positive), as in
+## set_steering_wheel_deg.
+func wheel_rim_point(angle_deg: float, wheel_deg: float) -> Vector3:
+	var a := deg_to_rad(DriverMotion.world_deg(angle_deg, wheel_deg))
+	return WHEEL_CENTER + Basis(Vector3.RIGHT, deg_to_rad(WHEEL_TILT_DEG)) * (Vector3(cos(a), sin(a), 0.0) * WHEEL_RIM_R)
 
 
 # --- damage: crack along the cage header, holes ----------------------------------------
@@ -669,6 +841,19 @@ func set_damage(crack: float, holes: int) -> void:
 				var a1 := TAU * (k + 1) / 6.0
 				hk.tri(c, c + Vector3(cos(a0), sin(a0), 0) * 0.02, c + Vector3(cos(a1), sin(a1), 0) * 0.02, Palette.BLACK)
 		_holes_mi.mesh = hk.build()
+
+
+## One frame of driving: the driver turns the steering wheel to wheel_deg,
+## presses the pedals (0..1) and shifts when gear changes (reverse counts too).
+func drive(wheel_deg: float, throttle: float, brake: float, clutch: float, gear: int, dt: float) -> void:
+	driver.pose(wheel_deg, throttle, brake, clutch, gear, dt)
+
+
+## The steering wheel angle (deg) of a car whose front wheels stand at
+## steer_rad: full lock (max_steer_deg) turns it half of wheel_range_deg,
+## as the own car's wheel at full lock.
+static func wheel_deg_for(steer_rad: float, max_steer_deg: float, wheel_range_deg: float) -> float:
+	return rad_to_deg(steer_rad) / max_steer_deg * wheel_range_deg * 0.5
 
 
 func set_steering_wheel_deg(deg: float) -> void:

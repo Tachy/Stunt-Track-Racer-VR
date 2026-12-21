@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_grip_range", "test_driver_grip_hysteresis", "test_driver_shift_after_flick", "test_driver_grip_fuzz", "test_driver_lever", "test_driver_feet", "test_cockpit_parts", "test_closed_footwell", "test_driver_figure", "test_driver_figure_grip_range", "test_driver_wrist_line", "test_driver_in_model", "test_driver_clear_of_dashboard", "test_ghost_driver_hidden",
 	]
 	for t in tests:
 		_current = t
@@ -1492,6 +1492,28 @@ func test_editor_basics() -> void:
 	check(lg.size() == 2 and lg[0]["l"] == TrackEditorModel.LOOP_GAP and lg[1]["t"] == "O", "a straight before a loop to the other side")
 
 
+func test_editor_step_piece() -> void:
+	var m := TrackEditorModel.new()
+	m.set_start(Vector2.ZERO)
+	m.place_first(Vector2(0, -100))
+	var g := m.group_for(TrackEditorModel.curve("R", 60, 55))
+	var s := TrackEditorModel.stepped(g, 1, 0, m.last_piece())
+	check(s[-1]["t"] == "R" and int(s[-1]["a"]) == 90 and int(s[-1]["r"]) == 55, "angle up: 60 -> 90")
+	s = TrackEditorModel.stepped(g, 0, -1, m.last_piece())
+	check(int(s[-1]["r"]) == 40 and near(float(s[-1]["bank"]), 36.0), "radius down: 55 -> 40, banking follows")
+	s = TrackEditorModel.stepped(TrackEditorModel.stepped(g, 9, 9, m.last_piece()), 0, 0, m.last_piece())
+	check(int(s[-1]["a"]) == 120 and int(s[-1]["r"]) == 100, "clamped at the ends")
+	var st := [TrackEditorModel.straight(40)]
+	check(TrackEditorModel.stepped(st, 1, 1, m.last_piece()) == st, "a straight: unchanged")
+	var lp := m.loop_group(1)
+	check(TrackEditorModel.stepped(lp, 1, 0, m.last_piece()) == lp, "a loop: unchanged")
+	# the run-out follows the new banking
+	m.place(m.group_for(TrackEditorModel.curve("R", 90, 40)))
+	var l := m.group_for(TrackEditorModel.curve("L", 90, 40))
+	var l2 := TrackEditorModel.stepped(l, 0, 3, m.last_piece())
+	check(l[0].get("auto", false) and l2[0].get("auto", false) and float(l2[0]["l"]) < float(l[0]["l"]), "run-out recomputed")
+
+
 func test_editor_closing() -> void:
 	# square: three right turns, the solver adds the last one
 	var m := TrackEditorModel.new()
@@ -1545,6 +1567,46 @@ func test_editor_crossings() -> void:
 
 ## Marked pieces deleted in the middle of a closed lap; the gap drawn anew
 ## and closed onto its anchor.
+func test_editor_history() -> void:
+	var m := _editor_oval()
+	var n := m.pieces.size()
+	m.add_point(m.piece_x(1) + 10.0, 12.0)
+	check(m.cut(3, 3) and m.has_gap(), "cut")
+	m.place(m.closing_group(), true)
+	check(m.closed and not m.has_gap(), "gap closed")
+	check(m.undo() and m.has_gap() and not m.closed and m.pieces.size() == 3, "undo: the gap is open again")
+	check(m.undo() and m.closed and m.pieces.size() == n and m.heights.size() == 1, "undo: the lap before the cut")
+	check(m.redo() and m.has_gap() and m.pieces.size() == 3, "redo: cut again")
+	check(m.redo() and m.closed, "redo: closed again")
+	check(not m.redo(), "nothing left to redo")
+	# height edits and plan edits in one history (a fresh lap: the stretch to move must fit)
+	m = _editor_oval()
+	var s0 := JSON.stringify(m.to_dict("x"))
+	m.add_point(m.piece_x(2) + 5.0, 20.0)
+	var s1 := JSON.stringify(m.to_dict("x"))
+	check(s1 != s0, "the height point changed the state")
+	check(m.move_block(3, 3, Vector2(60, 0)), "moved")
+	var s2 := JSON.stringify(m.to_dict("x"))
+	check(s2 != s1, "the move changed the state")
+	check(m.undo() and JSON.stringify(m.to_dict("x")) == s1, "undo: the move")
+	check(m.undo() and JSON.stringify(m.to_dict("x")) == s0, "undo: the height point")
+	# a new edit drops the redo list
+	m.add_point(m.piece_x(2) + 5.0, 20.0)
+	check(not m.redo(), "redo cleared by a new edit")
+	check(JSON.stringify(m.to_dict("x")) == s1, "the same edit gives the same state")
+	# a drag: one record(), many moves without, one undo
+	m.record()
+	var x0 := float(m.points()[1][0])
+	var h0 := float(m.points()[1][1])
+	for k in 5:
+		m.move_point(1, float(m.points()[1][0]) + 1.0, 15.0, false)
+	check(not near(float(m.points()[1][0]), x0) or not near(float(m.points()[1][1]), h0), "the drag moved the point")
+	check(m.undo(), "undo the drag")
+	check(near(float(m.points()[1][0]), x0) and near(float(m.points()[1][1]), h0) and JSON.stringify(m.to_dict("x")) == s1,
+		"a whole drag is one step")
+	check(m.undo() and JSON.stringify(m.to_dict("x")) == s0, "the next undo reverts the edit before the drag")
+
+
 func test_editor_cut() -> void:
 	var m := _editor_oval()
 	var n := m.pieces.size()
@@ -1739,7 +1801,7 @@ func test_track_waves() -> void:
 	var m := _editor_oval()
 	var flat := TrackPath.new(m.to_def("t"))
 	check(m.add_wave(100.0, 1) == 0 and m.waves[0] == [100.0, 1, TrackEditorModel.WAVE_HEIGHT], "wave added")
-	check(m.undo_height() and m.waves.is_empty(), "Esc takes it back")
+	check(m.undo() and m.waves.is_empty(), "Esc takes it back")
 	m.add_wave(100.0, 1)
 	var p := TrackPath.new(m.to_def("t"))
 	check(p.n == flat.n and p.closure_error < 0.5, "the lap as before")
@@ -1841,13 +1903,13 @@ func test_editor_move_points() -> void:
 	check(near(pts[1][0], 120.0) and near(pts[2][0], 150.0) and near(pts[3][0], 180.0), "distances stay")
 	check(near(pts[1][1], 10.0) and near(pts[2][1], 14.0) and near(pts[3][1], 12.0), "heights to each other stay")
 	check(near(pts[4][0], 300.0) and near(pts[4][1], 10.0), "the point not moved stays")
-	check(m.undo_height() and near(m.points()[1][0], 100.0), "Esc: one step back")
+	check(m.undo() and near(m.points()[1][0], 100.0), "Esc: one step back")
 	# not past the next point
 	got = m.move_points([1, 2, 3], 500.0, 0.0)
 	pts = m.points()
 	check(got.x > 0.0 and float(pts[3][0]) <= 300.0 - TrackEditorModel.MIN_POINT_GAP + 0.01, "stops before the next point (%s)" % [pts])
 	check(near(float(pts[2][0]) - float(pts[1][0]), 30.0) and near(float(pts[3][0]) - float(pts[2][0]), 30.0), "distances stay at the stop")
-	m.undo_height()
+	m.undo()
 	# far up: no slope limit, only the height range
 	got = m.move_points([2, 3], 0.0, 45.0)
 	pts = m.points()
@@ -1872,7 +1934,7 @@ func test_editor_move_points() -> void:
 	pts = m.points()
 	check(near(pts[1][0], 130.0) and near(pts[2][0], 200.0) and int(pts[2][3]) == 0 and not HeightSpline.is_wall(pts, 1),
 		"the wall's other point is a plain point now")
-	check(m.undo_height() and m.heights.size() == 5, "one Esc brings both back")
+	check(m.undo() and m.heights.size() == 5, "one Esc brings both back")
 	check(not m.delete_points([0]), "nothing to delete: false")
 
 
@@ -1931,6 +1993,63 @@ func test_editor_view_dome() -> void:
 	check(v.to_screen(cam.position - dome.transform.basis.z * -50.0) == null, "behind: no screen point")
 	dome.free()
 	cam.free()
+
+
+func test_gap_preview() -> void:
+	var m := TrackEditorModel.new()
+	m.set_start(Vector2.ZERO)
+	m.place_first(Vector2(0, -100))
+	var e := m.end_pose()
+	var r := GapPreview.ribbon(m, e[0], e[1], [TrackEditorModel.straight(40)], 6.0, GapPreview.SUGGEST)
+	var vs: PackedVector3Array = r[0]
+	check(vs.size() > 0 and vs.size() % 3 == 0, "triangles")
+	var ok := true
+	for v in vs:
+		ok = ok and near(v.y, 6.0 + GapPreview.LIFT, 0.01)
+	check(ok, "flat at the plane height")
+	var far := 0.0
+	for v in vs:
+		far = maxf(far, Vector2(v.x, v.z).distance_to(m.plan_to_path(e[0])))
+	check(far > 39.0 and far < 41.0 + TrackPath.ROAD_WIDTH, "40 m long (%f)" % far)
+	# a crossing mark: a flat ring around the plan point, above the ribbons
+	var c := Vector2(30, -60)
+	var ring := GapPreview.ring(m, c, 6.0, GapPreview.NO_FIT)
+	var rv: PackedVector3Array = ring[0]
+	check(rv.size() > 0 and rv.size() % 3 == 0 and (ring[1] as PackedColorArray).size() == rv.size(), "ring: triangles")
+	var cp := m.plan_to_path(c)
+	ok = true
+	for v in rv:
+		var rd := Vector2(v.x, v.z).distance_to(cp)
+		ok = ok and v.y > 6.0 + GapPreview.LIFT and v.y < 6.0 + GapPreview.LIFT + 0.1 \
+			and rd > GapPreview.RING_RADIUS - GapPreview.RING_WIDTH - 0.01 and rd < GapPreview.RING_RADIUS + 0.01
+	check(ok, "ring: around the crossing, just above the ribbons")
+
+
+func test_editor_plane_hit() -> void:
+	# Dome variant (R4: a desktop camera needs a viewport, none in _init): the
+	# screen middle looks along the dome's -z, the eye sits at its centre.
+	var dome := Node3D.new()
+	var cam := Camera3D.new()
+	var v := EditorView.new(cam, dome, 2.0, 0.05, Vector2(1000, 800))
+	var mid := Vector2(500, 400)
+	cam.position = Vector3(0, 100, 0)
+	dome.transform = Transform3D(Basis(Vector3.RIGHT, -PI * 0.25), cam.position)
+	var p: Variant = v.plane_hit(mid, 10.0)
+	check(p != null and near((p as Vector3).y, 10.0) and near((p as Vector3).z, -90.0, 0.5), "45 deg down onto y=10")
+	dome.transform = Transform3D(Basis(Vector3.RIGHT, -0.001), cam.position)
+	check(v.plane_hit(mid, 0.0) == null, "near the horizon: beyond PLANE_REACH")
+	dome.transform = Transform3D(Basis(), cam.position)
+	check(v.plane_hit(mid, 0.0) == null, "looking level at y=0 from above: none")
+	dome.transform = Transform3D(Basis(Vector3.RIGHT, 0.5), cam.position)
+	check(v.plane_hit(mid, 0.0) == null, "looking up: none")
+	dome.free()
+	cam.free()
+	var m := TrackEditorModel.new()
+	m.set_start(Vector2(30, 40))
+	check(m.plan_to_path(Vector2(30, 0)).is_equal_approx(Vector2(0, -40)), "no direction yet: -z")
+	var k0 := m.frame_key()
+	m.place_first(Vector2(130, 40))
+	check(m.frame_key() != k0, "first straight turns the frame")
 
 
 ## A wall right on a sample (whole metres on a 400 m start straight: there
@@ -2050,7 +2169,7 @@ func test_loop_radius() -> void:
 	check(near(TrackEditorModel.piece_length(m.pieces[k]), TAU * 16.0), "loop length 2 pi r")
 	check(m.set_loop_radius(k, 99.0) and near(m.pieces[k]["r"], TrackEditorModel.LOOP_R_MAX), "clamped to the largest radius")
 	check(not m.set_loop_radius(k, 99.0), "no change: false")
-	check(m.undo_height() and near(m.pieces[k]["r"], 16.0), "undo")
+	check(m.undo() and near(m.pieces[k]["r"], 16.0), "undo")
 	check(m.set_loop_radius(k, TrackPath.LOOP_RADIUS) and not m.pieces[k].has("r"), "default radius not stored")
 	# the definition: TrackPath builds the loop with it
 	var def: Dictionary = TrackLibrary.get_def("example/loop_and_jump").duplicate(true)
@@ -2246,6 +2365,161 @@ func test_corkscrew_editor() -> void:
 	check(LapRecords.track_hash(back.to_def("t")) == LapRecords.track_hash(m.to_def("t")), "the same after saving and loading")
 
 
+func test_editor_widen_gap() -> void:
+	var m := _editor_oval()
+	var n := m.pieces.size()
+	check(m.delete(3, 3) and m.has_gap(), "first delete cuts")
+	check(m.pieces.size() == 3 and m.tail.size() == n - 4, "head 3, tail n-4")
+	# head side
+	var x2 := m.piece_x(2)
+	m.add_point(x2 + 5.0, 9.0)
+	check(m.delete(2, 2) and m.pieces.size() == 2 and m.heights.is_empty(), "head side: piece and its points go")
+	# tail side: lap index pieces.size() is tail[0]
+	var anchor_before := m.tail_pos
+	var t0: Dictionary = m.tail[0]
+	var after := TrackEditorModel.advance(m.tail_pos, m.tail_dir, t0)
+	check(m.delete(m.pieces.size(), m.pieces.size()) and m.tail.size() == n - 5, "tail side")
+	check(m.tail_pos.distance_to(after[0]) < 0.01 and m.tail_pos != anchor_before, "the anchor moved on")
+	# not next to the gap
+	check(not m.delete(0, 0), "elsewhere: refused while the gap is open")
+	# piece_at finds tail pieces in lap index space
+	var mid: Vector2 = TrackEditorModel.sample(m.tail_pos, m.tail_dir, m.tail[0])[2]
+	check(m.piece_at(mid) == m.pieces.size(), "piece_at: tail piece")
+	# still closes
+	m.place(m.closing_group(), true)
+	check(m.closed and _closes(m), "closes after widening")
+	# whole head gone: closes from the start pose onto the anchor
+	m = _editor_oval()
+	m.delete(1, 1)
+	check(m.delete(0, 0) and m.pieces.is_empty() and m.has_gap(), "head empty")
+	# tail emptied: the gap reaches the start
+	m = _editor_oval()
+	n = m.pieces.size()
+	m.delete(n - 3, n - 3)
+	m.delete(m.pieces.size(), m.pieces.size() + 1)
+	check(not m.has_gap() and not m.closed, "tail empty: closes onto the start")
+	m.place(m.closing_group(), true)
+	check(m.closed and _closes(m), "closed onto the start")
+	# an open new track: no deleting
+	var o := TrackEditorModel.new()
+	o.set_start(Vector2.ZERO)
+	o.place_first(Vector2(0, -100))
+	check(not o.delete(0, 0), "new track: no delete")
+	# undo of a widening
+	m = _editor_oval()
+	m.delete(3, 3)
+	var size := m.pieces.size()
+	m.delete(2, 2)
+	check(m.undo() and m.pieces.size() == size, "undo widen")
+
+
+## Widening the gap on the tail side: the tail's profile points and waves
+## inside the removed piece go, the others move back by its length - and
+## land there after the gap is closed again.
+func test_editor_widen_tail_heights() -> void:
+	var m := _editor_oval()
+	m.delete(3, 3)
+	var plen := TrackEditorModel.profile_len(m.tail[0])
+	check(near(plen, 250.0), "the removed piece is the 250 m straight (%f)" % plen)
+	# (through the save format: tail-relative x exactly before / at / after it)
+	var d := m.to_dict("t")
+	d["tail_heights"] = [[100.0, 9.0, false, 0], [250.0, 11.0, false, 0], [270.0, 13.0, false, 0]]
+	d["tail_waves"] = [[120.0, 1, 1.0], [260.0, -1, 1.5]]
+	m = TrackEditorModel.from_dict(d)
+	check(m.delete(m.pieces.size(), m.pieces.size()), "widened on the tail side")
+	var head_n := m.pieces.size()
+	var g := m.closing_group()
+	m.place(g, true)
+	check(m.closed and _closes(m), "closed again")
+	var x_join := m.piece_x(head_n + g.size())
+	var by_h := {}
+	for q in m.heights:
+		by_h[float(q[1])] = float(q[0])
+	check(not by_h.has(9.0), "a point inside the removed piece is gone")
+	check(by_h.has(11.0) and near(by_h[11.0], x_join, 0.01), "a point at its end lands at the join (%s, %f)" % [by_h.get(11.0), x_join])
+	check(by_h.has(13.0) and near(by_h[13.0], x_join + 20.0, 0.01), "a point after it moves back by its length (%s)" % [by_h.get(13.0)])
+	check(m.waves.size() == 1 and near(float(m.waves[0][0]), x_join + 10.0, 0.01) and int(m.waves[0][1]) == -1,
+		"the wave inside is gone, the one after moved back (%s)" % [m.waves])
+
+
+## A drag (point, wave, hold) is one undo step only if it changed something;
+## a press without a change keeps the redo list. A key mid-drag (undo, an
+## edit) takes the drag's change first.
+func test_editor_drag_history() -> void:
+	var m := TrackEditorModel.from_dict(_editor_oval().to_dict("t"))     # no history
+	var i := m.add_point(100.0, 9.0)
+	check(i > 0 and m.undo(), "a point added and undone: one redo")
+	m.begin_drag()
+	m.end_drag()
+	check(not m.undo(), "a press without a change: no undo step")
+	check(m.redo() and m.points()[i][0] == 100.0, "and the redo list is still there")
+	m.begin_drag()
+	m.move_point(i, 110.0, 9.0, false)
+	m.move_point(i, 120.0, 9.0, false)
+	m.end_drag()
+	check(m.undo() and m.points()[i][0] == 100.0, "a drag that moved: one undo step")
+	check(m.undo() and m.points().size() == 2, "then the point added before")
+	check(not m.undo(), "nothing more")
+	# undo in the middle of a drag: the drag so far goes back, it can be redone
+	m.redo()
+	m.begin_drag()
+	m.move_point(i, 130.0, 9.0, false)
+	check(m.undo() and m.points()[i][0] == 100.0, "undo mid-drag takes the drag back")
+	m.end_drag()
+	check(m.redo() and m.points()[i][0] == 130.0, "redo brings it again, no extra step")
+	# another edit in the middle of a drag: the drag is its own step before it
+	m.begin_drag()
+	m.move_point(i, 140.0, 9.0, false)
+	m.add_point(300.0, 5.0)
+	m.end_drag()
+	check(m.undo() and m.points().size() == 3 and m.points()[i][0] == 140.0, "undo: the edit first")
+	check(m.undo() and m.points()[i][0] == 130.0, "then the drag")
+
+
+## RoadMap: the shown road (built for a closed lap) against the model after
+## deleting - which pieces are gone, lap <-> road index, the frame change.
+func test_road_map() -> void:
+	var m := _editor_oval()
+	var built := m.to_dict("t")
+	var n := m.pieces.size()
+	m.delete(3, 3)
+	check(RoadMap.gone(built, m) == PackedInt32Array([3]), "delete(3, 3): piece 3 gone (%s)" % RoadMap.gone(built, m))
+	check(RoadMap.prefix(built, m) == 3 and RoadMap.tail_on_road(built, m), "head 3 on the road, tail on it")
+	var ok := true
+	for k in m.pieces.size() + m.tail.size():
+		var r := RoadMap.road_index(built, m, k)
+		ok = ok and r == (k if k < 3 else k + 1) and RoadMap.lap_index(built, m, r) == k
+	check(ok, "lap <-> road index round trip (head and tail)")
+	check(RoadMap.lap_index(built, m, 3) == -1, "the gone piece has no lap index")
+	# widened on both sides
+	m.delete(2, 2)
+	m.delete(m.pieces.size(), m.pieces.size())
+	check(RoadMap.gone(built, m) == PackedInt32Array([2, 3, 4]), "widened: 2..4 gone (%s)" % RoadMap.gone(built, m))
+	check(RoadMap.road_index(built, m, 2) == 5 and RoadMap.lap_index(built, m, n - 1) == m.pieces.size() + m.tail.size() - 1,
+		"the tail after the widening")
+	# a piece drawn into the gap is not on the road
+	m.place(m.group_for(TrackEditorModel.straight(20)))
+	check(RoadMap.road_index(built, m, 2) == -1 and RoadMap.road_index(built, m, 3) == 5, "a new piece: not on the road")
+	# reframe: identity, and a frame turned by 90 deg and moved
+	var key := Vector3(10, 20, 0.3)
+	check(RoadMap.reframe(key, key) == Transform3D.IDENTITY, "the same frame: identity")
+	var a := TrackEditorModel.new()
+	a.set_start(Vector2.ZERO)
+	a.place_first(Vector2(0, -100))
+	var b := TrackEditorModel.new()
+	b.set_start(Vector2(10, 20))
+	b.place_first(Vector2(110, 20))
+	check(near(b.frame_key().z, PI * 0.5), "b turned by 90 deg")
+	var t := RoadMap.reframe(a.frame_key(), b.frame_key())
+	ok = true
+	for w in [Vector2(30, -40), Vector2(-5, 7), Vector2(200, 0)]:
+		var pa := a.plan_to_path(w)
+		var pb := b.plan_to_path(w)
+		ok = ok and (t * Vector3(pa.x, 7.0, pa.y)).is_equal_approx(Vector3(pb.x, 7.0, pb.y))
+	check(ok, "a plan point keeps its place across the frames")
+	check((t * Vector3(1, 0, 0) - t * Vector3.ZERO).is_equal_approx(Vector3(0, 0, -1)), "90 deg: +x turns to -z")
+
+
 func _editor_oval() -> TrackEditorModel:
 	var m := TrackEditorModel.new()
 	m.set_start(Vector2(0, 0))
@@ -2255,6 +2529,54 @@ func _editor_oval() -> TrackEditorModel:
 		m.place(m.group_for(p))
 	m.place(m.closing_group(), true)
 	return m
+
+
+func _tri_centroids(node: Node) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var stack: Array = [[node, Transform3D.IDENTITY]]
+	while not stack.is_empty():
+		var e: Array = stack.pop_back()
+		for ch in (e[0] as Node).get_children():
+			var t: Transform3D = e[1] * (ch.transform if ch is Node3D else Transform3D.IDENTITY)
+			if ch is MeshInstance3D and ch.mesh is ArrayMesh:
+				for s in ch.mesh.get_surface_count():
+					var v: PackedVector3Array = ch.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]
+					for k in range(0, v.size() - v.size() % 3, 3):
+						out.append(t * ((v[k] + v[k + 1] + v[k + 2]) / 3.0))
+			stack.append([ch, t])
+	return out
+
+
+func _nearest_sample(p: TrackPath, v: Vector3) -> int:
+	var best := 0
+	var best_d := INF
+	for i in p.n:
+		var d := v.distance_squared_to(p.center[i])
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+
+func test_gap_mask() -> void:
+	var m := _editor_oval()
+	var p := TrackPath.new(m.to_def("t"))
+	var node := TrackNode.new().build(p, true)
+	var before := _tri_centroids(node)
+	GapMask.cut_out(node, p, PackedInt32Array([3]))
+	var after := _tri_centroids(node)
+	check(after.size() < before.size(), "triangles removed")
+	var wrong := 0
+	for c in after:
+		if p.piece_of[_nearest_sample(p, c)] == 3:
+			wrong += 1
+	check(wrong == 0, "nothing of piece 3 left (%d)" % wrong)
+	var kept := 0
+	for c in before:
+		if p.piece_of[_nearest_sample(p, c)] != 3:
+			kept += 1
+	check(after.size() == kept, "everything else kept")
+	node.free()
 
 
 func test_editor_heights() -> void:
@@ -2288,7 +2610,7 @@ func test_editor_heights() -> void:
 	check(not m.delete_point(0) and not m.delete_point(m.points().size() - 1), "start and end stay")
 	check(m.delete_point(1) and m.points().size() == 3, "point deleted")
 	for u in 5:
-		m.undo_height()
+		m.undo()
 	check(m.points().size() == 4 and near(m.base, TrackEditorModel.DEFAULT_BASE), "undo")
 	# old files: piece end heights become points
 	var old := m.to_dict("o")
@@ -2344,7 +2666,7 @@ func test_editor_heights() -> void:
 	# pulled away to the right: a spline point again
 	m.move_point(ib, 112.0, 7.0)
 	check(m.points()[ib][3] == 0 and not HeightSpline.is_wall(m.points(), ia), "pulled off: a spline point again")
-	m.undo_height()
+	m.undo()
 	check(HeightSpline.is_wall(m.points(), ia), "undo: the wall is back")
 	var back := TrackEditorModel.from_dict(JSON.parse_string(JSON.stringify(m.to_dict("x"))))
 	check(HeightSpline.is_wall(back.points(), ia) and HeightSpline.is_wall(back.points(), ic), "walls saved")
@@ -2723,7 +3045,7 @@ func test_bank_hold() -> void:
 	m.move_hold(4, "out", x4 + 60.0)
 	check(near(float(m.pieces[4]["bank_out"]), 60.0) and near(m.hold_x(4, "out"), x4 + 60.0), "moved")
 	check(m.hold_marks().size() == 2, "two points shown")
-	check(m.delete_hold(4, "in") and not m.pieces[4].has("bank_in") and m.undo_height() and m.pieces[4].has("bank_in"), "deleted, Esc: back")
+	check(m.delete_hold(4, "in") and not m.pieces[4].has("bank_in") and m.undo() and m.pieces[4].has("bank_in"), "deleted, Esc: back")
 	# reversed: the hold after the curve is one before it now
 	var n := m.pieces.size()
 	m.reverse()
@@ -3298,6 +3620,229 @@ func test_editor_crossing_heights() -> void:
 	check(crossings.is_empty(), "no crossing problem once 16 m apart (%d)" % crossings.size())
 
 
+func test_piece_tiles() -> void:
+	var m := TrackEditorModel.new()
+	check(not PieceTiles.acts(m), "no start: tiles do not act")
+	m.set_start(Vector2.ZERO)
+	check(not PieceTiles.acts(m), "no start straight: tiles do not act")
+	m.place_first(Vector2(0, -100))
+	check(PieceTiles.acts(m), "open end: tiles act")
+	check(PieceTiles.KINDS == ["track", "loop", "cork", "bridge"], "four tiles in order")
+	var t := PieceTiles.new()
+	check(t.loop_side == 1 and t.cork_side == 1 and near(t.bridge_len, 60.0), "defaults: right, bridge 60 m")
+	check(t.group("track", m).is_empty(), "the track / curve tile places nothing")
+	var g0 := t.group("loop", m)
+	check(g0[-1]["t"] == "O" and int(g0[-1]["side"]) == 1 and not g0[-1].has("r"), "loop right, default radius (%s)" % [g0[-1]])
+	t.loop_r = 20.0
+	t.loop_side = -1
+	var g := t.group("loop", m)
+	check(g[-1]["t"] == "O" and int(g[-1]["side"]) == -1 and near(TrackEditorModel.loop_radius(g[-1]), 20.0), "loop left, radius 20")
+	check(not m.loop_group(1)[-1].has("r"), "default loop: no radius key")
+	t.cork_len = 133.0
+	var k := t.group("cork", m)
+	check(k[-1]["t"] == "K" and int(k[-1]["side"]) == 1 and near(float(k[-1]["l"]), 130.0), "corkscrew right, length snapped to 130")
+	t.cork_side = -1
+	check(int(t.group("cork", m)[-1]["side"]) == -1, "corkscrew left")
+	check(near(float(m.corkscrew_group_len(1, 500.0)[-1]["l"]), Corkscrew.L_MAX), "length clamped")
+	check(PieceTiles.loop_sizes()[0] == 8.0 and PieceTiles.loop_sizes()[-1] == 30.0 and PieceTiles.loop_sizes().size() == 12, "loop sizes 8..30 by 2")
+	check(PieceTiles.cork_sizes() == [80.0, 90.0, 100.0, 110.0, 120.0, 130.0, 140.0, 150.0, 160.0], "corkscrew sizes")
+	check(PieceTiles.bridge_sizes() == [40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 100.0, 110.0, 120.0], "drawbridge sizes")
+	t.bridge_len = 80.0
+	var b := t.group("bridge", m)
+	check(b.size() == 1 and b[0]["t"] == "S" and b[0].get("bridge", false) and near(float(b[0]["l"]), 80.0), "drawbridge: a straight of 80 m with the flag (%s)" % [b])
+	m.place(g)
+	check(m.pieces[-1]["t"] == "O", "placed")
+	check(m.undo() and m.pieces[-1]["t"] != "O", "one undo step")
+	var tp := t.pieces("track")
+	check(tp.size() == 2 and tp[0]["t"] == "S" and TrackEditorModel.is_curve(tp[1]), "track / curve miniature: a straight, then a curve")
+	check(PieceTiles.lead_out("track") == 0.0 and PieceTiles.lead_out("loop") == PieceMini.LEAD, "no straight after the track miniature's curve")
+	check(t.pieces("cork")[0]["t"] == "K" and int(t.pieces("cork")[0]["side"]) == -1 and t.pieces("bridge")[0].get("bridge", false), "miniature pieces follow side and kind")
+
+
+## A drawbridge from the palette: the placed straight carries "bridge" into
+## the built road, B (toggle_flag) takes it off, undo brings the state back.
+func test_palette_bridge() -> void:
+	var m := TrackEditorModel.new()
+	m.set_start(Vector2.ZERO)
+	m.place_first(Vector2(0, -100))
+	var t := PieceTiles.new()
+	var n := m.pieces.size()
+	m.place(t.group("bridge", m))
+	check(m.pieces.size() == n + 1, "one piece placed (%d -> %d)" % [n, m.pieces.size()])
+	var k := m.pieces.size() - 1
+	check(m.pieces[k].get("bridge", false) and near(float(m.pieces[k]["l"]), 60.0), "the placed straight is a 60 m drawbridge (%s)" % [m.pieces[k]])
+	check(m.undo() and m.pieces.size() == n, "one undo step takes it back")
+	check(m.redo() and m.pieces[k].get("bridge", false), "redo brings it back")
+	# another straight before it: the drawbridge stays its own piece
+	m.place(m.group_for(TrackEditorModel.straight(40.0)))
+	m.place(t.group("bridge", m))
+	check(m.pieces[-1].get("bridge", false) and not m.pieces[-2].get("bridge", false), "a straight then a drawbridge stay two pieces")
+	var path := TrackPath.new(m.to_def("bridge"))
+	var bridges := 0
+	for p in path.pieces:
+		if p["bridge"]:
+			bridges += 1
+	check(bridges == 2, "the built road has two drawbridges (%d)" % bridges)
+	check(m.toggle_flag(k, "bridge") and not m.pieces[k].has("bridge"), "B takes the flag off")
+	check(m.undo() and m.pieces[k].get("bridge", false), "undo: the flag is back")
+
+
+func test_piece_mini() -> void:
+	var t := PieceTiles.new()
+	for kind in PieceTiles.KINDS:
+		var mini := PieceMini.build(t.pieces(kind), 1.0, PieceTiles.lead_out(kind))
+		var e := mini.extent()
+		var big := maxf(e.size.y, Vector2(e.size.x, e.size.z).length())
+		check(_mesh_triangles(mini) > 0, "%s: miniature has triangles" % kind)
+		check(e.position.x >= -0.51 and e.end.x <= 0.51 and e.position.y >= -0.51 and e.end.y <= 0.51 and e.position.z >= -0.51 and e.end.z <= 0.51, "%s: extent in the cube (%s)" % [kind, e])
+		check(big > 0.95 and big < 1.02, "%s: height or footprint diagonal fills the size (%.3f)" % [kind, big])
+		check(_collision_count(mini) == 0, "%s: no collision objects" % kind)
+		# real meshes (body scale, no yaw) inside a 1.02 cube; pillars may hang BASE m (scaled) below
+		var road: Node3D = mini.body.get_child(0)
+		var k: float = mini.body.scale.x
+		var cube := AABB(Vector3(-0.51, -0.51 - PieceMini.BASE * k, -0.51), Vector3(1.02, 1.02 + PieceMini.BASE * k, 1.02))
+		for mi in _mesh_nodes(road):
+			var a: AABB = Transform3D(Basis.from_scale(Vector3.ONE * k), road.position * k) * (mi.transform * mi.mesh.get_aabb())
+			check(cube.encloses(a.grow(-0.0005)), "%s: mesh %s inside the cube (%s)" % [kind, mi.name, a])
+		if kind == "loop":
+			check(e.size.y > 0.5, "loop is tall (%.3f)" % e.size.y)
+		if kind == "track" or kind == "bridge":
+			check(e.size.y < 0.25, "%s tile is flat (%.3f)" % [kind, e.size.y])
+		var y0 := mini.body.rotation.y
+		mini.spin(1.0, true)
+		check(near(absf(mini.body.rotation.y - y0), TAU / 4.0, 0.05), "%s: hover turn of a quarter (%.3f)" % [kind, mini.body.rotation.y - y0])
+		mini.spin(10.0, false)
+		check(absf(angle_difference(mini.body.rotation.y, mini.rest_yaw)) < 0.01, "%s: back at the rest angle" % kind)
+		mini.free()
+
+
+## An open path (a miniature) keeps its own end frames: no tangent, banking
+## or roll is taken across the gap from its last sample to its first, and it
+## ends at the end of its last piece.
+func test_open_path_ends() -> void:
+	var t := PieceTiles.new()
+	# straight-then-curve as on the track tile, the straight longer than the
+	# curve's bank run-in (BANK_RAMP): sample 0 is level unless banking wraps
+	var p := PieceMini.path_of([TrackEditorModel.straight(40.0), TrackEditorModel.curve("R", 90, 40)], 0.0)
+	var last: Dictionary = p.pieces[-1]
+	var end2: Vector2 = p._piece_pos(last, 1.0)[0]
+	check(p.forward[0].distance_to(Vector3(0, 0, -1)) < 0.01, "track: forward at the start along the lead straight (%s)" % p.forward[0])
+	# (one-sided: the chord of the last step on the r 40 curve, half a step's turn off)
+	check(p.forward[p.n - 1].distance_to(Vector3(1, 0, 0)) < 0.02, "track: forward at the end along the curve's end (%s)" % p.forward[p.n - 1])
+	check(absf(p.right[0].y) < 0.01 and p.up[0].y > 0.99, "track: the lead straight is not banked at the start (right %s)" % p.right[0])
+	check(Vector2(p.center[p.n - 1].x, p.center[p.n - 1].z).distance_to(end2) < 0.01, "track: the last sample at the curve's end (%s, %s)" % [p.center[p.n - 1], end2])
+	var b := PieceMini.path_of(t.pieces("bridge"), PieceTiles.lead_out("bridge"))
+	for i in [0, b.n - 1]:
+		check(b.up[i].y > 0.99 and b.forward[i].distance_to(Vector3(0, 0, -1)) < 0.01, "bridge: sample %d level and forward (up %s, fwd %s)" % [i, b.up[i], b.forward[i]])
+	var c := PieceMini.path_of(t.pieces("cork"), PieceTiles.lead_out("cork"))
+	for i in [0, c.n - 1]:
+		check(c.up[i].y > 0.99, "cork: sample %d upright (up %s)" % [i, c.up[i]])
+
+
+## The palette's column: which tile is where, the buttons in the tiles,
+## where a miniature stands on the dome (desktop projection: the scene check),
+## the side buttons and the size dropdowns.
+func test_piece_palette_layout() -> void:
+	var p := PiecePalette.new()
+	var r := Rect2(1700, 100, 200, 900)
+	p.place_in(r)
+	for kind in PieceTiles.KINDS:
+		var t := p.tile_rect(kind)
+		check(r.encloses(t) and t.size.x > 50.0 and is_equal_approx(t.size.x, t.size.y), "%s: a square in the bar (%s)" % [kind, t])
+		check(t.encloses(p.mini_rect(kind)) and p.mini_rect(kind).size.y > 0.5 * t.size.y, "%s: the miniature's part in the square (%s)" % [kind, p.mini_rect(kind)])
+		check(p.tile_at(p.mini_rect(kind).get_center()) == kind, "%s: tile_at of its miniature" % kind)
+		for b in p.buttons(kind):
+			var br := Rect2((b as Control).position + p.position, (b as Control).size)
+			check(t.encloses(br) and not br.intersects(p.mini_rect(kind)), "%s: button %s inside the tile, below the miniature" % [kind, br])
+			check(p.tile_at(br.get_center()) == "", "%s: over a button no tile (it is a control)" % kind)
+			check((b as Control).focus_mode == Control.FOCUS_NONE, "%s: button takes no focus" % kind)
+	check(p.buttons("track").is_empty() and p.buttons("loop").size() == 2 and p.buttons("cork").size() == 2 and p.buttons("bridge") == [p.bridge_menu],
+		"buttons: none / side + size / side + size / size")
+	check(p.covers(Vector2(1750, 500)), "the bar covers its rect")
+	check(not p.covers(Vector2(1690, 500)) and p.tile_at(Vector2(1690, 500)) == "", "nothing left of the bar")
+	check(p.tile_rect("track").position.y < p.tile_rect("loop").position.y and p.tile_rect("cork").position.y < p.tile_rect("bridge").position.y, "one column, top-down")
+	var cam := Camera3D.new()
+	var dome := Node3D.new()
+	dome.transform = Transform3D(Basis(Vector3.UP, 0.4), Vector3(1, 10, 2))
+	var v := EditorView.new(cam, dome, 2.0, 0.05, Vector2(3200, 2200))
+	p.setup(v)
+	check(dome.get_child_count() == 4, "four miniatures on the dome (%d)" % dome.get_child_count())
+	for kind in p.minis:
+		check(p.minis[kind].physics_interpolation_mode == Node.PHYSICS_INTERPOLATION_MODE_OFF, "%s: not interpolated" % kind)
+	var c := p.mini_rect("loop").get_center()
+	var spot := p.mini_spot("loop")
+	var want := (v.sphere_point(c) - dome.position).normalized()
+	check(near(spot.origin.distance_to(dome.position), 1.9, 0.01), "dome: 1.9 m from the centre (%.3f)" % spot.origin.distance_to(dome.position))
+	check((spot.origin - dome.position).normalized().dot(want) > 0.9999, "dome: along the tile's direction")
+	var sp := v.sphere_point(c)
+	var mp := PiecePalette.mini_point(dome.position, sp)
+	check(near(mp.distance_to(dome.position), 1.9, 0.01) and (mp - dome.position).normalized().dot(want) > 0.9999,
+		"pointer over a tile: the miniature's depth, same direction (%.3f)" % mp.distance_to(dome.position))
+	check(near(spot.origin.distance_to(mp), 0.0, 0.01), "pointer over a tile: at the miniature's origin")
+	for kind in PieceTiles.KINDS:
+		var mn: PieceMini = p.minis[kind]
+		var ex := mn.extent()
+		var f: Vector2 = p._fit[kind]
+		check(near(f.x, Vector2(ex.size.x, ex.size.z).length(), 0.001) and near(f.y, (ex.size.y + PieceMini.BASE * mn.body.scale.x) * cos(PiecePalette.TILT) + f.x * sin(PiecePalette.TILT), 0.001),
+			"%s: footprint and tilted height recorded (%s)" % [kind, f])
+		var mr := p.mini_rect(kind)
+		check(f.x * p._pixels(kind) <= mr.size.x + 0.01 and f.y * p._pixels(kind) <= mr.size.y + 0.01 and f.x * p._pixels(kind) > 0.4 * mr.size.x,
+			"%s: fills its part, within it (%.0f x %.0f px of %s)" % [kind, f.x * p._pixels(kind), f.y * p._pixels(kind), mr.size])
+	# the loop's size: only its miniature is rebuilt
+	var old: Node = p.minis["loop"]
+	var cork_old: Node = p.minis["cork"]
+	var i := PieceTiles.loop_sizes().find(20.0)
+	p.loop_menu.select(i)
+	p.loop_menu.item_selected.emit(i)
+	check(p.tiles.loop_r == 20.0, "loop dropdown 20 -> loop_r 20 (%.1f)" % p.tiles.loop_r)
+	check(p.minis["loop"] != old and p.minis["cork"] == cork_old and dome.get_child_count() == 4, "loop miniature rebuilt, the others kept, still four")
+	# the side buttons toggle and mirror the miniature
+	check(p.loop_side_btn.text == Lang.t("RIGHT"), "loop side button: right (%s)" % p.loop_side_btn.text)
+	old = p.minis["loop"]
+	p.loop_side_btn.pressed.emit()
+	check(p.tiles.loop_side == -1 and p.loop_side_btn.text == Lang.t("LEFT") and p.minis["loop"] != old, "loop side: left, miniature rebuilt")
+	p.cork_side_btn.pressed.emit()
+	check(p.tiles.cork_side == -1 and p.cork_side_btn.text == Lang.t("LEFT"), "corkscrew side: left")
+	p.cork_side_btn.pressed.emit()
+	check(p.tiles.cork_side == 1, "corkscrew side: right again")
+	var j := PieceTiles.bridge_sizes().find(90.0)
+	p.bridge_menu.select(j)
+	p.bridge_menu.item_selected.emit(j)
+	check(near(p.tiles.bridge_len, 90.0) and dome.get_child_count() == 4, "drawbridge dropdown 90 -> bridge_len 90")
+	p.free()
+	cam.free()
+	dome.free()
+
+
+func _collision_count(n: Node) -> int:
+	var count := 1 if n is CollisionObject3D else 0
+	for ch in n.get_children():
+		count += _collision_count(ch)
+	return count
+
+
+## Mesh instances (with a mesh) directly below n (the road's meshes sit one level down).
+func _mesh_nodes(n: Node) -> Array:
+	var out := []
+	for ch in n.get_children():
+		if ch is MeshInstance3D and ch.mesh != null:
+			out.append(ch)
+	return out
+
+
+## Triangles in the mesh instances below n.
+func _mesh_triangles(n: Node) -> int:
+	var count := 0
+	for ch in n.get_children():
+		if ch is MeshInstance3D and ch.mesh != null:
+			for s in ch.mesh.get_surface_count():
+				var arr: Array = ch.mesh.surface_get_arrays(s)
+				var idx: Variant = arr[Mesh.ARRAY_INDEX]
+				count += (idx.size() if idx != null else (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
+		count += _mesh_triangles(ch)
+	return count
+
+
 func test_before_the_line() -> void:
 	var l := LapTracker.new(4, 3, true)
 	check(not l.update(0) and l.laps_done == 0, "crossing the line after the start is no lap")
@@ -3363,3 +3908,1197 @@ func test_draw_drivers() -> void:
 		for w in who:
 			once[w] = true
 		check(who.size() == 8 and once.size() == 8, "8 different drivers")
+
+
+# --- driver figure motion ---------------------------------------------------------------
+
+func test_driver_ik() -> void:
+	var root := Vector3(0.2, 0.5, 0.9)
+	var pole := Vector3(0.6, 0.2, 0.7)
+	var target := Vector3(0.1, 0.4, 0.5)
+	var r := DriverMotion.two_bone(root, target, 0.3, 0.28, pole)
+	var mid: Vector3 = r[0]
+	var end: Vector3 = r[1]
+	check(end.distance_to(target) < 1e-4, "reachable: end on target")
+	check(near(mid.distance_to(root), 0.3), "upper bone length")
+	check(near(end.distance_to(mid), 0.28), "lower bone length")
+	var axis := (target - root).normalized()
+	var side := (mid - root) - axis * (mid - root).dot(axis)
+	check(side.dot(pole - root) > 0.0, "mid on the pole side")
+	var far := root + Vector3(0.0, 0.0, -2.0)
+	r = DriverMotion.two_bone(root, far, 0.3, 0.28, pole)
+	end = r[1]
+	check(end.distance_to(root) <= 0.58 + 1e-6, "unreachable: within reach")
+	check((end - root).normalized().distance_to((far - root).normalized()) < 1e-4, "unreachable: on the line")
+	check(near((r[0] as Vector3).distance_to(root), 0.3) and near(end.distance_to(r[0]), 0.28), "unreachable: lengths kept")
+
+
+func test_driver_grip() -> void:
+	var m := DriverMotion.new()
+	m.update(0.0, 1, 0.0)
+	check(near(m.grip_l, DriverMotion.HOME_L) and near(m.grip_r, DriverMotion.HOME_R), "hands at home")
+	check(m.off_l == 0.0 and m.off_r == 0.0, "both hands on")
+	var dt := 1.0 / 60.0
+	var ok_both := true
+	var ok_range := true
+	var worst := 0.0
+	var w := 0.0
+	for pass_target in [450.0, -450.0]:
+		var step := 1.0 if pass_target > w else -1.0
+		while absf(w - pass_target) > 0.5:
+			w += step
+			m.update(w, 1, dt)
+			if m.off_l > 0.0 and m.off_r > 0.0:
+				ok_both = false
+			for h in [[m.grip_l, DriverMotion.HOME_L], [m.grip_r, DriverMotion.HOME_R]]:
+				var dev := absf(rad_to_deg(angle_difference(deg_to_rad(h[1]), deg_to_rad(DriverMotion.world_deg(h[0], w)))))
+				worst = maxf(worst, dev)
+				if dev > DriverMotion.GRIP_RANGE_DEG + 1.0:
+					ok_range = false
+	check(ok_both, "never both hands off")
+	check(ok_range, "hands stay within GRIP_RANGE_DEG + 1 of home (worst %f)" % worst)
+	m.update(w + 300.0, 1, dt)
+	var t := 0.0
+	while t < 1.0:
+		m.update(w + 300.0, 1, dt)
+		t += dt
+	check(m.off_l == 0.0 and m.off_r == 0.0, "300 deg jump: both on within 1 s")
+
+
+func test_driver_shift() -> void:
+	var m := DriverMotion.new()
+	var dt := 1.0 / 90.0
+	m.update(0.0, 2, dt)
+	check(m.shift_phase() == -1.0, "first call only records the gear")
+	m.update(0.0, 3, dt)
+	check(m.shift_phase() >= 0.0 and m.shift_dir() == 1, "2 -> 3 starts an up-shift")
+	var left_on := true
+	var lifted := 0.0
+	var t := 0.0
+	while t < DriverMotion.SHIFT_TIME + 0.05:
+		m.update(10.0 * t, 3, dt)
+		left_on = left_on and m.off_l == 0.0
+		lifted = maxf(lifted, m.off_r)
+		t += dt
+	check(m.shift_phase() == -1.0 and m.off_r == 0.0, "shift over, right hand back on")
+	check(near(lifted, 1.0, 0.05), "right hand fully off at the lever")
+	check(left_on, "left hand holds during the shift")
+	m.update(0.0, 2, dt)
+	check(m.shift_dir() == -1, "3 -> 2 is a down-shift")
+	t = 0.0
+	while t < DriverMotion.SHIFT_TIME * 0.5:
+		m.update(0.0, 2, dt)
+		t += dt
+	m.update(0.0, 1, dt)
+	check(m.shift_phase() >= 0.0 and m.shift_dir() == -1, "second change mid-shift")
+	t = 0.0
+	while t < DriverMotion.SHIFT_TIME + 0.05:
+		m.update(0.0, 1, dt)
+		left_on = left_on and m.off_l == 0.0
+		t += dt
+	check(m.shift_phase() == -1.0 and m.off_r == 0.0, "second shift ends on the wheel")
+	check(left_on, "left hand holds during both shifts")
+	check(near(angle_difference(deg_to_rad(DriverMotion.world_deg(m.grip_r, 0.0)), deg_to_rad(DriverMotion.HOME_R)), 0.0, 1e-4), "right hand back home")
+
+
+func test_driver_pedals() -> void:
+	var p := {
+		"gas": [Vector3(0.15, 0.1, 0.3), Vector3(0.15, 0.05, 0.25)],
+		"brake": [Vector3(0.0, 0.1, 0.3), Vector3(0.0, 0.05, 0.25)],
+		"clutch": [Vector3(-0.15, 0.1, 0.3), Vector3(-0.15, 0.05, 0.25)],
+		"left_rest": Vector3(-0.3, 0.05, 0.4),
+	}
+	var f := DriverMotion.foot_targets(0.0, 0.0, 0.0, p)
+	check(f["right"].is_equal_approx(p["gas"][0]) and f["left"].is_equal_approx(p["left_rest"]), "rest: gas pedal and beside the clutch")
+	f = DriverMotion.foot_targets(1.0, 0.2, 0.0, p)
+	check(f["right"].is_equal_approx(p["gas"][1]), "full throttle")
+	f = DriverMotion.foot_targets(0.3, 0.5, 1.0, p)
+	check(f["right"].is_equal_approx(p["brake"][0].lerp(p["brake"][1], 0.5)), "brake pressed more: foot on the brake")
+	check(f["left"].is_equal_approx(p["clutch"][1]), "clutch pressed")
+
+
+## Drives a DriverMotion through frames of [wheel_deg, gear] at dt and measures
+## each hand from outside: its unwrapped deviation from home (summed per-frame
+## world angle changes), whether both hands were off at once, and the worst
+## "pop" of off (rate above 1 / 0.07 s) or of the world angle (beyond the
+## wheel's own change + 1200 deg/s of blend).
+## w0: the wheel angle of the call before the first frame (hands then near home).
+func _drive_hands(m: DriverMotion, w0: float, frames: Array, dt: float) -> Dictionary:
+	var res := {"both_off": false, "worst_dev": 0.0, "off_pop": 0.0, "angle_pop": 0.0}
+	var homes := [DriverMotion.HOME_L, DriverMotion.HOME_R]
+	var w := w0
+	var world := [DriverMotion.world_deg(m.grip_l, w), DriverMotion.world_deg(m.grip_r, w)]
+	var unwrapped := [homes[0] + rad_to_deg(angle_difference(deg_to_rad(homes[0]), deg_to_rad(world[0]))),
+		homes[1] + rad_to_deg(angle_difference(deg_to_rad(homes[1]), deg_to_rad(world[1])))]
+	var off := [m.off_l, m.off_r]
+	for f in frames:
+		var nw: float = f[0]
+		m.update(nw, f[1], dt)
+		var now_world := [DriverMotion.world_deg(m.grip_l, nw), DriverMotion.world_deg(m.grip_r, nw)]
+		var now_off := [m.off_l, m.off_r]
+		if m.off_l > 0.0 and m.off_r > 0.0:
+			res["both_off"] = true
+		for i in 2:
+			var step := rad_to_deg(angle_difference(deg_to_rad(world[i]), deg_to_rad(now_world[i])))
+			unwrapped[i] += step
+			res["worst_dev"] = maxf(res["worst_dev"], absf(unwrapped[i] - homes[i]))
+			res["off_pop"] = maxf(res["off_pop"], absf(now_off[i] - off[i]) - dt / 0.07)
+			res["angle_pop"] = maxf(res["angle_pop"], absf(step) - absf(nw - w) - 1200.0 * dt)
+		world = now_world
+		off = now_off
+		w = nw
+	return res
+
+
+## Frames of a wheel sweep from w0 through the given angles at rate deg/s.
+func _sweep(w0: float, points: Array, rate: float, dt: float, gear := 1) -> Array:
+	var frames := []
+	var w := w0
+	for p in points:
+		while absf(w - p) > 1e-6:
+			w = move_toward(w, p, rate * dt)
+			frames.append([w, gear])
+	return frames
+
+
+func test_driver_fast_wheel() -> void:
+	var dt := 1.0 / 90.0
+	for rate in [900.0, 1800.0]:
+		var m := DriverMotion.new()
+		m.update(0.0, 1, dt)
+		var r := _drive_hands(m, 0.0, _sweep(0.0, [450.0, -450.0, 450.0], rate, dt), dt)
+		check(not r["both_off"], "%d deg/s: never both hands off" % rate)
+		check(r["worst_dev"] <= DriverMotion.GRIP_RANGE_DEG + 1.0, "%d deg/s: unwrapped deviation within GRIP_RANGE_DEG + 1 (worst %f)" % [rate, r["worst_dev"]])
+		check(r["off_pop"] <= 1e-6 and r["angle_pop"] <= 1e-6, "%d deg/s: no pops (off %f, angle %f)" % [rate, r["off_pop"], r["angle_pop"]])
+	# One-frame jumps of 300 deg the long way round.
+	var j := DriverMotion.new()
+	j.update(0.0, 1, dt)
+	var frames := [[300.0, 1], [600.0, 1]]
+	for k in 90:
+		frames.append([600.0, 1])
+	var rj := _drive_hands(j, 0.0, frames, dt)
+	check(not rj["both_off"], "300 deg jumps: never both off")
+	check(j.off_l == 0.0 and j.off_r == 0.0, "300 deg jumps: both on after 1 s")
+
+
+func test_driver_shift_fast() -> void:
+	var dt := 1.0 / 90.0
+	var m := DriverMotion.new()
+	m.update(0.0, 1, dt)
+	var frames := _sweep(0.0, [450.0, -450.0], 900.0, dt)
+	for i in frames.size():
+		frames[i][1] = 1 if i < 9 else (2 if i < 45 else 3)
+	for i in 60:
+		frames.append([-450.0, 3])
+	var r := _drive_hands(m, 0.0, frames, dt)
+	check(not r["both_off"], "shift at 900 deg/s: never both off")
+	check(r["worst_dev"] <= DriverMotion.GRIP_RANGE_DEG + 1.0, "shift at 900 deg/s: hands within GRIP_RANGE_DEG + 1 (worst %f)" % r["worst_dev"])
+	check(r["off_pop"] <= 1e-6 and r["angle_pop"] <= 1e-6, "shift at 900 deg/s: no pops (off %f, angle %f)" % [r["off_pop"], r["angle_pop"]])
+	check(m.shift_phase() == -1.0 and m.off_l == 0.0 and m.off_r == 0.0, "shift at 900 deg/s: both on at the end")
+
+
+func test_driver_shift_blends() -> void:
+	var dt := 1.0 / 90.0
+	# Gear change while the right hand re-grips: its angle blends, no jump.
+	var m := DriverMotion.new()
+	m.update(0.0, 1, dt)
+	var w := 0.0
+	while m._lift_r < 0.0 and w < 400.0:
+		w += 2.0
+		m.update(w, 1, dt)
+	m.update(w + 2.0, 1, dt)
+	m.update(w + 4.0, 1, dt)
+	check(m.off_r > 0.0, "right hand re-gripping")
+	var r := _drive_hands(m, w + 4.0, _sweep(w + 4.0, [w + 60.0], 180.0, dt, 2), dt)
+	check(r["off_pop"] <= 1e-6 and r["angle_pop"] <= 1e-6, "gear change during a re-grip: no pops (off %f, angle %f)" % [r["off_pop"], r["angle_pop"]])
+	check(not r["both_off"], "gear change during a re-grip: never both off")
+	# A second change late in a shift: off_r does not jump.
+	m = DriverMotion.new()
+	m.update(0.0, 2, dt)
+	var frames := []
+	for i in 30:
+		frames.append([0.0, 3 if i < 28 else 4])
+	for i in 60:
+		frames.append([0.0, 4])
+	r = _drive_hands(m, 0.0, frames, dt)
+	check(r["off_pop"] <= 1e-6, "second change late in a shift: no jump of off_r (%f)" % r["off_pop"])
+	check(m.shift_phase() == -1.0 and m.off_r == 0.0, "second late change ends on the wheel")
+	# A shift starting while the left hand is lifted: no drop of off_l.
+	m = DriverMotion.new()
+	m.update(0.0, 1, dt)
+	w = 0.0
+	while m._lift_l < 0.0 and w < 400.0:
+		w += 2.0
+		m.update(w, 1, dt)
+	m.update(w, 1, dt)
+	m.update(w, 1, dt)
+	check(m.off_l > 0.0, "left hand re-gripping")
+	frames = []
+	for i in 90:
+		frames.append([w, 2])
+	r = _drive_hands(m, w, frames, dt)
+	check(r["off_pop"] <= 1e-6, "shift while the left hand is lifted: no drop (%f)" % r["off_pop"])
+	check(not r["both_off"], "shift while the left hand is lifted: never both off")
+	check(m.shift_phase() == -1.0 and m.off_l == 0.0 and m.off_r == 0.0, "shift while lifted ends with both on")
+
+
+func test_driver_hand_state() -> void:
+	var dt := 1.0 / 90.0
+	var m := DriverMotion.new()
+	m.update(0.0, 1, dt)
+	var ok_bound := true
+	var ok_match := true
+	var frames := _sweep(0.0, [450.0, -450.0], 1800.0, dt)
+	frames.append_array([[-150.0, 1], [150.0, 1], [450.0, 1]])
+	for k in 90:
+		frames.append([450.0, 2 if k > 30 else 1])
+	for f in frames:
+		m.update(f[0], f[1], dt)
+		for h in [[m.dev_l, m.grip_l, DriverMotion.HOME_L], [m.dev_r, m.grip_r, DriverMotion.HOME_R]]:
+			if absf(h[0]) > DriverMotion.GRIP_RANGE_DEG + 1e-6:
+				ok_bound = false
+			var want := fposmod(h[2] + h[0], 360.0)
+			if absf(angle_difference(deg_to_rad(want), deg_to_rad(DriverMotion.world_deg(h[1], f[0])))) > 1e-4:
+				ok_match = false
+	check(ok_bound, "dev_l / dev_r stay within GRIP_RANGE_DEG (sweeps and 300 deg jumps)")
+	check(ok_match, "dev_l / dev_r match the hands' world angles")
+
+
+## True if a hand is in its standard grip in the wheel frame (grip angle ==
+## home; in the thumb grip too, which only opens the hand).
+func _in_standard_grip(grip: float, home: float) -> bool:
+	return absf(angle_difference(deg_to_rad(grip), deg_to_rad(home))) < 1e-4
+
+
+func test_driver_grip_range() -> void:
+	# Within -135..+135 deg both hands keep the standard grip (turning with the
+	# wheel), never re-grip; the lower hand may be in the thumb grip.
+	var dt := 1.0 / 90.0
+	var range_deg := DriverMotion.GRIP_RANGE_DEG
+	for rate in [60.0, 900.0]:
+		for peak in [range_deg, -range_deg]:
+			var m := DriverMotion.new()
+			m.update(0.0, 1, dt)
+			var ok_on := true
+			var ok_std := true
+			var at_peak := []
+			for f in _sweep(0.0, [peak, 0.0], rate, dt):
+				m.update(f[0], 1, dt)
+				ok_on = ok_on and m.off_l == 0.0 and m.off_r == 0.0
+				ok_std = ok_std and _in_standard_grip(m.grip_l, DriverMotion.HOME_L) and _in_standard_grip(m.grip_r, DriverMotion.HOME_R)
+				if is_equal_approx(f[0], peak):
+					at_peak = [m.thumb_l, m.thumb_r]
+			check(ok_on, "0 -> %.0f -> 0 at %.0f deg/s: no re-grip" % [peak, rate])
+			check(ok_std, "0 -> %.0f -> 0 at %.0f deg/s: hands in the standard grip (grip == home)" % [peak, rate])
+			var lower := 1 if peak > 0.0 else 0
+			check(at_peak.size() == 2 and near(at_peak[lower], 1.0) and at_peak[1 - lower] == 0.0, "at %.0f deg the lower hand is in the thumb grip, the upper not (%s)" % [peak, at_peak])
+			check(m.thumb_l == 0.0 and m.thumb_r == 0.0, "back at 0 deg (%.0f deg/s): both hands closed" % rate)
+	# Out to 450 deg and back: hand over hand, at the end the standard grip.
+	for rate in [60.0, 900.0]:
+		for peak in [450.0, -450.0]:
+			var m := DriverMotion.new()
+			m.update(0.0, 1, dt)
+			var frames := _sweep(0.0, [peak, 0.0], rate, dt)
+			for k in 90:
+				frames.append([0.0, 1])
+			var r := _drive_hands(m, 0.0, frames, dt)
+			check(not r["both_off"], "0 -> %.0f -> 0 at %.0f deg/s: never both off" % [peak, rate])
+			check(r["worst_dev"] <= range_deg + 1.0, "0 -> %.0f -> 0 at %.0f deg/s: deviation within GRIP_RANGE_DEG + 1 (worst %f)" % [peak, rate, r["worst_dev"]])
+			check(r["off_pop"] <= 1e-6 and r["angle_pop"] <= 1e-6, "0 -> %.0f -> 0 at %.0f deg/s: no pops (off %f, angle %f)" % [peak, rate, r["off_pop"], r["angle_pop"]])
+			check(m.off_l == 0.0 and m.off_r == 0.0 and near(m.grip_l, DriverMotion.HOME_L) and near(m.grip_r, DriverMotion.HOME_R), "0 -> %.0f -> 0 at %.0f deg/s: both back in the standard grip" % [peak, rate])
+	# Coming back into the range the hands are standard again (after the re-grips).
+	var m2 := DriverMotion.new()
+	m2.update(0.0, 1, dt)
+	var ok_back := true
+	for f in _sweep(0.0, [400.0, 100.0], 120.0, dt):
+		m2.update(f[0], 1, dt)
+	for k in 90:
+		m2.update(100.0 - k * 0.3, 1, dt)
+	for f in _sweep(100.0 - 89 * 0.3, [-100.0, 0.0], 120.0, dt):
+		m2.update(f[0], 1, dt)
+		ok_back = ok_back and m2.off_l == 0.0 and m2.off_r == 0.0 and _in_standard_grip(m2.grip_l, DriverMotion.HOME_L) and _in_standard_grip(m2.grip_r, DriverMotion.HOME_R)
+	check(ok_back, "back inside the range after a big turn: standard grip, no more re-grips")
+	# Shifts inside and outside the range end in the standard grip at 0 deg.
+	for at in [100.0, -120.0, 300.0]:
+		var m := DriverMotion.new()
+		m.update(0.0, 1, dt)
+		var frames := _sweep(0.0, [at], 300.0, dt)
+		for k in 60:
+			frames.append([at, 2])
+		frames.append_array(_sweep(at, [0.0], 300.0, dt, 2))
+		for k in 90:
+			frames.append([0.0, 2])
+		var r := _drive_hands(m, 0.0, frames, dt)
+		if absf(at) <= range_deg:
+			var s := DriverMotion.new()
+			s.update(0.0, 1, dt)
+			for f in _sweep(0.0, [at], 300.0, dt):
+				s.update(f[0], 1, dt)
+			for k in 90:
+				s.update(at, 2, dt)
+			check(s.shift_phase() == -1.0 and s.off_r == 0.0 and _in_standard_grip(s.grip_r, DriverMotion.HOME_R) and near(s.grip_l, DriverMotion.HOME_L), "shift at %.0f deg: right hand back in the standard grip" % at)
+		check(not r["both_off"] and r["worst_dev"] <= range_deg + 1.0, "shift at %.0f deg: never both off, deviation bound (%f)" % [at, r["worst_dev"]])
+		check(r["off_pop"] <= 1e-6 and r["angle_pop"] <= 1e-6, "shift at %.0f deg: no pops (off %f, angle %f)" % [at, r["off_pop"], r["angle_pop"]])
+		check(m.shift_phase() == -1.0 and m.off_r == 0.0 and near(m.grip_l, DriverMotion.HOME_L) and near(m.grip_r, DriverMotion.HOME_R), "shift at %.0f deg: both in the standard grip at the end" % at)
+
+
+## Lift starts (a hand leaving the rim) since the off values prev [l, r].
+func _lift_starts(m: DriverMotion, prev: Array) -> int:
+	return (1 if prev[0] == 0.0 and m.off_l > 0.0 else 0) + (1 if prev[1] == 0.0 and m.off_r > 0.0 else 0)
+
+
+## A DriverMotion turned from 0 to wheel angle w at 300 deg/s (gear 1).
+func _motion_at(w: float, dt: float) -> DriverMotion:
+	var m := DriverMotion.new()
+	m.update(0.0, 1, dt)
+	for f in _sweep(0.0, [w], 300.0, dt):
+		m.update(f[0], 1, dt)
+	return m
+
+
+func test_driver_grip_hysteresis() -> void:
+	var dt := 1.0 / 90.0
+	var lim := DriverMotion.GRIP_RANGE_DEG
+	check(DriverMotion.GRIP_BACK_DEG < lim, "the standard grip is taken again only well inside the range (hysteresis)")
+	# Resting on the range limit with noise: the hands go hand over hand once,
+	# then keep still (no re-grip flicker).
+	for base in [lim, -lim]:
+		for amp in [0.3, 3.0]:
+			var m := _motion_at(base, dt)
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 7
+			var prev := [m.off_l, m.off_r]
+			var early := 0
+			var late := 0
+			for k in 270:
+				m.update(base + rng.randf_range(-amp, amp), 1, dt)
+				if k < 90:
+					early += _lift_starts(m, prev)
+				else:
+					late += _lift_starts(m, prev)
+				prev = [m.off_l, m.off_r]
+			check(early <= 2 and late == 0, "wheel at %.0f +- %.1f for 3 s: at most one re-grip per hand, then none (%d, then %d)" % [base, amp, early, late])
+	# Slow swing across the limit (130..140 at 1 Hz): no re-grip flicker.
+	var sw := _motion_at(lim, dt)
+	var sprev := [0.0, 0.0]
+	var swings := 0
+	for k in 540:
+		sw.update(lim + 5.0 * sin(k * dt * TAU), 1, dt)
+		swings += _lift_starts(sw, sprev)
+		sprev = [sw.off_l, sw.off_r]
+	check(swings <= 2, "wheel swinging 130..140 for 6 s: at most one re-grip per hand (%d)" % swings)
+	# A gear change while the wheel rests on the limit with noise: the hand is
+	# soon on its way to the lever, and the shift ends.
+	for amp in [0.3, 3.0]:
+		var m := _motion_at(lim, dt)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 3
+		var started := -1.0
+		var t := 0.0
+		for k in 180:
+			m.update(lim + rng.randf_range(-amp, amp), 1 if k < 5 else 2, dt)
+			if k >= 5:
+				t += dt
+				if started < 0.0 and m.shift_phase() > 0.0:
+					started = t
+		check(started >= 0.0 and started <= 0.6, "gear change at %.0f +- %.1f: shift starts within 0.6 s (%.2f s)" % [lim, amp, started])
+		check(m.shift_phase() == -1.0 and m.off_l == 0.0 and m.off_r == 0.0, "gear change at %.0f +- %.1f: shift over, both hands on" % [lim, amp])
+	# One frame of 45..90 deg (a hitch) from inside to past the limit: the
+	# holding hands do not jump round the rim.
+	for c in [[130.0, 60.0], [-130.0, -60.0], [130.0, 45.0], [120.0, 90.0], [-100.0, -90.0]]:
+		var m := _motion_at(c[0], dt)
+		var frames := [[c[0] + c[1], 1]]
+		for k in 90:
+			frames.append([c[0] + c[1], 1])
+		var r := _drive_hands(m, c[0], frames, dt)
+		check(not r["both_off"] and r["angle_pop"] <= 1e-6, "one frame %.0f -> %.0f: no jump of the hands (angle %f)" % [c[0], c[0] + c[1], r["angle_pop"]])
+	# A shift while the wheel goes to the limit and rests there with noise,
+	# or comes back from far round: the right hand lands where it is, no snap.
+	for c in [[120.0, lim, 0.5], [120.0, lim, 3.0], [-120.0, -lim, 0.5], [200.0, 100.0, 0.0], [-200.0, -100.0, 0.0]]:
+		var m := _motion_at(c[0], dt)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 5
+		var frames := []
+		for f in _sweep(c[0], [c[1]], 900.0, dt, 2):
+			frames.append(f)
+		for k in 120:
+			frames.append([c[1] + rng.randf_range(-c[2], c[2]), 2])
+		var r := _drive_hands(m, c[0], frames, dt)
+		check(not r["both_off"] and r["angle_pop"] <= 1e-6, "shift at %.0f, wheel to %.0f +- %.1f: no snap of the right hand (angle %f)" % [c[0], c[1], c[2], r["angle_pop"]])
+	# The wheel crosses the limit late in a shift (the hand nearly back on the
+	# rim): it lands where it is, no snap to the other side's landing point.
+	for c in [[134.5, 135.5], [135.5, 134.5], [-134.5, -135.5], [100.0, 140.0]]:
+		for late in [0.8, 0.9, 0.97]:
+			var m := _motion_at(c[0], dt)
+			for k in 30:
+				m.update(c[0], 1, dt)
+			var k := 0
+			while m.shift_phase() < late and k < 200:
+				m.update(c[0], 2, dt)
+				k += 1
+			var frames := [[c[1], 2]]
+			for j in 60:
+				frames.append([c[1], 2])
+			var r := _drive_hands(m, c[0], frames, dt)
+			check(k < 200 and not r["both_off"] and r["angle_pop"] <= 1e-6, "shift at %.1f, wheel %.1f at phase %.2f: no snap of the right hand (angle %f)" % [c[0], c[1], late, r["angle_pop"]])
+	# A shift while the wheel turns on (the right hand re-grips within reach
+	# of the lever first, the left one comes near its old landing point).
+	for c in [[73.0, 108.0, 234.0], [-60.0, -110.0, 234.0], [70.0, 130.0, 400.0]]:
+		var m := _motion_at(c[0], dt)
+		var frames := [[c[0], 2]]
+		frames.append_array(_sweep(c[0], [c[1]], c[2], dt, 2))
+		for k in 90:
+			frames.append([c[1], 2])
+		var r := _drive_hands(m, c[0], frames, dt)
+		check(not r["both_off"] and r["angle_pop"] <= 1e-6, "shift while turning %.0f -> %.0f: no jump of the hands (angle %f)" % [c[0], c[1], r["angle_pop"]])
+
+
+## Re-grips started by DriverMotion m since its lift timers were prev
+## ([left, right]; a timer that restarts counts too).
+func _new_lifts(m: DriverMotion, prev: Array) -> int:
+	var n := 0
+	for i in 2:
+		var now: float = m._lift_l if i == 0 else m._lift_r
+		if now >= 0.0 and (prev[i] < 0.0 or now < prev[i]):
+			n += 1
+	return n
+
+
+func test_driver_shift_after_flick() -> void:
+	# A gear change in the first frame of a fast flick across the wheel, then
+	# the wheel held: the hand goes to the lever within 1 s, the shift ends,
+	# and the right hand does not re-grip over and over (the lever point may be
+	# blocked by the left hand when the flick ends).
+	var cases := [[-125.0, 125.0], [125.0, -125.0], [-135.0, 120.0], [-113.0, 115.0], [120.0, -100.0], [-100.0, 130.0], [-125.0, 90.0], [125.0, -70.0]]
+	for fps in [30.0, 45.0, 60.0, 72.0, 90.0, 144.0]:
+		var dt: float = 1.0 / fps
+		for c in cases:
+			for step in [40.0, 50.0, 60.0, 70.0, 80.0, 90.0]:
+				var m := _motion_at(c[0], dt)
+				for k in 60:
+					m.update(c[0], 1, dt)
+				var w: float = c[0]
+				var t := 0.0
+				var started := -1.0
+				var both := false
+				var lifts := 0
+				var prev := [m._lift_l, m._lift_r]
+				while t < 3.0:
+					w = move_toward(w, c[1], step)
+					m.update(w, 2, dt)
+					t += dt
+					if started < 0.0 and m.shift_phase() > 0.0:
+						started = t
+					both = both or (m.off_l > 0.0 and m.off_r > 0.0)
+					lifts += _new_lifts(m, prev)
+					prev = [m._lift_l, m._lift_r]
+				var at := "%.0f -> %.0f at %.0f deg/frame, %.0f fps" % [c[0], c[1], step, fps]
+				check(started >= 0.0 and started <= 1.0, "gear change on a flick %s: shift starts within 1 s (%.2f s)" % [at, started])
+				check(m.shift_phase() == -1.0 and not both, "gear change on a flick %s: shift over, never both hands off" % at)
+				check(lifts <= 4, "gear change on a flick %s: no re-grip loop (%d re-grips)" % [at, lifts])
+
+
+## DriverMotion fuzz at frame time dt for secs: random driving (fast turns,
+## holds, noise on the range limits, one-frame steps of 45..90 deg, driving
+## inside the range, fast flicks across the wheel with a gear change in their
+## first frame) with gear changes. Returns the first failure of each kind:
+## "both_off", "rim_jump" (a hand on the rim moved more than the wheel),
+## "not_settled" (not in the standard grip after resting inside the range),
+## "regrip_inside" (a re-grip while driving inside the range without a gear
+## change, starting from the standard grip), "shift_late", "regrip_loop"
+## (more than 6 re-grips while the wheel stays within 10 deg).
+func _grip_fuzz(seed: int, dt: float, secs: float) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var lim := DriverMotion.GRIP_RANGE_DEG
+	var m := DriverMotion.new()
+	var w := 0.0
+	var gear := 1
+	m.update(w, gear, dt)
+	var res := {}
+	var mode := 0
+	var mode_t := 0.0
+	var vel := 0.0
+	var target := 0.0
+	var amp := 0.0
+	var world := [DriverMotion.world_deg(m.grip_l, w), DriverMotion.world_deg(m.grip_r, w)]
+	var off := [0.0, 0.0]
+	var rest := 0.0
+	var since_gear := 99.0
+	var clean := true
+	var pending := -1.0
+	var flick := 0.0
+	var flick_gear := false
+	var still_w := w
+	var still_lifts := 0
+	var lift_t := [m._lift_l, m._lift_r]
+	var t := 0.0
+	while t < secs:
+		mode_t -= dt
+		if mode_t <= 0.0:
+			mode = rng.randi() % 6
+			mode_t = rng.randf_range(0.3, 2.5)
+			vel = rng.randf_range(-1800.0, 1800.0)
+			target = [rng.randf_range(-lim, lim), rng.randf_range(-500.0, 500.0), lim, -lim][rng.randi() % 4]
+			amp = [0.3, 0.5, 3.0][rng.randi() % 3]
+			if mode == 5:
+				# To a point well round, rest there, then a flick across the
+				# wheel at 40..90 deg per frame (a gear change in its first
+				# frame), then held.
+				mode_t = 3.0
+				flick = rng.randf_range(40.0, 90.0)
+				amp = rng.randf_range(90.0, lim) * (1.0 if rng.randf() < 0.5 else -1.0)
+				target = rng.randf_range(70.0, lim) * -signf(amp)
+		var nw := w
+		match mode:
+			0:
+				nw = clampf(w + vel * dt, -700.0, 700.0)
+			1:
+				nw = move_toward(w, target, absf(vel) * dt)
+			2:
+				# Noise on a range limit (reached at most 90 deg per frame).
+				var side := lim if target >= 0.0 else -lim
+				nw = move_toward(w, side + rng.randf_range(-amp, amp), 90.0)
+			3:
+				if rng.randf() < 0.08:
+					nw = w + rng.randf_range(45.0, 90.0) * (1.0 if rng.randf() < 0.5 else -1.0)
+			4:
+				# Driving inside the range, bouncing off its limits.
+				if absf(w) > lim:
+					nw = move_toward(w, 0.0, 1800.0 * dt)
+				else:
+					nw = w + vel * dt
+					if absf(nw) > lim:
+						vel = -vel
+						nw = clampf(nw, -lim, lim)
+			5:
+				if mode_t > 2.2:
+					nw = move_toward(w, amp, 600.0 * dt)
+				else:
+					flick_gear = flick_gear or mode_t + dt > 2.2
+					nw = move_toward(w, target, flick)
+		var g := gear
+		if rng.randf() < 0.4 * dt or flick_gear:
+			g = clampi(gear + (1 if rng.randf() < 0.5 else -1), 1, 5)
+			if g == gear:
+				g = gear + (1 if gear < 5 else -1)
+			flick_gear = false
+		var dw := nw - w
+		m.update(nw, g, dt)
+		t += dt
+		if g != gear:
+			since_gear = 0.0
+			clean = false
+			if pending < 0.0 and m.shift_phase() <= 0.0:
+				pending = 0.0
+		else:
+			since_gear += dt
+		gear = g
+		w = nw
+		var now_world := [DriverMotion.world_deg(m.grip_l, w), DriverMotion.world_deg(m.grip_r, w)]
+		var now_off := [m.off_l, m.off_r]
+		var at := "seed %d dt 1/%.0f t %.2f wheel %.1f" % [seed, 1.0 / dt, t, w]
+		if m.off_l > 0.0 and m.off_r > 0.0 and not res.has("both_off"):
+			res["both_off"] = at
+		for i in 2:
+			var step := absf(rad_to_deg(angle_difference(deg_to_rad(world[i]), deg_to_rad(now_world[i]))))
+			# On the rim: at most the wheel's turn (+ the snap); nearly on: + blend.
+			var bound := INF
+			if off[i] == 0.0 and now_off[i] == 0.0:
+				bound = absf(dw) + 1.0
+			elif maxf(off[i], now_off[i]) <= 0.1:
+				bound = absf(dw) + 1200.0 * dt
+			if step > bound and not res.has("rim_jump"):
+				res["rim_jump"] = "%s hand %d step %.1f dw %.1f" % [at, i, step, dw]
+		world = now_world
+		off = now_off
+		var standard := m.off_l == 0.0 and m.off_r == 0.0 and _in_standard_grip(m.grip_l, DriverMotion.HOME_L) and _in_standard_grip(m.grip_r, DriverMotion.HOME_R)
+		# Resting inside the range (back inside the hysteresis) with no gear change.
+		if absf(w) <= DriverMotion.GRIP_BACK_DEG - 1.0 and absf(dw) <= 400.0 * dt:
+			rest += dt
+		else:
+			rest = 0.0
+		if rest > 2.5 and since_gear > 2.5 and not standard and not res.has("not_settled"):
+			res["not_settled"] = "%s dev %.1f %.1f" % [at, m.dev_l, m.dev_r]
+		# From the standard grip, driving inside the range: never a re-grip.
+		if absf(w) > lim:
+			clean = false
+		elif clean and not standard and not res.has("regrip_inside"):
+			res["regrip_inside"] = "%s off %.2f %.2f" % [at, m.off_l, m.off_r]
+		elif not clean and standard and m.shift_phase() < 0.0 and since_gear > 0.0:
+			clean = true
+		# Re-grips while the wheel stays where it is: a few, not a loop.
+		if absf(w - still_w) > 10.0:
+			still_w = w
+			still_lifts = 0
+		still_lifts += _new_lifts(m, lift_t)
+		lift_t = [m._lift_l, m._lift_r]
+		if still_lifts > 6 and not res.has("regrip_loop"):
+			res["regrip_loop"] = "%s dev %.1f %.1f" % [at, m.dev_l, m.dev_r]
+		if pending >= 0.0:
+			pending += dt
+			if m.shift_phase() > 0.0:
+				pending = -1.0
+			elif pending > 1.0 and not res.has("shift_late"):
+				res["shift_late"] = at
+	return res
+
+
+func test_driver_grip_fuzz() -> void:
+	# Cheap DriverMotion-only fuzz: several seeds and frame rates.
+	var fails := {}
+	for dt in [1.0 / 30.0, 1.0 / 45.0, 1.0 / 72.0, 1.0 / 90.0, 1.0 / 144.0]:
+		for seed in 6:
+			var r := _grip_fuzz(seed + 1, dt, 20.0)
+			for k in r:
+				if not fails.has(k):
+					fails[k] = [0, r[k]]
+				fails[k][0] += 1
+	for k in ["both_off", "rim_jump", "not_settled", "regrip_inside", "shift_late", "regrip_loop"]:
+		check(not fails.has(k), "grip fuzz %s: %s" % [k, str(fails.get(k, "none"))])
+
+
+func test_driver_lever() -> void:
+	check(DriverMotion.lever_push(0.0) == 0.0 and DriverMotion.lever_push(DriverMotion.SHIFT_REACH) == 0.0, "lever at rest while the hand reaches")
+	check(near(DriverMotion.lever_push(0.5), 1.0) and DriverMotion.lever_push(1.0 - DriverMotion.SHIFT_REACH) == 0.0 and DriverMotion.lever_push(1.0) == 0.0, "lever pushed in the middle, back at rest")
+	check(DriverMotion.lever_push(-1.0) == 0.0, "no shift: lever at rest")
+	# Changes at every point of a shift: the lever never jumps.
+	var dt := 1.0 / 90.0
+	for at in range(1, 33, 3):
+		var m := DriverMotion.new()
+		m.update(0.0, 2, dt)
+		var gear := 3
+		var last := 0.0
+		var worst := 0.0
+		var pushes := 0
+		var pushed := false
+		for i in 120:
+			if i == at:
+				gear = 2
+			m.update(0.0, gear, dt)
+			var lever := DriverMotion.lever_push(m.shift_phase()) * m.shift_dir()
+			worst = maxf(worst, absf(lever - last))
+			if absf(lever) > 0.9 and not pushed:
+				pushes += 1
+			pushed = absf(lever) > 0.9
+			last = lever
+		check(worst <= dt * 20.0, "change at frame %d: lever does not jump (%f)" % [at, worst])
+		check(pushes == 2, "change at frame %d: two pushes (%d)" % [at, pushes])
+		check(m.shift_phase() == -1.0 and m.off_r == 0.0, "change at frame %d: ends on the wheel" % at)
+
+
+func test_driver_feet() -> void:
+	var p := {
+		"gas": [Vector3(0.15, 0.1, 0.3), Vector3(0.15, 0.05, 0.25)],
+		"brake": [Vector3(0.0, 0.1, 0.3), Vector3(0.0, 0.05, 0.25)],
+		"clutch": [Vector3(-0.15, 0.1, 0.3), Vector3(-0.15, 0.05, 0.25)],
+		"left_rest": Vector3(-0.3, 0.05, 0.4),
+	}
+	var m := DriverMotion.new()
+	var dt := 1.0 / 90.0
+	var f := m.update_feet(0.0, 0.0, 0.0, dt, p)
+	check(f["right"].is_equal_approx(p["gas"][0]), "first call: foot on the gas at once")
+	var t := 0.0
+	var last: Vector3 = f["right"]
+	var worst := 0.0
+	var arrived := -1.0
+	while t < 0.4:
+		f = m.update_feet(0.0, 1.0, 0.0, dt, p)
+		t += dt
+		worst = maxf(worst, (f["right"] as Vector3).distance_to(last))
+		last = f["right"]
+		if arrived < 0.0 and last.is_equal_approx(p["brake"][1]):
+			arrived = t
+	check(arrived > 0.06 and arrived < DriverMotion.FOOT_MOVE_TIME + 0.03, "foot moves across in about FOOT_MOVE_TIME (%f s)" % arrived)
+	check(worst < 0.15 * dt / 0.06, "no jump on the way (%f)" % worst)
+	check(f["left"].is_equal_approx(p["left_rest"]), "left foot rests")
+	var s := DriverMotion.foot_targets(0.0, 1.0, 0.0, p)
+	check(s["right"].is_equal_approx(p["brake"][1]), "static foot_targets kept")
+
+
+func test_cockpit_parts() -> void:
+	var car := CarModel.new().build(Color.RED, false)
+	check(car.steering_pivot != null and car.steering_rot != null, "steering wheel in a non-cockpit model")
+	for k in ["gas", "brake", "clutch"]:
+		var pr: Array = car.pedals[k]
+		check(pr[1].y < pr[0].y and pr[1].z < pr[0].z, "%s pressed lower and further forward" % k)
+	check(car.pedals["gas"][0].x > car.pedals["brake"][0].x and car.pedals["brake"][0].x > car.pedals["clutch"][0].x, "gas right of brake right of clutch")
+	var knob := car.lever_grip(0.5, 1)
+	check(knob.x > 0.25 and knob.y > 0.06, "lever right of the seat and above the cushion (%s)" % knob)
+	check(car.lever_grip(0.0, 1).is_equal_approx(car.lever_grip(1.0, -1)) and car.lever_grip(0.1, 1).is_equal_approx(car.lever_grip(0.1, -1)), "lever at rest outside the push")
+	check(car.lever_grip(0.5, 1).z < car.lever_grip(0.5, -1).z, "up-shift pushes forward")
+	var centre := car.steering_pivot.position
+	check(car.wheel_rim_point(180.0, 0.0).x < centre.x, "9 o'clock left of the centre")
+	check(car.wheel_rim_point(0.0, 0.0).x > centre.x, "3 o'clock right of the centre")
+	check(near(car.wheel_rim_point(180.0, 90.0).distance_to(centre), 0.15, 1e-4), "rim 0.15 m from the centre")
+	# A point fixed on the rim moves with the turned wheel node.
+	for wd in [0.0, 37.0, -90.0, 200.0]:
+		car.set_steering_wheel_deg(wd)
+		var local := Vector3(cos(deg_to_rad(123.0)), sin(deg_to_rad(123.0)), 0.0) * 0.15
+		var via_node: Vector3 = car.steering_pivot.transform * car.steering_rot.transform * local
+		check(via_node.is_equal_approx(car.wheel_rim_point(123.0, wd)), "rim point follows the node at %f" % wd)
+	# Reach for an adult of about 1.8 m.
+	var arm := DriverFigure.UPPER_ARM + DriverFigure.FOREARM
+	for side in [[CarModel.SHOULDER_L, 180.0], [CarModel.SHOULDER_R, 0.0]]:
+		for a in [side[1] - 90.0, side[1], side[1] + 90.0]:
+			check(side[0].distance_to(car.wheel_rim_point(a, 0.0)) < arm, "rim point %f within arm reach" % a)
+	check(CarModel.SHOULDER_R.distance_to(car.lever_grip(0.5, 1)) < arm and CarModel.SHOULDER_R.distance_to(car.lever_grip(0.5, -1)) < arm, "lever within arm reach")
+	var leg := DriverFigure.THIGH + DriverFigure.SHIN
+	for hip in [CarModel.HIP_L, CarModel.HIP_R]:
+		for k in ["gas", "brake", "clutch"]:
+			for i in 2:
+				check(hip.distance_to(car.pedals[k][i]) < leg, "%s within leg reach" % k)
+		check(hip.distance_to(car.pedals["left_rest"]) < leg, "left rest within leg reach")
+	car.set_pedals(1.0, 0.0, 0.0)
+	check(car.pedals["gas"][1].y < car.pedals["gas"][0].y, "pedals after set_pedals")
+	# A fully pressed pad stays 0.04 m clear of the firewall's back face.
+	var firewall_back := CarModel.pillar_foot_z() + CarModel.FIREWALL_T * 0.5
+	car.set_pedals(1.0, 1.0, 1.0)
+	for k in ["gas", "brake", "clutch"]:
+		var pad := (car.get_node("Pedal_" + k) as Node3D).transform * Transform3D(Basis.IDENTITY, Vector3(0, CarModel.PEDAL_ARM, 0))
+		var min_z := INF
+		for i in 8:
+			var c := Vector3(0.045 if i & 1 else -0.045, 0.06 if i & 2 else -0.06, 0.01 if i & 4 else -0.01)
+			min_z = minf(min_z, (pad * c).z)
+		check(min_z > firewall_back + 0.04, "%s pad pressed clears the firewall (z %f)" % [k, min_z])
+	car.free()
+
+
+func test_closed_footwell() -> void:
+	# The footwell reaches forward to the A-pillar feet and is closed: the
+	# cover meets the walls, the firewall and the cowl without a gap.
+	var boxes := {}
+	for b: Dictionary in CarModel.footwell_boxes():
+		boxes[b["name"]] = _box_mi(b["pos"], b["size"], b["basis"])
+	var fw: MeshInstance3D = boxes["firewall"]
+	var cover: MeshInstance3D = boxes["cover"]
+	var foot := CarModel.pillar_foot_z()
+	check(near(fw.position.z, foot, 1e-6), "firewall below the A-pillar feet")
+	for side in ["wall left", "wall right"]:
+		var w: MeshInstance3D = boxes[side]
+		var front: float = w.position.z - (w.mesh as BoxMesh).size.z * 0.5
+		check(near(front, foot - CarModel.FIREWALL_T * 0.5, 1e-6), "%s reaches the firewall's front face" % side)
+	# Seams: points just inside the cover's underside / ends lie in both boxes.
+	var csz: Vector3 = (cover.mesh as BoxMesh).size
+	# Along each side the cover's underside runs in the wall (at the very back,
+	# where it rises above the wall's top, in the cowl); its front end face
+	# lies in the firewall and its back end face in the cowl, all across.
+	var seam_ok := {"walls": true, "firewall": true, "cowl": true}
+	for k in 41:
+		var s := lerpf(-csz.z * 0.5, csz.z * 0.5, k / 40.0)
+		for x in [-CarModel.WALL_X, CarModel.WALL_X]:
+			var p := cover.transform * Vector3(x, -csz.y * 0.5 + 0.002, s)
+			var w: MeshInstance3D = boxes["wall left" if x < 0.0 else "wall right"]
+			if DriverFigure.box_distance(w, p) > 1e-6 and DriverFigure.box_distance(boxes["cowl"], p) > 1e-6:
+				seam_ok["walls"] = false
+	for k in 21:
+		var x := lerpf(-csz.x * 0.5 + 0.002, csz.x * 0.5 - 0.002, k / 20.0)
+		for t in 6:
+			var y := lerpf(-csz.y * 0.5 + 0.001, csz.y * 0.5 - 0.005, t / 5.0)
+			if DriverFigure.box_distance(fw, cover.transform * Vector3(x, y, -csz.z * 0.5 + 0.0005)) > 1e-6:
+				seam_ok["firewall"] = false
+			if DriverFigure.box_distance(boxes["cowl"], cover.transform * Vector3(x, y, csz.z * 0.5 - 0.0005)) > 1e-6:
+				seam_ok["cowl"] = false
+	# Firewall into both walls over its whole height.
+	var fsz: Vector3 = (fw.mesh as BoxMesh).size
+	for k in 11:
+		var y := lerpf(-fsz.y * 0.5 + 0.002, fsz.y * 0.5 - 0.002, k / 10.0)
+		for x in [-CarModel.WALL_X, CarModel.WALL_X]:
+			if DriverFigure.box_distance(boxes["wall left" if x < 0.0 else "wall right"], fw.transform * Vector3(x, y, 0.0)) > 1e-6:
+				seam_ok["walls"] = false
+	for k in seam_ok:
+		check(seam_ok[k], "no gap between the cover and the %s" % k)
+	# The cover's top lies in the line of sight over the cowl's front edge:
+	# the eye is not below its plane (it hides no more road than the cowl).
+	var top := cover.transform * Vector3(0, csz.y * 0.5, 0)
+	check((CarModel.SEAT_EYE - top).dot(cover.transform.basis.y.normalized()) > -1e-4, "the cover hides no more road than the cowl")
+	var edge := cover.transform * Vector3(0, csz.y * 0.5, csz.z * 0.5)
+	check(near(edge.y, CarModel.COWL_POS.y + CarModel.COWL_SIZE.y * 0.5, 1e-4) and near(edge.z, CarModel.COWL_POS.z - CarModel.COWL_SIZE.z * 0.5, 1e-4), "the cover meets the cowl's top front edge (no step)")
+	for b in boxes.values():
+		b.free()
+	# Eye and head: the eye in the head behind the visor, the head clear of the
+	# cage and the fuel tank.
+	check(near(CarModel.SEAT_EYE.z, DriverFigure.HEAD_POS.z - 0.1, 1e-6) and CarModel.SEAT_EYE.y == DriverFigure.HEAD_POS.y, "the eye sits in the head")
+	var head := _box_mi(DriverFigure.HEAD_POS, DriverFigure.HEAD_SIZE)
+	var tank := _box_mi(Vector3(0, 0.62, 1.9), Vector3(0.9, 0.36, 0.26))
+	check(not DriverFigure.boxes_overlap(head, tank), "the head clear of the fuel tank")
+	var hh := CarModel.HEADER_HALF
+	var bars := [[Vector3(-hh, CarModel.HEADER_Y, CarModel.HEADER_Z), Vector3(-hh, CarModel.HEADER_Y, 1.4)],
+		[Vector3(hh, CarModel.HEADER_Y, CarModel.HEADER_Z), Vector3(hh, CarModel.HEADER_Y, 1.4)],
+		[Vector3(-hh, CarModel.HEADER_Y, 1.4), Vector3(hh, CarModel.HEADER_Y, 1.4)],
+		[Vector3(-hh, CarModel.HEADER_Y, 1.4), Vector3(0.4, 0.45, 1.68)],
+		[Vector3(-hh, CarModel.HEADER_Y, 1.4), Vector3(-0.52, 0.42, 1.68)],
+		[Vector3(hh, CarModel.HEADER_Y, 1.4), Vector3(0.52, 0.42, 1.68)]]
+	var nearest := INF
+	for bar: Array in bars:
+		for k in 41:
+			nearest = minf(nearest, DriverFigure.box_distance(head, (bar[0] as Vector3).lerp(bar[1], k / 40.0)))
+	check(nearest > 0.1, "the head clear of the cage bars (%.3f m)" % nearest)
+	head.free()
+	tank.free()
+
+
+## A box in car space for the driver figure's clearance checks.
+func _box_mi(center: Vector3, size: Vector3, basis := Basis.IDENTITY) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.transform = Transform3D(basis, center)
+	return mi
+
+
+## The cockpit parts the driver must not pierce, as boxes in car space:
+## seat cushion and back first (the brief's seat), then the closed footwell
+## (CarModel.footwell_boxes: tub, firewall, side walls, cover, cowl), steering column, lever stick and knob, pedal pads. The
+## moving ones (lever, pads) follow the model's nodes (call again per pose).
+func _cockpit_boxes(car: CarModel, boxes: Array) -> Array:
+	if boxes.is_empty():
+		boxes.append(["seat", _box_mi(CarModel.SEAT_POS, CarModel.SEAT_SIZE)])
+		boxes.append(["seat back", _box_mi(CarModel.SEAT_BACK_POS, CarModel.SEAT_BACK_SIZE, Basis(Vector3.RIGHT, deg_to_rad(CarModel.SEAT_BACK_TILT_DEG)))])
+		for b: Dictionary in CarModel.footwell_boxes():
+			boxes.append([b["name"], _box_mi(b["pos"], b["size"], b["basis"])])
+		boxes.append(["column", _box_mi(car.steering_pivot.transform * Vector3(0, 0, -0.175), Vector3(0.04, 0.04, 0.25), car.steering_pivot.transform.basis)])
+		boxes.append(["lever", _box_mi(Vector3.ZERO, Vector3(0.02, CarModel.LEVER_LEN, 0.02))])
+		boxes.append(["knob", _box_mi(Vector3.ZERO, Vector3(0.05, 0.05, 0.05))])
+		for k in ["gas", "brake", "clutch"]:
+			boxes.append(["pad " + k, _box_mi(Vector3.ZERO, Vector3(0.09, 0.12, 0.02))])
+	var lever := car.lever_pivot.transform
+	var i := boxes.size() - 5
+	(boxes[i][1] as MeshInstance3D).transform = lever * Transform3D(Basis.IDENTITY, Vector3(0, CarModel.LEVER_LEN * 0.5, 0))
+	(boxes[i + 1][1] as MeshInstance3D).transform = lever * Transform3D(Basis.IDENTITY, Vector3(0, CarModel.LEVER_LEN, 0))
+	i += 2
+	for k in ["gas", "brake", "clutch"]:
+		(boxes[i][1] as MeshInstance3D).transform = (car.get_node("Pedal_" + k) as Node3D).transform * Transform3D(Basis.IDENTITY, Vector3(0, CarModel.PEDAL_ARM, 0))
+		i += 1
+	return boxes
+
+
+## First clearance problem of the posed figure ("" if none): two figure boxes
+## overlapping, a box in a cockpit box, or a box nearer than the rim's tube
+## radius (0.016 m) to the rim, or 0.01 m to a spoke.
+func _figure_problem(fig: DriverFigure, car: CarModel, boxes: Array) -> String:
+	var names: Array = fig.parts.keys()
+	for i in names.size():
+		var a: MeshInstance3D = fig.parts[names[i]]
+		for j in range(i + 1, names.size()):
+			if DriverFigure.boxes_overlap(a, fig.parts[names[j]]):
+				return "%s overlaps %s" % [names[i], names[j]]
+		for b in _cockpit_boxes(car, boxes):
+			if DriverFigure.boxes_overlap(a, b[1]):
+				return "%s overlaps %s" % [names[i], b[0]]
+	var wheel := car.steering_pivot.transform * car.steering_rot.transform
+	var pts := PackedVector3Array()
+	for k in 120:
+		var t := TAU * k / 120.0
+		pts.append(wheel * (Vector3(cos(t), sin(t), 0.0) * CarModel.WHEEL_RIM_R))
+	var spoke := PackedVector3Array()
+	for t in [0.0, PI, PI * 1.5]:
+		for k in 12:
+			spoke.append(wheel * (Vector3(cos(t), sin(t), 0.0) * lerpf(0.04, CarModel.WHEEL_RIM_R - 0.012, k / 11.0)))
+	for n in names:
+		var mi: MeshInstance3D = fig.parts[n]
+		if (mi.transform * mi.get_aabb().get_center()).distance_to(CarModel.WHEEL_CENTER) > 0.4:
+			continue
+		for p in pts:
+			if DriverFigure.box_distance(mi, p) < 0.016:
+				return "%s touches the rim" % n
+		for p in spoke:
+			if DriverFigure.box_distance(mi, p) < 0.01:
+				return "%s touches a spoke" % n
+	return ""
+
+
+func test_driver_figure() -> void:
+	var car := CarModel.new().build(Color.RED, false)
+	var fig := car.driver
+	check(fig.get_parent() == car, "the figure lives in the car model")
+	check(fig.parts.has("head") and fig.parts.has("torso") and fig.parts.has("hand_l") and fig.parts.has("foot_r") and fig.parts.has("shin_l"), "parts built")
+	var boxes := []
+	var dt := 1.0 / 60.0
+	var problem := ""
+	var hands_ok := true
+	var feet_ok := true
+	var combos := [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0], [1.0, 1.0, 0.0], [1.0, 1.0, 1.0]]
+	var wd := -450.0
+	var ci := 0
+	# Sweep the wheel both ways in 30 deg steps; each step over a few frames
+	# (re-grips run), pedals changing on the way.
+	for sweep in [[-450.0, 450.0], [450.0, -450.0]]:
+		var step := 30.0 * signf(sweep[1] - sweep[0])
+		var target: float = sweep[0]
+		while problem == "" and absf(target - sweep[1]) > 1.0:
+			target += step
+			var c: Array = combos[ci % combos.size()]
+			ci += 1
+			for f in 10:
+				wd = move_toward(wd, target, 6.0)
+				fig.pose(wd, c[0], c[1], c[2], 1, dt)
+				if problem == "":
+					problem = _figure_problem(fig, car, boxes)
+					if problem != "":
+						problem += " (wheel %.0f, pedals %s)" % [wd, c]
+			for h in [["hand_l", fig.motion.grip_l, fig.motion.off_l], ["hand_r", fig.motion.grip_r, fig.motion.off_r]]:
+				if h[2] == 0.0:
+					var hc: Vector3 = fig.parts[h[0]].transform * fig.parts[h[0]].get_aabb().get_center()
+					if hc.distance_to(car.wheel_rim_point(h[1], wd)) > 0.06:
+						hands_ok = false
+			var feet := [["foot_r", "gas", c[0] if c[0] >= c[1] else 0.0], ["foot_r", "brake", c[1] if c[1] > c[0] else 0.0], ["foot_l", "clutch", c[2]]]
+			for ft in feet:
+				if ft[2] == 1.0:
+					var fc: Vector3 = fig.parts[ft[0]].transform * fig.parts[ft[0]].get_aabb().get_center()
+					if fc.distance_to(car.pedals[ft[1]][1]) > 0.05:
+						feet_ok = false
+	check(problem == "", "no box overlaps another, the cockpit, the rim or a spoke while steering: " + problem)
+	check(hands_ok, "holding hands within 0.06 m of their rim point")
+	# Hands at home (9 and 3 o'clock, wheel straight): elbows hang below the shoulders.
+	var home := CarModel.new().build(Color.RED, false)
+	var home_fig := home.driver
+	for f in 30:
+		home_fig.pose(0.0, 0.0, 0.0, 0.0, 1, dt)
+	check(home_fig._elbow[0].y < CarModel.SHOULDER_L.y and home_fig._elbow[1].y < CarModel.SHOULDER_R.y, "elbows below the shoulders with the hands at home")
+	home.free()
+	check(feet_ok, "feet on their pressed pedal (within 0.05 m)")
+	# Shifts up and down at a few wheel angles, checked every frame.
+	var gear := 1
+	for at in [0.0, 80.0, -170.0, 300.0]:
+		for dir in [1, -1]:
+			gear += dir
+			for f in 30:
+				fig.pose(at, 0.5, 0.0, 1.0 if f < 15 else 0.0, gear, dt)
+				if problem == "":
+					problem = _figure_problem(fig, car, boxes)
+					if problem != "":
+						problem += " (shift at %.0f, phase %.2f)" % [at, fig.motion.shift_phase()]
+	check(problem == "", "no overlaps through gear shifts: " + problem)
+	# Half-pressed clutch (left foot on its way) and the right foot moving across.
+	for c in [[0.0, 0.0, 0.05], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]:
+		for f in 12:
+			fig.pose(0.0, c[0], c[1], c[2], gear, dt)
+			if problem == "":
+				problem = _figure_problem(fig, car, boxes)
+	check(problem == "", "no overlaps while the feet move: " + problem)
+	# Random driving: fast and slow steering, pedal values in between, gear
+	# changes at any moment (re-grips and shifts overlapping).
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var vel := 0.0
+	var ped := [0.0, 0.0, 0.0]
+	wd = 0.0
+	for f in 900:
+		if f % 40 == 0:
+			vel = rng.randf_range(-900.0, 900.0) * (1.0 if rng.randf() < 0.5 else 0.3)
+			ped = [rng.randf() if rng.randf() < 0.5 else float(rng.randi() % 2), rng.randf() if rng.randf() < 0.3 else 0.0, rng.randf() if rng.randf() < 0.3 else float(rng.randi() % 2)]
+		if rng.randf() < 0.02:
+			gear = clampi(gear + (1 if rng.randf() < 0.5 else -1), 0, 6)
+		wd = clampf(wd + vel / 90.0, -450.0, 450.0)
+		fig.pose(wd, ped[0], ped[1], ped[2], gear, 1.0 / 90.0)
+		if problem == "":
+			problem = _figure_problem(fig, car, boxes)
+			if problem != "":
+				problem += " (random frame %d)" % f
+	check(problem == "", "no overlaps while driving at random: " + problem)
+	for b in boxes:
+		b[1].free()
+	car.free()
+	var bare := CarModel.new().build(Color.RED, true)
+	var fig2 := bare.driver
+	check(not fig2.parts.has("head"), "without head: no head part")
+	bare.free()
+
+
+## Closest distance (m) between the left and the right arm's bone axes (upper
+## arm and forearm boxes, end to end).
+func _arms_gap(fig: DriverFigure) -> float:
+	var segs := [[], []]
+	for k in 2:
+		var s := "l" if k == 0 else "r"
+		for part in ["upper_arm_", "forearm_"]:
+			var t: Transform3D = (fig.parts[part + s] as MeshInstance3D).transform
+			segs[k].append([t * Vector3(0.0, 0.0, -0.5), t * Vector3(0.0, 0.0, 0.5)])
+	var best := INF
+	for a: Array in segs[0]:
+		for b: Array in segs[1]:
+			var cp := Geometry3D.get_closest_points_between_segments(a[0], a[1], b[0], b[1])
+			best = minf(best, cp[0].distance_to(cp[1]))
+	return best
+
+
+func test_driver_figure_grip_range() -> void:
+	# The standard grip and the thumb grip over -135..+135 deg: no box overlaps,
+	# the hands reach their rim points, the arms keep clear of each other.
+	var car := CarModel.new().build(Color.RED, false)
+	var fig := car.driver
+	var dt := 1.0 / 90.0
+	var boxes := []
+	var problem := ""
+	var reach_ok := true
+	var gap := INF
+	var gap_at := ""
+	var r := DriverMotion.GRIP_RANGE_DEG
+	for f in _sweep(0.0, [r, 0.0, -r, 0.0], 60.0, dt):
+		var wd: float = f[0]
+		fig.pose(wd, 0.0, 0.0, 0.0, 0, dt)
+		if problem == "":
+			problem = _figure_problem(fig, car, boxes)
+			if problem != "":
+				problem += " (wheel %.0f)" % wd
+		for h in [["hand_l", fig.motion.grip_l, fig.motion.off_l], ["hand_r", fig.motion.grip_r, fig.motion.off_r]]:
+			var hc: Vector3 = fig.parts[h[0]].transform * fig.parts[h[0]].get_aabb().get_center()
+			if h[2] != 0.0 or hc.distance_to(car.wheel_rim_point(h[1], wd)) > 0.06:
+				reach_ok = false
+		var g := _arms_gap(fig)
+		if g < gap:
+			gap = g
+			gap_at = "wheel %.0f" % wd
+	check(problem == "", "standard / thumb grip within the range: no overlaps: " + problem)
+	check(reach_ok, "standard / thumb grip within the range: hands on their rim points")
+	check(gap > (DriverFigure.UPPER_ARM_T + DriverFigure.FOREARM_T) * 0.5, "standard / thumb grip within the range: arms do not cross (closest %.3f m at %s)" % [gap, gap_at])
+	for b in boxes:
+		b[1].free()
+	car.free()
+
+
+## Angle (deg) between a forearm box and its palm box (0: wrist straight).
+func _wrist_bend(fig: DriverFigure, side: String) -> float:
+	var fore: Vector3 = (fig.parts["forearm_" + side] as MeshInstance3D).transform.basis.z.normalized()
+	var palm: Vector3 = (fig.parts["hand_" + side] as MeshInstance3D).transform.basis.z.normalized()
+	return rad_to_deg(fore.angle_to(-palm))
+
+
+func test_driver_wrist_line() -> void:
+	# At home the palms continue the forearms; over a slow wheel sweep a held
+	# hand turns smoothly (no jitter, no jumps).
+	var car := CarModel.new().build(Color.RED, false)
+	var fig := car.driver
+	var dt := 1.0 / 60.0
+	for f in 30:
+		fig.pose(0.0, 0.0, 0.0, 0.0, 1, dt)
+	var bend := Vector2(_wrist_bend(fig, "l"), _wrist_bend(fig, "r"))
+	check(bend.x < 15.0 and bend.y < 15.0, "wrists straight at home (bend %.1f / %.1f deg)" % [bend.x, bend.y])
+	var w := -200.0
+	for f in 30:
+		fig.pose(w, 0.0, 0.0, 0.0, 1, dt)
+	var last := [null, null]
+	var worst := 0.0
+	var at := ""
+	while w < 200.0:
+		w += 0.5
+		fig.pose(w, 0.0, 0.0, 0.0, 1, dt)
+		for k in 2:
+			var side := "l" if k == 0 else "r"
+			var off: float = fig.motion.off_l if k == 0 else fig.motion.off_r
+			var grip: float = fig.motion.grip_l if k == 0 else fig.motion.grip_r
+			if off > 0.0:
+				last[k] = null
+				continue
+			var q := (fig.parts["hand_" + side] as MeshInstance3D).transform.basis.get_rotation_quaternion()
+			if last[k] != null and is_equal_approx(last[k][1], grip):
+				var per_deg := rad_to_deg((last[k][0] as Quaternion).angle_to(q)) / 0.5
+				if per_deg > worst:
+					worst = per_deg
+					at = "%s hand at wheel %.1f" % [side, w]
+			last[k] = [q, grip]
+	check(worst < 4.0, "held hands turn smoothly with the wheel (worst %.2f deg per wheel deg, %s)" % [worst, at])
+	car.free()
+
+
+func test_driver_in_model() -> void:
+	# Every model but the own cockpit view has a driver with head.
+	var other := CarModel.new().build(Color.RED, false)
+	check(other.driver != null and other.driver.get_parent() == other, "a rival model has a driver")
+	check(other.driver.parts.has("head"), "a rival's driver has a head")
+	var own := CarModel.new().build(Color.RED, true)
+	check(own.driver != null and not own.driver.parts.has("head"), "the own cockpit driver has no head")
+	var outside := CarModel.new().build(Color.RED, true, true)
+	check(outside.driver.parts.has("head") and outside.dashboard_anchor != null, "own car seen from outside: cockpit parts and a head")
+	outside.free()
+	# drive(): wheel turned, pedals pressed, a gear change starts a shift.
+	var dt := 1.0 / 60.0
+	own.drive(90.0, 1.0, 0.0, 0.0, 0, dt)
+	check(absf(own.steering_rot.rotation.z + deg_to_rad(90.0)) < 1e-4, "drive turns the steering wheel")
+	check(own.driver.motion.shift_phase() < 0.0, "no shift without a gear change")
+	own.drive(90.0, 1.0, 0.0, 0.0, 1, dt)
+	check(own.driver.motion.shift_phase() >= 0.0 and own.driver.motion.shift_dir() == 1, "a gear change starts an up-shift")
+	# Rivals and the ghost: their wheel turns over the player's range.
+	check(absf(CarModel.wheel_deg_for(deg_to_rad(15.0), 30.0, 900.0) - 225.0) < 1e-3, "half lock = a quarter of the range")
+	check(absf(CarModel.wheel_deg_for(-deg_to_rad(30.0), 30.0, 900.0) + 450.0) < 1e-3, "full lock left = half the range")
+	own.free()
+	other.free()
+
+
+## Share of the dashboard panel (0..1) that the arm and hand of one side cover,
+## seen from SEAT_EYE: every box projected onto the panel's plane.
+func _dash_covered(car: CarModel, side: String) -> float:
+	# Panel in the anchor's plane: Dashboard.SIZE * DISPLAY_SCALE around
+	# (0, -(OLD_HEIGHT - SIZE.y) / 2) (Dashboard itself needs autoloads).
+	var half := Vector2(0.42, 0.42 * 140.0 / 640.0) * 0.8 * 0.5
+	var mid := Vector2(0.0, -(0.138 - 0.42 * 140.0 / 640.0) * 0.5)
+	var panel := PackedVector2Array([mid + Vector2(-half.x, -half.y), mid + Vector2(half.x, -half.y), mid + half, mid + Vector2(-half.x, half.y)])
+	var to_anchor := car.dashboard_anchor.transform.affine_inverse()
+	var eye := to_anchor * CarModel.SEAT_EYE
+	var area := 0.0
+	for key: String in car.driver.parts:
+		if not (key.begins_with("hand_") or key.begins_with("finger_") or key.begins_with("thumb_") or key.contains("arm_")):
+			continue
+		if not (key.ends_with("_" + side) or key.contains("_" + side + "_")):
+			continue
+		var mi: MeshInstance3D = car.driver.parts[key]
+		var bb := mi.get_aabb()
+		var flat := PackedVector2Array()
+		for c in 8:
+			var p := to_anchor * (car.driver.transform * (mi.transform * bb.get_endpoint(c)))
+			# ray from the eye through the corner onto the plane z = 0
+			var t := eye.z / (eye.z - p.z)
+			var hit := eye + (p - eye) * t
+			flat.append(Vector2(hit.x, hit.y))
+		var hull := Geometry2D.convex_hull(flat)
+		for poly in Geometry2D.intersect_polygons(hull, panel):
+			var a := 0.0
+			for i in poly.size():
+				a += poly[i].cross(poly[(i + 1) % poly.size()])
+			area += absf(a) * 0.5
+	return area / (4.0 * half.x * half.y)
+
+
+func test_ghost_driver_hidden() -> void:
+	# A ghost hidden near the eyes skips posing its driver; seen, it drives.
+	var d := LapDrive.new()
+	for k in 4:
+		d.add({"t": k * 0.1, "pos": Vector3(0, 1, -3.0 * k), "rot": Quaternion.IDENTITY,
+			"vel": Vector3(0, 0, -30), "angvel": Vector3.ZERO, "steer": 1.0, "throttle": 1.0, "brake": 0.0, "airborne": false,
+			"boosting": false, "reverse": false, "held": false, "state": "racing", "boost": 1, "crack": 0.0, "holes": 0})
+	var ghost := GhostCar.new(TrackPath.new(TrackLibrary.get_def("first_flight")), Color.WHITE, 0.4)
+	ghost.restart(d)
+	var rot := ghost._model.steering_rot
+	ghost.show_at(0.05, Vector3(0, 1, -1.5), 1.0 / 60.0)
+	check(not ghost.visible and rot.rotation.z == 0.0, "a hidden ghost's driver is not posed")
+	ghost.show_at(0.05, Vector3(0, 1, 50.0), 1.0 / 60.0)
+	check(ghost.visible and absf(rot.rotation.z) > 0.1, "a seen ghost's driver turns the wheel")
+	ghost.free()
+
+
+func test_driver_clear_of_dashboard() -> void:
+	# A hand holding the wheel never covers the dashboard, whatever the angle
+	# (a hand lifted for a re-grip may cross a corner for a moment).
+	var car := CarModel.new().build(Color.RED, true)
+	var worst := 0.0
+	var at := ""
+	var path := []
+	var w := 0.0
+	for target in [200.0, -200.0, 0.0]:
+		while absf(target - w) > 0.01:
+			w = move_toward(w, target, 2.0)
+			path.append(w)
+	for wd: float in path:
+		car.drive(wd, 0.5, 0.0, 0.0, 0, 1.0 / 60.0)
+		for side in ["l", "r"]:
+			var off: float = car.driver.motion.off_l if side == "l" else car.driver.motion.off_r
+			if off > 0.0:
+				continue
+			var cov := _dash_covered(car, side)
+			if cov > worst:
+				worst = cov
+				at = "%s hand at wheel %.0f deg" % [side, wd]
+	check(worst < 0.01, "held hands leave the dashboard clear (worst %.3f, %s)" % [worst, at])
+	car.free()

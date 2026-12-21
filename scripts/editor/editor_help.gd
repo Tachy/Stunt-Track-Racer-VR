@@ -1,9 +1,9 @@
 class_name EditorHelp
 extends PanelContainer
 ## The track editor's help (H or the HELP button): the keys and mouse actions
-## of the plan or the height stage, by topic, in two columns (key, what it
-## does). Lies over the editor and lets the mouse through (the wheel scrolls
-## it when it does not fit).
+## of the 3D editor, by topic, in two columns (key, what it does). Lies over
+## the editor and lets the mouse through (the wheel scrolls it when it does
+## not fit).
 
 const BG := Color(0.0, 0.0, 0.0, 0.72)
 const HEAD := Color("#ffd400")
@@ -11,38 +11,34 @@ const KEY := Color("#9fe0ff")
 const FONT_SIZE := 14
 
 ## Sections: [title, [[key, what], ...]] (English, Lang.t() translates).
-const PLAN := [
-	["Drawing", [
+const EDITOR := [
+	["Building", [
 		["Click", "Start point, then the end of the start straight"],
-		["Click", "Place the previewed piece (green: closes the lap)"],
+		["Click", "Place the suggested piece (green: closes the lap or the gap)"],
+		["Q / E", "Angle of the suggested curve down / up"],
+		["Shift+Q / Shift+E", "Radius of the suggested curve down / up"],
 		["O / Shift+O", "Loop (shifted to the right / left; radius: in the heights)"],
 		["K / Shift+K", "Corkscrew to the right / left, as long as the mouse is ahead (80 to 160 m)"],
-	]],
-	["Closed lap", [
-		["Click on the road", "Mark a piece (click beside: unmark)"],
-		["Shift+click", "Mark a stretch up to here"],
-		["Drag the marked", "Move them (gaps are filled, red: no fit)"],
-		["Arrow keys", "Move the marked one grid step"],
-		["Right click", "Delete the marked, draw the gap to the yellow mark"],
-		["Drag the start line", "Move it along the straights"],
-		["R", "Reverse the direction of the lap"],
-	]],
-	["View", [
-		["Mouse wheel", "Zoom"],
-		["Right mouse + drag", "Move the view"],
-	]],
-	["General", [
+		["Bar on the right", "Loop / corkscrew / drawbridge: a click on the tile places it at the open end"],
+		["Buttons in a tile", "Left / right and the size (radius / length)"],
+		["Mouse over a piece", "It turns"],
 		["Esc / Ctrl+Z", "Undo (e.g. the last piece)"],
 		["Ctrl+Y", "Redo"],
 		["Ctrl+S", "Save"],
-		["Tab", "Heights (closed lap only)"],
-		["H", "This help on / off"],
 	]],
-]
-
-const HEIGHT := [
-	["Height points", [
+	["Pieces of a closed lap", [
+		["Click on the road", "Mark a piece / no longer (beside: none)"],
+		["Shift+click", "Mark a stretch up to here"],
+		["Right click / Del", "Delete the marked, fill the gap to the yellow mark"],
+		["Gap open", "Only the pieces next to it can be deleted (they widen it)"],
+		["Drag the marked", "Move them (gaps are filled, red: no fit)"],
+		["Arrow keys", "Move the marked one grid step (Up: away from you)"],
+		["Drag the start line", "Grab it beside the road's middle, move it along the straights"],
+		["R", "Reverse the direction of the lap"],
+	]],
+	["Heights", [
 		["Click on a point", "Select and drag (along the lap, up / down)"],
+		["Double click on a point", "Kink on / off (as C)"],
 		["Shift+click", "Mark all points from the one marked last"],
 		["Ctrl+click", "Mark a point too / no longer"],
 		["Double click on the road", "New point"],
@@ -51,40 +47,27 @@ const HEIGHT := [
 		["C", "Kink at the point on / off"],
 		["Right click / Del", "Delete the point (Del: all marked)"],
 		["Steeper than 80°", "Vertical wall (pit / ski jump)"],
-	]],
-	["Waves and banking", [
 		["W", "Wave at the edge of the road under the mouse"],
 		["U", "Hold the curve's banking up to the mouse"],
 		["Click on a mark", "Select and drag along the lap"],
 		["Arrow keys", "Move the mark (Up / Down: wave height, Shift: x4)"],
-		["Right click / Del", "Delete the mark"],
-	]],
-	["Loops", [
 		["Click on the green mark", "Select the loop (mark on its top)"],
 		["Up / Down", "Loop radius 8 to 30 m (Shift: x4)"],
+		["B", "Drawbridge on / off (the piece clicked last)"],
 	]],
-	["Pieces", [
-		["Click on the road", "Select its piece (red)"],
-		["B", "Drawbridge on / off"],
-	]],
-	["Camera", [
-		["Double click on a point", "The camera turns around it"],
+	["View", [
+		["Click on a point or piece", "The camera turns around it and zooms onto it"],
 		["Right mouse + drag", "Turn"],
 		["Middle mouse + drag", "Move"],
 		["Mouse wheel", "Distance"],
-		["Plan (top left)", "Click: camera to the piece, right mouse: move, wheel: zoom"],
-	]],
-	["General", [
-		["Esc", "Undo"],
-		["Ctrl+S", "Save"],
-		["Tab", "Back to the plan"],
+		["T", "Straight down (top view)"],
 		["H", "This help on / off"],
 	]],
 ]
 
 var _scroll: ScrollContainer
 var _list: VBoxContainer
-var _shown := ""          # stage, language and columns the rows are built for
+var _shown := ""          # language and columns the rows are built for
 
 
 func _init() -> void:
@@ -106,33 +89,40 @@ func _init() -> void:
 	_scroll.add_child(_list)
 
 
-## The sections for a stage ("plan" / "height").
-static func sections(mode: String) -> Array:
-	return HEIGHT if mode == "height" else PLAN
+## The sections of the help.
+static func sections() -> Array:
+	return EDITOR
 
 
 ## Every text of the help (for the translation test).
 static func texts() -> Array:
 	var out := []
-	for s in PLAN + HEIGHT:
+	for s in EDITOR:
 		out.append(s[0])
 		for r in s[1]:
 			out.append_array(r)
 	return out
 
 
-## Shows the help for the stage at rect's top left, at most rect's size: in
+## Shows the help at rect's top left, at most rect's size: in
 ## one column, or in two side by side if one is too tall (scrolls if that
-## is too tall as well).
-func place(mode: String, rect: Rect2) -> void:
+## is too tall as well, or if two columns are wider than rect).
+func place(rect: Rect2) -> void:
 	var inner := get_theme_stylebox("panel").get_minimum_size()
 	var want := Vector2.ZERO
 	for cols in [1, 2]:
-		var key := "%s %s %d" % [mode, Lang.current, cols]
+		var key := "%s %d" % [Lang.current, cols]
 		if key != _shown:
 			_shown = key
-			_build(sections(mode), cols)
+			_build(sections(), cols)
 		want = _list.get_combined_minimum_size() + inner
+		if want.x > rect.size.x:
+			# too wide for rect (a control size never goes below its minimum): one column, scrolled
+			if cols == 2:
+				_shown = "%s 1" % Lang.current
+				_build(sections(), 1)
+				want = _list.get_combined_minimum_size() + inner
+			break
 		if want.y <= rect.size.y:
 			break
 	position = rect.position

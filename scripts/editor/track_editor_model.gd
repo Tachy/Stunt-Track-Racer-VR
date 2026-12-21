@@ -43,17 +43,15 @@ var start_dir := Vector2.ZERO
 ## its automatic run-out), "auto" = run-out added by the editor.
 var pieces: Array = []
 var closed := false
-var _redo: Array = []
 var _next_group := 0
 ## Height of the start and of the end of the lap (track "base"), the free
 ## points of the height profile ([x, h, corner], see TrackPath "heights") and
-## undo snapshots of the height stage.
+## the lap's profile.
 var base := DEFAULT_BASE
 var heights: Array = []
 ## Waves on one edge of the road ([x, side, h], see TrackPath "waves"),
 ## sorted by x.
 var waves: Array = []
-var _height_undo: Array = []
 ## An official track (TrackLibrary, server/official): its id ("" for an
 ## own track) and the rest of its definition - name, theme, boost values,
 ## division - kept as they are (to_def).
@@ -61,16 +59,18 @@ var official := ""
 var meta: Dictionary = {}
 ## Gap cut into a closed lap (cut()): `pieces` is the part from the start to
 ## the gap, `tail` the part after it, starting at the pose tail_pos/tail_dir
-## (the anchor the gap is closed to). _cut: what joining and undoing the cut
-## need ("heights": the profile points after the gap, x from the anchor;
-## "pieces"/"old_heights"/"size": the lap before the cut, for Esc).
+## (the anchor the gap is closed to). _cut: what joining the gap needs
+## ("heights"/"waves": the profile points after the gap, x from the anchor).
 var tail: Array = []
 var tail_pos := Vector2.ZERO
 var tail_dir := Vector2.ZERO
 var _cut: Dictionary = {}
-## Undo snapshots of moved stretches and start lines (move_block(),
-## move_start()): [start, start_dir, pieces, base, heights, next group, waves].
-var _plan_undo: Array = []
+## One undo history for everything (record(), undo(), redo()): snapshots of
+## the whole editable state, oldest first.
+const HISTORY_MAX := 200
+var _history: Array = []
+var _redo_list: Array = []
+var _drag_from: Dictionary = {}     # state before a running drag ({}: none; begin_drag())
 ## crossings() of the layout with this hash.
 var _crossings := PackedVector2Array()
 var _crossings_key := -1
@@ -220,7 +220,11 @@ func total_length() -> float:
 ## The pieces one click would add for `next`: an automatic run-out (if the
 ## banking changes) and the piece itself.
 func group_for(next: Dictionary, after: Dictionary = {}) -> Array:
-	var last := after if not after.is_empty() else last_piece()
+	return group_after(next, after if not after.is_empty() else last_piece())
+
+
+## `next` preceded by the automatic run-out that follows from `last` (if any).
+static func group_after(next: Dictionary, last: Dictionary) -> Array:
 	var g := []
 	var tl := transition_length(last, next)
 	if tl > 0.0:
@@ -231,14 +235,25 @@ func group_for(next: Dictionary, after: Dictionary = {}) -> Array:
 	return g
 
 
+## `group` with its curve (last piece) stepped `d_angle` places through ANGLES
+## and `d_radius` places through RADII (clamped), run-out recomputed after
+## `after`. A group that does not end in a curve comes back unchanged.
+static func stepped(group: Array, d_angle: int, d_radius: int, after: Dictionary) -> Array:
+	if group.is_empty() or not is_curve(group[-1]):
+		return group
+	var c: Dictionary = group[-1]
+	var ia := clampi(ANGLES.find(int(c["a"])) + d_angle, 0, ANGLES.size() - 1)
+	var ir := clampi(RADII.find(int(c["r"])) + d_radius, 0, RADII.size() - 1)
+	return group_after(curve(str(c["t"]), ANGLES[ia], RADII[ir]), after)
+
+
 func set_start(p: Vector2) -> void:
+	record()
 	start = p
 	has_start = true
 	start_dir = Vector2.ZERO
 	pieces.clear()
 	closed = false
-	_redo.clear()
-	_plan_undo.clear()
 
 
 ## Before the first straight: direction (axis only) and length from the mouse.
@@ -299,16 +314,16 @@ func candidate(mouse: Vector2, stick := RADIUS_STICK) -> Array:
 
 
 ## Places a group (from candidate() / closing_group() / loop_group() ...).
-func place(group: Array, closes := false) -> void:
+func place(group: Array, closes := false, rec := true) -> void:
 	if group.is_empty():
 		return
+	if rec:
+		record()
 	for p in group:
 		var q: Dictionary = p.duplicate()
 		q["g"] = _next_group
 		pieces.append(q)
 	_next_group += 1
-	_redo.clear()
-	_plan_undo.clear()
 	if closes:
 		if not _cut.is_empty():
 			_join()
@@ -320,74 +335,115 @@ func place_first(mouse: Vector2) -> void:
 	var f := first_straight_for(mouse)
 	if f.is_empty():
 		return
+	record()
 	start_dir = f[0]
-	place([straight(f[1])])
+	place([straight(f[1])], false, false)
 
 
 ## A loop (with the straight before it if needed), to the left or right.
-func loop_group(side: int) -> Array:
-	return group_for({"t": "O", "side": side})
+## The radius is stored only when it differs from the default.
+func loop_group(side: int, radius := TrackPath.LOOP_RADIUS) -> Array:
+	var p := {"t": "O", "side": side}
+	if not is_equal_approx(radius, TrackPath.LOOP_RADIUS):
+		p["r"] = radius
+	return group_for(p)
 
 
 ## A corkscrew to the left or right, as long as the mouse is ahead.
 func corkscrew_group(side: int, mouse: Vector2) -> Array:
 	var e := end_pose()
-	var ahead := (mouse - (e[0] as Vector2)).dot(e[1])
+	return corkscrew_group_len(side, (mouse - (e[0] as Vector2)).dot(e[1]))
+
+
+## A corkscrew of the given length (snapped and clamped), to the left or right.
+func corkscrew_group_len(side: int, length: float) -> Array:
 	return group_for({"t": "K", "side": side,
-		"l": clampf(snappedf(ahead, Corkscrew.L_STEP), Corkscrew.L_MIN, Corkscrew.L_MAX)})
+		"l": clampf(snappedf(length, Corkscrew.L_STEP), Corkscrew.L_MIN, Corkscrew.L_MAX)})
 
 
-## Removes the last placement group (Esc). Back to "no direction" / "no
-## start" when nothing is left.
-func undo() -> void:
-	if not _plan_undo.is_empty():
-		# a moved stretch / start line back where it was
-		var u: Array = _plan_undo.pop_back()
-		start = u[0]
-		start_dir = u[1]
-		pieces = u[2]
-		base = u[3]
-		heights = u[4]
-		_next_group = u[5]
-		waves = u[6]
-		_height_undo.clear()
-		return
-	if _cut.has("pieces") and pieces.size() <= int(_cut["size"]):
-		# nothing drawn into the gap (any more): the lap as before the cut
-		pieces = _cut["pieces"]
-		heights = _cut["old_heights"]
-		waves = _cut["old_waves"]
-		tail.clear()
-		_cut = {}
-		_redo.clear()
-		closed = true
-		return
-	if pieces.is_empty() and not _cut.is_empty():
-		return
-	if pieces.is_empty():
-		if start_dir != Vector2.ZERO:
-			start_dir = Vector2.ZERO
-		else:
-			has_start = false
-		return
-	var g = pieces[-1].get("g", -1)
-	var removed := []
-	while not pieces.is_empty() and pieces[-1].get("g", -1) == g:
-		removed.push_front(pieces.pop_back())
-	_redo.append(removed)
-	closed = false
-	if pieces.is_empty() and _cut.is_empty():
-		start_dir = Vector2.ZERO
+## The state an undo step brings back (deep copies).
+func _state() -> Dictionary:
+	return {"start": start, "start_dir": start_dir, "has_start": has_start, "closed": closed,
+		"base": base, "pieces": pieces.duplicate(true), "heights": heights.duplicate(true),
+		"waves": waves.duplicate(true), "tail": tail.duplicate(true), "tail_pos": tail_pos,
+		"tail_dir": tail_dir, "_cut": _cut.duplicate(true), "_next_group": _next_group,
+		"official": official, "meta": meta.duplicate(true)}
 
 
-func redo() -> void:
-	if _redo.is_empty():
+func _restore(s: Dictionary) -> void:
+	start = s["start"]
+	start_dir = s["start_dir"]
+	has_start = s["has_start"]
+	closed = s["closed"]
+	base = s["base"]
+	pieces = (s["pieces"] as Array).duplicate(true)
+	heights = (s["heights"] as Array).duplicate(true)
+	waves = (s["waves"] as Array).duplicate(true)
+	tail = (s["tail"] as Array).duplicate(true)
+	tail_pos = s["tail_pos"]
+	tail_dir = s["tail_dir"]
+	_cut = (s["_cut"] as Dictionary).duplicate(true)
+	_next_group = s["_next_group"]
+	official = s["official"]
+	meta = (s["meta"] as Dictionary).duplicate(true)
+
+
+## Takes a snapshot of the state before an edit (every mutator does this
+## itself; a drag calls begin_drag() instead and then edits with
+## record := false). A new edit drops what could be redone.
+func record() -> void:
+	_commit_drag()
+	_push_history(_state())
+
+
+func _push_history(s: Dictionary) -> void:
+	_history.append(s)
+	if _history.size() > HISTORY_MAX:
+		_history.pop_front()
+	_redo_list.clear()
+
+
+## A drag (a height point, a wave, a hold point) begins: the state before it
+## is kept aside and becomes one undo step only once the drag changed
+## something - at end_drag(), or before the next edit, undo or redo. A press
+## without a change leaves the history (and what could be redone) alone.
+func begin_drag() -> void:
+	_commit_drag()
+	_drag_from = _state()
+
+
+## The drag is over (see begin_drag()).
+func end_drag() -> void:
+	_commit_drag()
+
+
+func _commit_drag() -> void:
+	if _drag_from.is_empty():
 		return
-	var g: Array = _redo.pop_back()
-	if pieces.is_empty() and start_dir == Vector2.ZERO:
-		return
-	for p in g:
-		pieces.append(p)
+	var s := _drag_from
+	_drag_from = {}
+	if s != _state():
+		_push_history(s)
+
+
+## Takes the last edit back (Esc, Ctrl+Z); false if there is none.
+func undo() -> bool:
+	_commit_drag()
+	if _history.is_empty():
+		return false
+	_redo_list.append(_state())
+	_restore(_history.pop_back())
+	return true
+
+
+## Does the last undone edit again (Ctrl+Y); false if there is none.
+func redo() -> bool:
+	_commit_drag()
+	if _redo_list.is_empty():
+		return false
+	_history.append(_state())
+	_restore(_redo_list.pop_back())
+	return true
 
 
 # --- cutting a gap into the lap ------------------------------------------------------
@@ -396,7 +452,8 @@ func has_gap() -> bool:
 	return not tail.is_empty()
 
 
-## Piece under the plan point w (-1 if none).
+## Piece under the plan point w (-1 if none). Lap index: the head pieces
+## 0 .. pieces.size()-1, then (gap open) the tail pieces after them.
 func piece_at(w: Vector2) -> int:
 	var pos := start
 	var dir := start_dir
@@ -411,22 +468,37 @@ func piece_at(w: Vector2) -> int:
 		var e := advance(pos, dir, pieces[k])
 		pos = e[0]
 		dir = e[1]
+	pos = tail_pos
+	dir = tail_dir
+	for j in tail.size():
+		for q in sample(pos, dir, tail[j]):
+			var d := q.distance_to(w)
+			if d < best_d:
+				best_d = d
+				best = pieces.size() + j
+		var e := advance(pos, dir, tail[j])
+		pos = e[0]
+		dir = e[1]
 	return best
 
 
-## First and last piece a click on piece k marks: the piece with the
-## automatic run-out placed along with it (not the rest of its placement
+## First and last piece a click on piece k (lap index) marks: the piece with
+## the automatic run-out placed along with it (not the rest of its placement
 ## group - the pieces closing a lap are one group, but each its own piece).
-## The run-out lies before its piece, in a reversed lap after it.
+## The run-out lies before its piece, in a reversed lap after it. Never
+## reaches across an open gap.
 func group_range(k: int) -> Vector2i:
-	var g = pieces[k].get("g", null)
+	var n := pieces.size()
+	var all := pieces + tail
+	var g = all[k].get("g", null)
 	var r := Vector2i(k, k)
 	if g == null:
 		return r
-	var auto: bool = pieces[k].get("auto", false)
+	var auto: bool = all[k].get("auto", false)
 	for nb in [k + 1, k - 1] if auto else [k - 1, k + 1]:
-		if nb >= 0 and nb < pieces.size() and pieces[nb].get("g", null) == g \
-				and (not auto or not pieces[nb].get("auto", false)) and (auto or pieces[nb].get("auto", false)):
+		if nb >= 0 and nb < all.size() and (not has_gap() or (nb < n) == (k < n)) \
+				and all[nb].get("g", null) == g \
+				and (not auto or not all[nb].get("auto", false)) and (auto or all[nb].get("auto", false)):
 			r = Vector2i(mini(k, nb), maxi(k, nb))
 			break
 	return r
@@ -440,6 +512,7 @@ func cut(first: int, last: int) -> bool:
 	if not closed or not _cut.is_empty() or first < 0 or last >= pieces.size() or first > last \
 			or (first == 0 and last == pieces.size() - 1):
 		return false
+	record()
 	var x0 := piece_x(first)
 	var x1 := piece_x(last + 1)
 	var pos := start
@@ -468,8 +541,7 @@ func cut(first: int, last: int) -> bool:
 			var r: Array = w.duplicate()
 			r[0] = x - x1
 			tail_w.append(r)
-	_cut = {"pieces": pieces.duplicate(true), "old_heights": heights.duplicate(true), "size": first,
-		"heights": tail_h, "old_waves": waves.duplicate(true), "waves": tail_w}
+	_cut = {"heights": tail_h, "waves": tail_w}
 	waves = head_w
 	tail = pieces.slice(last + 1)
 	tail_pos = pos
@@ -477,9 +549,68 @@ func cut(first: int, last: int) -> bool:
 	pieces = pieces.slice(0, first)
 	heights = head_h
 	closed = false
-	_redo.clear()
-	_plan_undo.clear()
 	return true
+
+
+## Is the stretch first..last (lap index) next to an open gap: it ends at the
+## head's end or starts at the tail's start, and does not reach across.
+func next_to_gap(first: int, last: int) -> bool:
+	var n := pieces.size()
+	if not has_gap() or first < 0 or first > last or last >= n + tail.size():
+		return false
+	return last == n - 1 or first == n
+
+
+## Widens the open gap by removing the stretch first..last next to it (lap
+## index): head side - the pieces and the profile points / waves behind them
+## go; tail side - the pieces go and the anchor moves on past them. False
+## (nothing changed) if there is no gap, the stretch is not next to it or
+## nothing would be left of the lap.
+func widen(first: int, last: int) -> bool:
+	if not next_to_gap(first, last):
+		return false
+	var n := pieces.size()
+	var removed := last - first + 1
+	if n + tail.size() - removed <= 0:
+		return false
+	record()
+	if last == n - 1:
+		var x0 := piece_x(first)
+		heights = heights.filter(func(q): return float(q[0]) <= x0 + 0.01)
+		waves = waves.filter(func(q): return float(q[0]) <= x0 + 0.01)
+		pieces = pieces.slice(0, first)
+		return true
+	var count := last - n + 1
+	var plen := 0.0
+	var pos := tail_pos
+	var dir := tail_dir
+	for j in count:
+		plen += profile_len(tail[j])
+		var e := advance(pos, dir, tail[j])
+		pos = e[0]
+		dir = e[1]
+	for key in ["heights", "waves"]:
+		var rest := []
+		for q in _cut.get(key, []):
+			if float(q[0]) >= plen - 0.01:
+				var r: Array = (q as Array).duplicate()
+				r[0] = float(r[0]) - plen
+				rest.append(r)
+		_cut[key] = rest
+	tail = tail.slice(count)
+	tail_pos = pos
+	tail_dir = dir
+	return true
+
+
+## Deletes the stretch first..last (lap index): in a closed lap it cuts a
+## gap, next to an open gap it widens it. False elsewhere (also a new track).
+func delete(first: int, last: int) -> bool:
+	if closed:
+		return cut(first, last)
+	if has_gap():
+		return widen(first, last)
+	return false
 
 
 ## The gap is closed: the tail joins the head again (and its profile points
@@ -747,7 +878,7 @@ func move_block(first: int, last: int, offset: Vector2) -> bool:
 	var r := moved(first, last, offset)
 	if r.is_empty():
 		return false
-	_plan_snapshot()
+	record()
 	var bound := _bind_heights()
 	var wbound := _bind_waves()
 	for b in bound + wbound:
@@ -855,7 +986,7 @@ func move_start(k: int, o: float) -> bool:
 		elif dx < MIN_POINT_GAP:
 			return false
 	var pose := spot_pose([k, o])
-	_plan_snapshot()
+	record()
 	if on >= 0:
 		heights.remove_at(on)
 	var bound := _bind_heights()
@@ -919,7 +1050,7 @@ func move_start(k: int, o: float) -> bool:
 func reverse() -> bool:
 	if not closed:
 		return false
-	_plan_snapshot()
+	record()
 	var length := profile_length()
 	var out := []
 	for i in range(pieces.size() - 1, -1, -1):
@@ -951,13 +1082,6 @@ func reverse() -> bool:
 	waves = ws
 	_tidy_waves()
 	return true
-
-
-func _plan_snapshot() -> void:
-	_plan_undo.append([start, start_dir, pieces.duplicate(true), base, heights.duplicate(true), _next_group,
-		waves.duplicate(true)])
-	_redo.clear()
-	_height_undo.clear()     # its snapshots hold the lap as it was
 
 
 ## The free profile points bound to their pieces: [piece, metres into it,
@@ -1150,28 +1274,6 @@ func points() -> Array:
 	return HeightSpline.points(base, heights, profile_length())
 
 
-func _snapshot() -> void:
-	_height_undo.append([pieces.duplicate(true), base, heights.duplicate(true), waves.duplicate(true)])
-	if _height_undo.size() > 100:
-		_height_undo.pop_front()
-
-
-## Undo of the height stage (Esc there).
-func undo_height() -> bool:
-	if _height_undo.is_empty():
-		return false
-	var snap: Array = _height_undo.pop_back()
-	pieces = snap[0]
-	base = snap[1]
-	heights = snap[2]
-	waves = snap[3]
-	return true
-
-
-func snapshot_heights() -> void:
-	_snapshot()
-
-
 ## Keeps the waves sorted and inside the lap.
 func _tidy_waves() -> void:
 	var length := profile_length()
@@ -1192,7 +1294,7 @@ func add_wave(x: float, side: int) -> int:
 	x = roundf(x)
 	if x < 0.0 or x > profile_length():
 		return -1
-	_snapshot()
+	record()
 	var w := [x, -1 if side < 0 else 1, WAVE_HEIGHT]
 	waves.append(w)
 	_tidy_waves()
@@ -1212,7 +1314,7 @@ func set_wave(i: int, x: float, h: float, record := true) -> int:
 		h = WAVE_STEP * (-1.0 if float(waves[i][2]) > 0.0 else 1.0)    # over 0: the other way
 	x = clampf(roundf(x), 0.0, profile_length())
 	if record:
-		_snapshot()
+		record()
 	var w: Array = waves[i]
 	w[0] = x
 	w[2] = h
@@ -1226,7 +1328,7 @@ func set_wave(i: int, x: float, h: float, record := true) -> int:
 func delete_wave(i: int) -> bool:
 	if i < 0 or i >= waves.size():
 		return false
-	_snapshot()
+	record()
 	waves.remove_at(i)
 	return true
 
@@ -1286,7 +1388,7 @@ func add_hold(x: float) -> Array:
 	var l := float(pieces[k]["l"])
 	var o := clampf(roundf(x - piece_x(k)), 0.0, l)
 	var side := "out" if can_out and (not can_in or o < l * 0.5) else "in"
-	_snapshot()
+	record()
 	pieces[k]["bank_" + side] = o if side == "out" else l - o
 	return [k, side]
 
@@ -1299,14 +1401,14 @@ func move_hold(k: int, side: String, x: float, record := true) -> void:
 	if is_equal_approx(v, float(pieces[k].get("bank_" + side, -1.0))):
 		return
 	if record:
-		_snapshot()
+		record()
 	pieces[k]["bank_" + side] = v
 
 
 func delete_hold(k: int, side: String) -> bool:
 	if k < 0 or k >= pieces.size() or not pieces[k].has("bank_" + side):
 		return false
-	_snapshot()
+	record()
 	pieces[k].erase("bank_" + side)
 	return true
 
@@ -1363,7 +1465,7 @@ func add_point(x: float, h: float, record := true) -> int:
 	while float(pts[i][0]) < x:
 		i += 1
 	if record:
-		_snapshot()
+		record()
 	heights.append([x, h, false, 0])
 	_tidy_heights()
 	return i
@@ -1392,7 +1494,7 @@ func move_point(i: int, x: float, h: float, record := true, snap := WALL_SNAP, k
 	if i <= 0 or i >= last:
 		if not is_equal_approx(h, base):
 			if record:
-				_snapshot()
+				record()
 			base = h
 		return
 	var q: Array = pts[i]
@@ -1523,7 +1625,7 @@ func _set_heights(hs: Array, record: bool) -> bool:
 	if pts.size() != hs.size() + 2:
 		return false
 	if record:
-		_snapshot()
+		record()
 	heights = pts.slice(1, pts.size() - 1)
 	return true
 
@@ -1535,7 +1637,7 @@ func delete_point(i: int) -> bool:
 		return false
 	var pts := points()
 	var partner := _wall_partner(pts, i)
-	_snapshot()
+	record()
 	if partner >= 0:
 		heights[partner - 1][3] = 0
 	heights.remove_at(i - 1)
@@ -1554,7 +1656,7 @@ func delete_points(sel: Array) -> bool:
 			idx.append(int(i))
 	if idx.is_empty():
 		return false
-	_snapshot()
+	record()
 	for i in idx:
 		var partner := _wall_partner(pts, i)
 		if partner > 0 and partner <= heights.size() and not idx.has(partner):
@@ -1571,7 +1673,7 @@ func delete_points(sel: Array) -> bool:
 func toggle_corner(i: int) -> bool:
 	if i <= 0 or i > heights.size():
 		return false
-	_snapshot()
+	record()
 	heights[i - 1][2] = not heights[i - 1][2]
 	return true
 
@@ -1584,7 +1686,7 @@ func toggle_flag(k: int, flag: String) -> bool:
 		return false
 	if flag == "bridge" and (t != "S" or float(pieces[k]["l"]) < 40.0):
 		return false
-	_snapshot()
+	record()
 	pieces[k][flag] = not pieces[k].get(flag, false)
 	if not pieces[k][flag]:
 		pieces[k].erase(flag)
@@ -1600,7 +1702,7 @@ func set_loop_radius(k: int, r: float) -> bool:
 	r = clampf(snappedf(r, LOOP_R_STEP), LOOP_R_MIN, LOOP_R_MAX)
 	if is_equal_approx(r, loop_radius(pieces[k])):
 		return false
-	_snapshot()
+	record()
 	if is_equal_approx(r, TrackPath.LOOP_RADIUS):
 		pieces[k].erase("r")
 	else:
@@ -1611,12 +1713,25 @@ func set_loop_radius(k: int, r: float) -> bool:
 ## Plan coordinates of a TrackPath point (the track is built from the origin
 ## heading -z; the editor's start and direction place it in the plan).
 func path_to_plan(v: Vector3) -> Vector2:
-	return start + Vector2(v.x, v.z).rotated(Vector2(0, -1).angle_to(start_dir))
+	return start + Vector2(v.x, v.z).rotated(_frame_angle())
 
 
 ## Path coordinates (x, z) of a plan point (the inverse of path_to_plan).
 func plan_to_path(w: Vector2) -> Vector2:
-	return (w - start).rotated(-Vector2(0, -1).angle_to(start_dir))
+	return (w - start).rotated(-_frame_angle())
+
+
+## Turn of the path frame against the plan; no direction yet counts as -z.
+func _frame_angle() -> float:
+	if start_dir == Vector2.ZERO:
+		return 0.0
+	return Vector2(0, -1).angle_to(start_dir)
+
+
+## The 3D world (path coordinates) changes exactly when this changes:
+## the start point and the angle of the start direction.
+func frame_key() -> Vector3:
+	return Vector3(start.x, start.y, _frame_angle())
 
 
 ## Problems of the built track: crossings closer than MIN_SEPARATION in

@@ -122,11 +122,17 @@ func _build_static() -> void:
 	# a vertical wall (pit, jump; path.step) is built upright by every kind
 	# of segment: open road, deck, cut and tunnel
 	_clip = TubeClip.new(path) if not path.tubes.is_empty() else null
-	for i in path.n:
+	# an open path (a miniature) has no segment from its end back to its start
+	for i in (path.n - 1 if path.open else path.n):
 		if _is_tunnel_segment(i) or _is_cut_segment(i):
 			_emit_tunnel_segment(tkit, road_faces, wall_faces, i)
 		else:
 			_emit_segment(kit, road_faces, wall_faces, i)
+	if path.open and path.n > 1:
+		# its two ends: the walls closed
+		for i in [0, path.n - 1]:
+			var w := path.tunnel_half_width(i)
+			_cap(kit, wall_faces, path.center[i] - path.right[i] * w, path.center[i] + path.right[i] * w, i)
 
 	var floor_faces := PackedVector3Array()
 	for e in path.excavations:

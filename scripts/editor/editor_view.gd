@@ -9,6 +9,9 @@ extends RefCounted
 ## the mouse ray runs from the eye as it is now through the pointer's spot on
 ## the sphere, so it meets what the pointer is seen in front of.
 
+## Farthest a placing point may be from the eye (m).
+const PLANE_REACH := 3000.0
+
 var camera: Camera3D
 ## VR only: the sphere's frame (origin: its centre, -z: the middle of the
 ## screen), its radius, the angle of a pixel (degrees) and the screen size.
@@ -49,6 +52,21 @@ func ray(pos: Vector2) -> Array:
 		return [camera.project_ray_origin(pos), camera.project_ray_normal(pos)]
 	var eye := _xf(camera).origin
 	return [eye, (sphere_point(pos) - eye).normalized()]
+
+
+## Where the mouse ray through screen point pos meets the horizontal plane at
+## height y; null when it is parallel, points away or meets it beyond
+## PLANE_REACH from the eye.
+func plane_hit(pos: Vector2, y: float) -> Variant:
+	var r := ray(pos)
+	var from: Vector3 = r[0]
+	var dir: Vector3 = r[1]
+	if absf(dir.y) < 1e-6:
+		return null
+	var t := (y - from.y) / dir.y
+	if t <= 0.0 or t > PLANE_REACH:
+		return null
+	return from + dir * t
 
 
 ## Screen position of world point p (where the line from the eye to it
