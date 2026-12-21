@@ -6,7 +6,7 @@ extends Node3D
 ##     res://tests/editor_scene_check.tscn -- --no-xr [--case=<name>]
 ## Without --case every case runs.
 
-const CASES := ["new_track", "gap_cut", "loaded_gap", "frame_with_road", "edit_flow", "new_track_build", "move_flow", "official_roundtrip", "drag_history", "open_lap_marks", "click_focus", "piece_marks", "palette"]
+const CASES := ["new_track", "gap_cut", "loaded_gap", "frame_with_road", "edit_flow", "new_track_build", "move_flow", "official_roundtrip", "drag_history", "open_lap_marks", "click_focus", "piece_marks", "palette", "open_road"]
 
 var _fails: Array = []
 
@@ -48,6 +48,8 @@ func _ready() -> void:
 				await case_piece_marks()
 			"palette":
 				await case_palette()
+			"open_road":
+				await case_open_road()
 		if _fails.is_empty():
 			print("OK ", c)
 		else:
@@ -78,7 +80,7 @@ func _editor(m: TrackEditorModel) -> HeightEditor3D:
 func _settle(h: HeightEditor3D) -> void:
 	for i in 300:
 		await get_tree().process_frame
-		if h._job < 0 and not h._full_pending:
+		if h._job < 0 and not h._full_pending and h._open_job < 0 and h._open_want == h._open_key:
 			return
 
 
@@ -284,7 +286,7 @@ func case_gap_cut() -> void:
 
 
 ## A track saved with a gap and loaded again: nothing closed built, the head
-## and the tail are drawn as flat ribbons (with the anchor bar).
+## and the tail are shown as open road (the anchor bar flat).
 func case_loaded_gap() -> void:
 	var src := _example()
 	src.delete(3, 4)
@@ -303,10 +305,12 @@ func case_loaded_gap() -> void:
 	check(gp != null and gp.visible and gp.mesh != null, "preview shown")
 	if gp != null and gp.mesh != null:
 		var n := (gp.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
-		var want := (head[0] as PackedVector3Array).size() + (tail[0] as PackedVector3Array).size() + 6
+		# head and tail are shown as road (built): the anchor bar and the crossing rings stay flat
+		var want := 6
 		for c in m.crossings():      # (and a ring at each crossing of the layout)
 			want += (GapPreview.ring(m, c, m.base, GapPreview.NO_FIT)[0] as PackedVector3Array).size()
-		check(n == want, "head, tail, anchor and crossing rings drawn (%d / %d corners, %d crossings)" % [n, want, m.crossings().size()])
+		check(n == want, "anchor and crossing rings drawn (%d / %d corners, %d crossings)" % [n, want, m.crossings().size()])
+	check(h._open_roads.size() == 2, "head and tail shown as open road (%d)" % h._open_roads.size())
 	await _frames(30)
 	XrManager.save_screenshot("user://screenshots/editor_loaded_gap.png")
 	h.queue_free()
@@ -705,7 +709,9 @@ func case_open_lap_marks() -> void:
 	for g in [m.pieces]:
 		parts += (GapPreview.ribbon(m, m.start, m.start_dir, g, h.place_y(), GapPreview.PLACED)[0] as PackedVector3Array).size()
 	var n := (gp.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() if gp.mesh != null else 0
-	check(rings > 0 and n >= parts + rings, "the crossing rings are drawn in 3D (%d corners, rings %d)" % [n, rings])
+	# (the placed pieces themselves are shown as open road, not as flat ribbons)
+	check(rings > 0 and n == rings, "the crossing rings are drawn in 3D (%d corners, rings %d)" % [n, rings])
+	check(h._open_roads.size() == 1 and parts > 0, "the placed pieces are shown as open road (%d)" % h._open_roads.size())
 	h.mark_range(Vector2i(-1, -1))
 	# Del with nothing marked: the lap is open - pieces only
 	_push_key(KEY_DELETE)
@@ -1122,3 +1128,140 @@ func case_palette() -> void:
 		check(m.pieces == gap_pieces and m.tail == gap_tail, "gap open: one undo step takes the loop back")
 	te.queue_free()
 	await _frames(2)
+
+
+## Placed pieces of an open lap are real road at once (an open TrackPath,
+## see-through), flat at the placing height: on a new track and in a gap of a
+## closed lap. The placed pieces show no flat ribbon once built, a marked one
+## its red ribbon; a click on a placed loop marks it; undo takes it out.
+func case_open_road() -> void:
+	var te: TrackEditor = await _track_editor(null)
+	var m := te.model
+	var h := te.height_editor()
+	m.set_start(Vector2(0, 0))
+	m.place_first(Vector2(0, -200))
+	h.changed()
+	for p in [{"t": "O", "side": 1, "r": 12}, TrackEditorModel.straight(40), {"t": "K", "side": 1, "l": 100},
+			TrackEditorModel.straight(40)]:
+		te._place(m.group_for(p))
+	await _settle(h)
+	check(h.path == null, "new track: nothing closed built")
+	_check_open_road(h, m.start, m.start_dir, "new track", true)
+	check(_open_has(h, "K"), "new track: the corkscrew is in the open road")
+	check(_ribbon_corners(h, GapPreview.PLACED) == 0, "new track: no flat ribbon under the built road (%d)" % _ribbon_corners(h, GapPreview.PLACED))
+	# the frame changes (start moved): the open road moves along with the plan
+	var a0 := _open_first(h, m.start)
+	m.start += Vector2(30, 10)
+	h.changed()
+	await _settle(h)
+	var a1 := _open_first(h, m.start)
+	var want := m.plan_to_path(m.start)
+	check(Vector2(a1.x, a1.z).distance_to(want) < 0.1, "start moved: the open road follows (%s / %s, was %s)" % [a1, want, a0])
+	h._pitch = 0.45
+	h._yaw = 2.3
+	h._retarget()
+	await _camera_still(h)
+	await _frames(10)
+	var shot := OS.get_environment("OPEN_ROAD_SHOT")
+	if shot != "":
+		get_viewport().get_texture().get_image().save_png(shot)
+	te.queue_free()
+	await _frames(2)
+	# a gap in a closed lap: a loop placed into it
+	var m2 := _example()
+	te = await _track_editor(m2)
+	h = te.height_editor()
+	await _settle(h)
+	check(m2.delete(3, 3), "piece 3 deleted")
+	h.changed()
+	te._update()
+	await _settle(h)
+	check(h.path != null and m2.has_gap(), "gap open, the old road shown")
+	var before := m2.pieces.size()
+	te._place(m2.group_for({"t": "O", "side": 1, "r": 12}))
+	var lk := m2.pieces.size() - 1
+	check(lk >= before and m2.pieces[lk].get("t", "") == "O", "the loop placed into the gap")
+	await _settle(h)
+	var k := h._road_prefix()
+	var pose: Array = m2.poses()[k]
+	_check_open_road(h, pose[0], pose[1], "gap", true)
+	# a click on the loop (on the placing plane inside its footprint) marks it
+	# (Shift: the loop sits next to the anchor, where a plain click takes the
+	# green closing suggestion)
+	var lp: Array = m2.poses()[lk]
+	var spot: Vector2 = (lp[0] as Vector2) + (lp[1] as Vector2) * 7.0
+	var q := m2.plan_to_path(spot)
+	h._focus_on(Vector3(q.x, h.place_y(), q.y), 150.0)
+	await _camera_still(h)
+	await _wait_double()
+	var sp: Variant = _plan_screen(h, spot)
+	check(_on_screen(te, sp), "the loop on the screen (%s)" % [sp])
+	if _on_screen(te, sp):
+		_push_click(sp, MOUSE_BUTTON_LEFT, true)
+		await _frames(2)
+		check(h.pieces_marked.x >= 0 and h.pieces_marked.x <= lk and h.pieces_marked.y >= lk, "the click marks the loop (%s, loop %d)" % [h.pieces_marked, lk])
+		check(_ribbon_corners(h, HeightEditor3D.PIECE_ON) > 0, "the marked loop has its red ribbon")
+		h.mark_range(Vector2i(-1, -1))
+	await _wait_double()
+	_push_key(KEY_Z, false, true)
+	await _settle(h)
+	check(m2.pieces.size() == before, "Ctrl+Z takes the loop back (%d / %d)" % [m2.pieces.size(), before])
+	check(not _open_has(h, "O"), "and the open road has no loop any more")
+	te.queue_free()
+	await _frames(2)
+
+
+## The open road chain that starts at plan point pos: exists with triangles,
+## its first sample at pos at the placing height, heading along dir; tall: a
+## loop in it reaches more than 10 m above the placing height.
+func _check_open_road(h: HeightEditor3D, pos: Vector2, dir: Vector2, tag: String, tall: bool) -> void:
+	var e: Dictionary = {}
+	for r in h._open_roads:
+		if (r["pos"] as Vector2).is_equal_approx(pos):
+			e = r
+	check(not e.is_empty(), "%s: an open road starts at the chain start (%d roads)" % [tag, h._open_roads.size()])
+	if e.is_empty():
+		return
+	var node: Node3D = e["node"]
+	var path: TrackPath = e["path"]
+	check(node.is_inside_tree() and _triangles(node) > 0, "%s: the open road has triangles (%d)" % [tag, _triangles(node)])
+	var a := h.model.plan_to_path(pos)
+	var p0 := node.transform * path.center[0]
+	var y := h.place_y()
+	check(p0.distance_to(Vector3(a.x, y, a.y)) < 0.1, "%s: first sample at the chain start (%s / %s)" % [tag, p0, Vector3(a.x, y, a.y)])
+	var p1 := node.transform * path.center[1]
+	var d := h.model.plan_to_path(pos + dir) - a
+	check(Vector2(p1.x - p0.x, p1.z - p0.z).normalized().dot(d.normalized()) > 0.99, "%s: heading along the chain (%s / %s)" % [tag, p1 - p0, d])
+	var top := -INF
+	for c in path.center:
+		top = maxf(top, (node.transform * c).y)
+	if tall:
+		check(top > y + 10.0, "%s: the loop rises above the placing height (%.1f / %.1f)" % [tag, top, y])
+
+
+## First sample of the open road starting at plan point pos (path coordinates).
+func _open_first(h: HeightEditor3D, pos: Vector2) -> Vector3:
+	for r in h._open_roads:
+		if (r["pos"] as Vector2).is_equal_approx(pos):
+			return (r["node"] as Node3D).transform * (r["path"] as TrackPath).center[0]
+	return Vector3(INF, INF, INF)
+
+
+## Whether a piece of type t is in the shown open road.
+func _open_has(h: HeightEditor3D, t: String) -> bool:
+	for r in h._open_roads:
+		for pc in (r["path"] as TrackPath).pieces:
+			if pc["type"] == t:
+				return true
+	return false
+
+
+## Corners of the flat ribbons drawn in colour col.
+func _ribbon_corners(h: HeightEditor3D, col: Color) -> int:
+	if h._open.mesh == null:
+		return 0
+	var n := 0
+	for c in h._open.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR] as PackedColorArray:
+		if c.is_equal_approx(col):
+			n += 1
+	return n

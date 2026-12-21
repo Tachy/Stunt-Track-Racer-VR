@@ -208,6 +208,17 @@ var _job_out: Dictionary = {}
 var _dirty := false               # a dragged point moved since the last rebuild
 var _full_pending := false        # rebuild with the checks when the job is done
 var _rebuild_t := 0.0
+## The placed pieces of the open lap as road (open TrackPath, see-through,
+## flat at the placing height), built on the worker thread: one per chain
+## [{path, node, pos, dir (plan pose of its first piece), y, base}], hung on
+## _open_holder; placed from the plan pose (so it follows frame changes).
+var _open_holder: Node3D
+var _open_roads: Array = []
+var _open_key: Array = []         # what _open_roads is built for (_open_chains())
+var _open_want: Array = []        # what is wanted now
+var _open_job := -1
+var _open_job_key: Array = []
+var _open_out: Array = []
 
 # overlay: line (+ selected piece, problems) and points, each drawn twice:
 # depth-tested and faint through everything
@@ -235,6 +246,9 @@ func setup(m: TrackEditorModel, v: EditorView, track_name: String) -> void:
 	_open = GapPreview.new()
 	_open.model = model
 	add_child(_open)
+	_open_holder = Node3D.new()
+	_open_holder.name = "OpenRoad"
+	add_child(_open_holder)
 	_frame = model.frame_key()
 	if model.closed:
 		# the first build at once (the height surface needs the path)
@@ -557,17 +571,21 @@ func show_open(preview: Array, closes: bool, first_dir := Vector2.ZERO) -> void:
 	_preview_closes = closes
 	_preview_dir = first_dir
 	var parts := []
+	_open_want = _open_chains()
+	_place_open_roads()
 	if not model.closed:
 		var y := place_y()
+		# built as road: only the marked ones as flat (red) ribbons over it
+		var flat := _open_key != _open_want
 		var k := _road_prefix()
 		if k < model.pieces.size():
 			var pose: Array = model.poses()[k]
-			_chain_parts(parts, pose[0], pose[1], model.pieces.slice(k), k, y)
+			_chain_parts(parts, pose[0], pose[1], model.pieces.slice(k), k, y, flat)
 		if model.has_gap():
 			parts.append({"pos": model.tail_pos, "dir": model.tail_dir, "group": [], "y": y,
 				"col": GapPreview.PLACED, "anchor": true})
 			if not _tail_on_road():
-				_chain_parts(parts, model.tail_pos, model.tail_dir, model.tail, model.pieces.size(), y)
+				_chain_parts(parts, model.tail_pos, model.tail_dir, model.tail, model.pieces.size(), y, flat)
 		if not preview.is_empty():
 			var e := model.end_pose()
 			var dir: Vector2 = e[1] if e[1] != Vector2.ZERO else first_dir
@@ -627,8 +645,9 @@ func _road_y(x: float) -> float:
 
 
 ## The pieces of `group` (lap index `first` on) from pose pos / dir as flat
-## ribbons: one part per run of marked / not marked pieces.
-func _chain_parts(parts: Array, pos: Vector2, dir: Vector2, group: Array, first: int, y: float) -> void:
+## ribbons: one part per run of marked / not marked pieces (flat false: the
+## marked runs only - the others are shown as road).
+func _chain_parts(parts: Array, pos: Vector2, dir: Vector2, group: Array, first: int, y: float, flat := true) -> void:
 	var run := []
 	var run_on := false
 	var at := pos
@@ -636,7 +655,8 @@ func _chain_parts(parts: Array, pos: Vector2, dir: Vector2, group: Array, first:
 	for j in group.size():
 		var on := _piece_marked(first + j)
 		if not run.is_empty() and on != run_on:
-			parts.append({"pos": pos, "dir": dir, "group": run, "y": y, "col": PIECE_ON if run_on else GapPreview.PLACED})
+			if run_on or flat:
+				parts.append({"pos": pos, "dir": dir, "group": run, "y": y, "col": PIECE_ON if run_on else GapPreview.PLACED})
 			run = []
 			pos = at
 			dir = heading
@@ -645,7 +665,7 @@ func _chain_parts(parts: Array, pos: Vector2, dir: Vector2, group: Array, first:
 		var e := TrackEditorModel.advance(at, heading, group[j])
 		at = e[0]
 		heading = e[1]
-	if not run.is_empty():
+	if not run.is_empty() and (run_on or flat):
 		parts.append({"pos": pos, "dir": dir, "group": run, "y": y, "col": PIECE_ON if run_on else GapPreview.PLACED})
 
 
@@ -731,7 +751,85 @@ func _poll_job() -> void:
 		_start_job(false)
 
 
+## The open lap's placed pieces that are not on the shown road, as chains to
+## build as road: [place_y, [[plan pos, plan dir, pieces (copies)], ...]]
+## ([]: none - the lap closed or nothing placed beyond the road).
+func _open_chains() -> Array:
+	if model.closed:
+		return []
+	var chains := []
+	var k := _road_prefix()
+	if k < model.pieces.size():
+		var pose: Array = model.poses()[k]
+		chains.append([pose[0], pose[1], model.pieces.slice(k).duplicate(true)])
+	if model.has_gap() and not _tail_on_road():
+		chains.append([model.tail_pos, model.tail_dir, model.tail.duplicate(true)])
+	return [] if chains.is_empty() else [place_y(), chains]
+
+
+## Worker thread: the chains of _open_chains() as open roads, flat at its
+## height. The road is built at base >= PieceMini.BASE (lower puts a tunnel
+## around a flat road) and moved down onto the height (_place_open_roads).
+static func _build_open(key: Array) -> Array:
+	var y: float = key[0]
+	var base := maxf(y, PieceMini.BASE)
+	var out := []
+	for ch: Array in key[1]:
+		var p := TrackPath.new({"name": "open", "base": base, "pieces": ch[2], "heights": []}, true)
+		var node := TrackNode.new().build(p, true)
+		out.append({"path": p, "node": node, "pos": ch[0], "dir": ch[1], "y": y, "base": base})
+	return out
+
+
+## The open roads where their chains start in the current frame: TrackPath's
+## first sample is its origin, heading -z.
+func _place_open_roads() -> void:
+	for r: Dictionary in _open_roads:
+		var a := model.plan_to_path(r["pos"])
+		var d := model.plan_to_path((r["pos"] as Vector2) + (r["dir"] as Vector2)) - a
+		(r["node"] as Node3D).transform = Transform3D(Basis(Vector3.UP, atan2(-d.x, -d.y)),
+				Vector3(a.x, float(r["y"]) - float(r["base"]), a.y))
+
+
+## Builds the open roads anew when the placed pieces changed (one job at a
+## time; meanwhile the old ones and the flat ribbons show). With nothing open
+## any more they go - once the lap is closed, when its build is shown.
+func _poll_open() -> void:
+	if _open_job >= 0:
+		if not WorkerThreadPool.is_task_completed(_open_job):
+			return
+		WorkerThreadPool.wait_for_task_completion(_open_job)
+		_open_job = -1
+		var out := _open_out
+		_open_out = []
+		_take_open(out, _open_job_key)
+	if _open_want == _open_key:
+		return
+	if _open_want.is_empty():
+		if _job < 0 and not _full_pending:
+			_take_open([], [])
+		return
+	var key := _open_want
+	_open_job_key = key
+	_open_job = WorkerThreadPool.add_task(func(): _open_out = _build_open(key))
+
+
+func _take_open(out: Array, key: Array) -> void:
+	for r: Dictionary in _open_roads:
+		(r["node"] as Node).queue_free()
+	_open_roads = out
+	_open_key = key
+	for r: Dictionary in out:
+		_open_holder.add_child(r["node"])
+	show_open(_preview, _preview_closes, _preview_dir)      # (places them; the ribbons follow)
+
+
 func _exit_tree() -> void:
+	if _open_job >= 0:
+		WorkerThreadPool.wait_for_task_completion(_open_job)
+		_open_job = -1
+		for r: Dictionary in _open_out:
+			(r["node"] as Node).free()
 	if _job >= 0:
 		WorkerThreadPool.wait_for_task_completion(_job)
 		_job = -1
@@ -1183,6 +1281,7 @@ func _process(dt: float) -> void:
 			_focus_on(f[0], f[1])
 	_follow_frame()
 	_poll_job()
+	_poll_open()
 	if not _c.is_equal_approx(_target_c) or not is_equal_approx(_d, _target_d):
 		var k := 1.0 - exp(-dt * CAM_SPEED)
 		_c = _c.lerp(_target_c, k)
