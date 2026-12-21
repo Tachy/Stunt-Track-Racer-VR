@@ -28,7 +28,9 @@ const EDITOR := [
 		["Shift+click", "Mark a stretch up to here"],
 		["Right click / Del", "Delete the marked, fill the gap to the yellow mark"],
 		["Gap open", "Only the pieces next to it can be deleted (they widen it)"],
-		["Arrow keys", "Move the marked one grid step"],
+		["Drag the marked", "Move them (gaps are filled, red: no fit)"],
+		["Arrow keys", "Move the marked one grid step (Up: away from you)"],
+		["Drag the start line", "Move it along the straights"],
 		["R", "Reverse the direction of the lap"],
 	]],
 	["Heights", [

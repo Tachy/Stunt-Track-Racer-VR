@@ -380,6 +380,35 @@ func _nudge(key: int) -> void:
 	_h3d.changed()
 
 
+## The marked pieces dragged by offset (plan metres) and released: moved
+## there, the gaps on both sides filled (TrackEditorModel.move_block());
+## lap: the moved() result ({}: no fit - nothing changes).
+func _drag_end_block(offset: Vector2, lap: Dictionary) -> void:
+	var r := _h3d.pieces_marked
+	if lap.is_empty() or not model.move_block(r.x, r.y, offset):
+		_flash(Lang.t("NOT POSSIBLE - THE GAPS CANNOT BE FILLED"))
+		return
+	_h3d.piece = -1
+	_h3d.mark_range(lap["block"])
+	_h3d.changed()
+	_update()
+
+
+## The start line dragged to spot (TrackEditorModel.start_spot()) and
+## released: moved there (TrackEditorModel.move_start()). The pieces are
+## split / joined there, so the marks go.
+func _drag_end_start(spot: Array) -> void:
+	if spot.is_empty() or (int(spot[0]) == 0 and float(spot[1]) < 0.01):
+		return      # nowhere / where it is
+	if not model.move_start(spot[0], spot[1]):
+		_flash(Lang.t("NOT POSSIBLE - TOO NEAR A HEIGHT POINT"))
+		return
+	_h3d.piece = -1
+	_h3d.mark_pieces(-1)
+	_h3d.changed()
+	_update()
+
+
 ## Right click on the marked pieces / Del: they go and leave a gap (with a
 ## gap open: only those next to it, widening it).
 func _delete_marked() -> void:
@@ -807,6 +836,8 @@ func _open_3d() -> void:
 	_h3d.selected.connect(_update)
 	_h3d.placed_click.connect(_placed_click)
 	_h3d.delete_clicked.connect(_delete_marked)
+	_h3d.block_dragged.connect(_drag_end_block)
+	_h3d.start_dragged.connect(_drag_end_start)
 	_nav.model = model
 	_nav.editor3d = _h3d
 	_update()          # (the plan's size first)

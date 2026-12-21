@@ -51,6 +51,11 @@ signal selected
 signal placed_click(at: Vector2)
 ## A right click (not turning) on one of the marked pieces.
 signal delete_clicked
+## The marked pieces dragged by offset (whole plan metres) and released;
+## lap: the lap that gives (TrackEditorModel.moved(); {}: no fit there).
+signal block_dragged(offset: Vector2, lap: Dictionary)
+## The start line dragged to spot (TrackEditorModel.start_spot(), [] none) and released.
+signal start_dragged(spot: Array)
 
 const WALL_LINE := Color("#ffd400")     # vertical walls and their lower points
 const POINT_ON := Color("#4fd8ff")      # selected point
@@ -75,7 +80,9 @@ const OCCLUDE_MARGIN := 0.2             # ... unless another road hides it (by m
 const SKY_DEPTH := 2000.0               # VR pointer over nothing: this far (m)
 const OWN_ROAD := 20.0                  # a road this near along the lap is its own)
 const ROAD_CHUNK := 32                  # road segments per box (_road_hit_ray)
-const CLICK_SLOP := 4.0                 # px a right click may move (else: turning)
+const CLICK_SLOP := 4.0                 # px a click may move (else: turning, dragging)
+const START_MARK := 1.5                 # the start line across the road: this long (m) ...
+const START_GRAB_PX := 10.0             # ... and grabbed this near (pixels; at least START_MARK)
 const XRAY_ALPHA := 0.35                # line and points through walls and ground
 const FOCUS_DIST := 140.0               # camera distance onto a selection
 const CAM_SPEED := 5.0                  # camera travel (1/s)
@@ -139,6 +146,17 @@ var _drag_moved := false
 ## A plain click on one of several marked points: without dragging it
 ## selects that point alone on release.
 var _drag_single := false
+## Moving the marked pieces ("block") or the start line ("start") with the
+## left button (closed lap): on the horizontal plane at _move_y; _move_from
+## the plan point where it began. The model changes on the release only.
+var _move := ""
+var _move_px := Vector2.ZERO
+var _move_y := 0.0
+var _move_from := Vector2.ZERO
+var _move_moved := false
+var _move_offset := Vector2.ZERO  # whole plan metres
+var _move_lap: Dictionary = {}    # TrackEditorModel.moved() for the offset ({}: no fit)
+var _move_spot: Array = []        # TrackEditorModel.start_spot() ([]: none)
 var _right_moved := 0.0           # mouse travel with the right button down (px)
 var _right_down := false
 var _turning := false
@@ -255,7 +273,7 @@ static func line_color(h: float) -> Color:
 
 
 func dragging() -> bool:
-	return _drag >= 0 or _wave_drag or _hold_drag
+	return _drag >= 0 or _wave_drag or _hold_drag or _move != ""
 
 
 # --- building the track ------------------------------------------------------------
@@ -489,6 +507,8 @@ func mark_pieces(k: int, span := false) -> void:
 ## Marks the pieces r.x .. r.y (lap index; x < 0: none); Shift+click marks a
 ## stretch from `anchor` (default: r.x).
 func mark_range(r: Vector2i, anchor := -2) -> void:
+	if _move == "block":
+		_move = ""        # the marks changed under the drag (a key): it ends here
 	pieces_marked = r if r.x >= 0 else Vector2i(-1, -1)
 	_piece_anchor = -1 if r.x < 0 else (anchor if anchor >= -1 else r.x)
 	_static_dirty = true
@@ -560,7 +580,53 @@ func show_open(preview: Array, closes: bool, first_dir := Vector2.ZERO) -> void:
 			if dir != Vector2.ZERO:
 				parts.append({"pos": e[0], "dir": dir, "group": preview, "y": y,
 					"col": GapPreview.CLOSING if closes else GapPreview.SUGGEST})
+	elif _move != "" and _move_moved:
+		_move_parts(parts)
 	_open.show_parts(parts)
+
+
+## The drag of the marked pieces or the start line as flat ribbons: the moved
+## pieces and the pieces that fill the gaps (green; red where they do not
+## fit: the marked pieces where the mouse is), the start line where it would
+## go (green).
+func _move_parts(parts: Array) -> void:
+	if _move == "start":
+		if not _move_spot.is_empty():
+			var sp := model.spot_pose(_move_spot)
+			var y := _road_y(model.piece_x(int(_move_spot[0])) + float(_move_spot[1]))
+			parts.append({"pos": (sp[0] as Vector2) - (sp[1] as Vector2) * START_MARK * 0.5, "dir": sp[1],
+				"group": [TrackEditorModel.straight(START_MARK)], "y": y, "col": GapPreview.CLOSING})
+		return
+	if _move_offset == Vector2.ZERO:
+		return
+	var r := pieces_marked
+	if _move_lap.is_empty():
+		var bp: Array = model.poses()[r.x]
+		parts.append({"pos": (bp[0] as Vector2) + _move_offset, "dir": bp[1],
+			"group": model.pieces.slice(r.x, r.y + 1), "y": _move_y, "col": GapPreview.NO_FIT})
+		return
+	var block: Vector2i = _move_lap["block"]
+	var fill: Array = _move_lap["fill"]
+	var dragged_ones := model.pieces.slice(r.x, r.y + 1)
+	var pos: Vector2 = _move_lap["start"]
+	var dir: Vector2 = _move_lap["start_dir"]
+	var lap: Array = _move_lap["pieces"]
+	for k in lap.size():
+		var p: Dictionary = lap[k]
+		# (block x < 0: the moved pieces run across the start - the same dictionaries)
+		var on := fill.has(k) or (block.x >= 0 and k >= block.x and k <= block.y) \
+				or (block.x < 0 and dragged_ones.any(func(q): return is_same(q, p)))
+		if on:
+			parts.append({"pos": pos, "dir": dir, "group": [p], "y": _move_y, "col": GapPreview.CLOSING})
+		var e := TrackEditorModel.advance(pos, dir, p)
+		pos = e[0]
+		dir = e[1]
+
+
+## Height of the shown road's centre at profile x (current frame).
+func _road_y(x: float) -> float:
+	var i := clampi(path.px.bsearch(x, false) - 1, 0, path.n - 1)
+	return _to_view(path.center[i]).y
 
 
 ## The pieces of `group` (lap index `first` on) from pose pos / dir as flat
@@ -588,6 +654,7 @@ func _chain_parts(parts: Array, pos: Vector2, dir: Vector2, group: Array, first:
 
 ## The model changed outside (keys, undo): line, road and camera follow.
 func changed() -> void:
+	_move = ""            # a drag of pieces or the start line ends (the model is another)
 	_follow_frame()
 	if not _ground_covers():
 		_take_empty()      # a new track grew towards the edge of the ground
@@ -1075,6 +1142,8 @@ func handle(event: InputEvent) -> bool:
 		_mouse = mm.position
 		if _drag >= 0:
 			_drag_to(mm.position)
+		elif _move != "":
+			_move_to(mm.position)
 		elif _wave_drag:
 			_wave_to(mm.position)
 		elif _hold_drag:
@@ -1096,6 +1165,8 @@ func handle(event: InputEvent) -> bool:
 		MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				_left_click(mb.position, mb.double_click, mb.shift_pressed, mb.ctrl_pressed)
+			elif _move != "":
+				_end_move()
 			elif _wave_drag or _hold_drag:
 				_wave_drag = false
 				_hold_drag = false
@@ -1199,6 +1270,8 @@ func _left_click(pos: Vector2, double: bool, shift := false, ctrl := false) -> v
 		if double:
 			select_point(i, true)      # the camera turns around it now
 		return
+	if not double and not shift and not ctrl and _begin_move(pos):
+		return     # (a click without moving marks on the release)
 	var hit: Variant = _road_hit(pos)
 	if hit != null and double and heights_on():
 		var x := _x_of_hit(hit[0], hit[1])
@@ -1214,11 +1287,87 @@ func _left_click(pos: Vector2, double: bool, shift := false, ctrl := false) -> v
 			rebuild(true)
 			edited.emit()
 		return
-	# the road: its piece is marked (selected too, for B and the info line)
+	_road_click(pos, shift)
+
+
+## A click on the road marks its piece (selected too, for B and the info
+## line); beside the road: unmarks.
+func _road_click(pos: Vector2, shift: bool) -> void:
 	var k := _lap_piece_at(pos)
 	if k >= 0 and heights_on():
 		select_piece(k)
 	mark_pieces(k, shift)
+
+
+## Whether screen position pos is on the start line (the mark across the
+## road at the start).
+func _on_start_line(pos: Vector2) -> bool:
+	var hit: Variant = _road_hit(pos)
+	if hit == null:
+		return false
+	var d: Vector3 = (hit[0] as Vector3) - path.center[0]
+	var grab := maxf(START_MARK, START_GRAB_PX * view.pixel_metres(_to_view(hit[0])))
+	return absf(d.dot(path.forward[0])) < grab and absf(d.dot(path.right[0])) <= path.half_width[0] \
+			and absf(d.dot(path.up[0])) < 1.0
+
+
+## Left button down (closed lap): on the start line it begins dragging that,
+## on a marked piece the marked ones. False if neither.
+func _begin_move(pos: Vector2) -> bool:
+	if not heights_on():
+		return false
+	if _on_start_line(pos):
+		_move = "start"
+		_move_y = _to_view(path.center[0]).y
+	elif pieces_marked.x >= 0 and _piece_marked(_lap_piece_at(pos)):
+		_move = "block"
+		_move_y = _to_view(_road_hit(pos)[0]).y
+	else:
+		return false
+	var at: Variant = view.plane_hit(pos, _move_y)
+	if at == null:
+		_move = ""
+		return false
+	_move_from = model.path_to_plan(at)
+	_move_px = pos
+	_move_moved = false
+	_move_offset = Vector2.ZERO
+	_move_lap = {}
+	_move_spot = []
+	return true
+
+
+func _move_to(pos: Vector2) -> void:
+	if not _move_moved and pos.distance_to(_move_px) < CLICK_SLOP:
+		return
+	_move_moved = true
+	var at: Variant = view.plane_hit(pos, _move_y)
+	if at == null:
+		return
+	var w := model.path_to_plan(at)
+	if _move == "start":
+		_move_spot = model.start_spot(w)
+	else:
+		var off := (w - _move_from).round()     # whole metres
+		if off == _move_offset:
+			return
+		_move_offset = off
+		_move_lap = model.moved(pieces_marked.x, pieces_marked.y, off) if off != Vector2.ZERO else {}
+	show_open(_preview, _preview_closes, _preview_dir)
+
+
+## Left button up: the drag is done (TrackEditor changes the model); without
+## moving it was a click.
+func _end_move() -> void:
+	var what := _move
+	_move = ""
+	show_open(_preview, _preview_closes, _preview_dir)
+	if not _move_moved:
+		_road_click(_move_px, false)
+	elif what == "start":
+		start_dragged.emit(_move_spot)
+	elif _move_offset != Vector2.ZERO:
+		block_dragged.emit(_move_offset, _move_lap)
 
 
 func _start_drag(i: int, pos: Vector2) -> void:
@@ -1514,7 +1663,7 @@ func _arrow(v: PackedVector3Array, c: PackedColorArray, herm: Array, x: float) -
 
 
 ## The selected and the marked pieces on the shown road (red strips along
-## both road edges, the line stays visible between them) and rings around the
+## both road edges, the line stays visible between them), the start line and rings around the
 ## problems; through _content's transform (the road may be built in an older
 ## frame).
 func _draw_static() -> void:
@@ -1530,6 +1679,8 @@ func _draw_static() -> void:
 					on[ri] = true
 		for k in on:
 			_piece_strips(kit, k)
+		if model.closed:
+			_start_line(kit)
 	for o in problems:
 		var at: Vector3 = o["at"]
 		var ring := PackedVector3Array()
@@ -1558,6 +1709,15 @@ func _piece_strips(kit: MeshKit, k: int) -> void:
 			var b_i := a_i - path.right[i] * side * 1.6
 			var b_j := a_j - path.right[j] * side * 1.6
 			kit.quad(a_i, a_j, b_j, b_i, PIECE_ON)
+
+
+## The start line: a band across the road at the start (dragged along the
+## straights with the left button).
+func _start_line(kit: MeshKit) -> void:
+	var c := path.center[0] + path.up[0] * 0.12
+	var side := path.right[0] * path.half_width[0]
+	var along := path.forward[0] * START_MARK * 0.5
+	kit.quad(c - side - along, c - side + along, c + side + along, c + side - along, PIECE_ON)
 
 
 ## The points: squares (corners: diamonds) of a constant size on the screen.

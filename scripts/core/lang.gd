@@ -327,7 +327,7 @@ const DE := {
 	"Drag the marked": "Markierte ziehen",
 	"Move them (gaps are filled, red: no fit)": "Verschieben (Lücken werden gefüllt, rot: passt nicht)",
 	"Arrow keys": "Pfeiltasten",
-	"Move the marked one grid step": "Markierte um ein Rasterfeld verschieben",
+	"Move the marked one grid step (Up: away from you)": "Markierte um ein Rasterfeld verschieben (Hoch: von dir weg)",
 	"Right click": "Rechtsklick",
 	"Drag the start line": "Startlinie ziehen",
 	"Move it along the straights": "Entlang der Geraden verschieben",

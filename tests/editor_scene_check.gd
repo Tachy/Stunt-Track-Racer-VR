@@ -6,7 +6,7 @@ extends Node3D
 ##     res://tests/editor_scene_check.tscn -- --no-xr [--case=<name>]
 ## Without --case every case runs.
 
-const CASES := ["new_track", "gap_cut", "loaded_gap", "frame_with_road", "edit_flow", "new_track_build"]
+const CASES := ["new_track", "gap_cut", "loaded_gap", "frame_with_road", "edit_flow", "new_track_build", "move_flow"]
 
 var _fails: Array = []
 
@@ -34,6 +34,8 @@ func _ready() -> void:
 				await case_edit_flow()
 			"new_track_build":
 				await case_new_track_build()
+			"move_flow":
+				await case_move_flow()
 		if _fails.is_empty():
 			print("OK ", c)
 		else:
@@ -136,6 +138,15 @@ func _push_click(pos: Vector2, button := MOUSE_BUTTON_LEFT, shift := false) -> v
 		mb.pressed = down
 		mb.shift_pressed = shift
 		_push(mb)
+
+
+func _push_button(pos: Vector2, down: bool) -> void:
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	mb.position = pos
+	mb.global_position = pos
+	mb.pressed = down
+	_push(mb)
 
 
 func _push_key(key: Key, shift := false, ctrl := false) -> void:
@@ -394,5 +405,159 @@ func case_new_track_build() -> void:
 	m.place([TrackEditorModel.straight(1800.0)])
 	h.changed()
 	check(h._ground_covers() and h._grid_center != grid_before, "the ground follows (%s -> %s)" % [grid_before, h._grid_center])
+	te.queue_free()
+	await _frames(2)
+
+
+## Screen position of world point v moved by plan vector d (same height).
+func _moved_screen(h: HeightEditor3D, v: Vector3, d: Vector2) -> Variant:
+	var q := h.model.plan_to_path(h.model.path_to_plan(v) + d)
+	return h.view.to_screen(Vector3(q.x, v.y, q.y))
+
+
+## The camera's eye in plan coordinates (the same spot whatever the frame).
+func _eye_plan(h: HeightEditor3D) -> Vector2:
+	return h.model.path_to_plan(h.eye())
+
+
+## Whether the lap ends where it starts (TrackEditorModel._closes()).
+func _lap_ends_at_start(m: TrackEditorModel) -> bool:
+	var e: Array = m.poses()[m.pieces.size()]
+	return (e[0] as Vector2).distance_to(m.start) < 0.01 and (e[1] as Vector2).distance_to(m.start_dir) < 0.01
+
+
+## The whole editor on a closed lap: the marked pieces dragged 20 m (the
+## moved lap previewed, the road kept until the release), undo; the start
+## line dragged 10 m along the start straight (the frame changes, the camera
+## does not jump); the Up key nudges the marked pieces away from the viewer.
+## (The model fills gaps with straights and its curves: a lone straight
+## cannot go sideways. So pieces 2 to 7 - marked by a click on piece 2 and a
+## Shift+click on piece 7 - are dragged 20 m on along the start direction,
+## and the nudged piece is one that fits a step away from the viewer.)
+func case_move_flow() -> void:
+	var m := _example()
+	var old: Array = m.to_dict("check")["pieces"]
+	var te: TrackEditor = await _track_editor(m)
+	var h := te.height_editor()
+	await _settle(h)
+	h.select_piece(2, true)
+	await _camera_still(h)
+	var p2: Variant = _road_screen(te, 2)
+	check(_on_screen(te, p2), "piece 2 on the screen (%s)" % [p2])
+	if not _on_screen(te, p2):
+		te.queue_free()
+		return
+	_push_click(p2)
+	var r2 := m.group_range(2)
+	check(h.pieces_marked == r2, "piece 2 marked (%s / %s)" % [h.pieces_marked, r2])
+	# pressed on it and moved less than CLICK_SLOP: a click (it stays marked), no drag
+	_push_button(p2, true)
+	_push_move(p2 + Vector2(2, 1))
+	_push_button(p2 + Vector2(2, 1), false)
+	check(h.pieces_marked == r2 and h._move == "" and m.to_dict("check")["pieces"] == old,
+		"a click without moving marks (%s)" % [h.pieces_marked])
+	h.select_piece(7, true)
+	await _camera_still(h)
+	var p7: Variant = _road_screen(te, 7)
+	check(_on_screen(te, p7), "piece 7 on the screen (%s)" % [p7])
+	if _on_screen(te, p7):
+		_push_click(p7, MOUSE_BUTTON_LEFT, true)
+	check(h.pieces_marked == Vector2i(2, 7), "pieces 2 to 7 marked (%s)" % [h.pieces_marked])
+	# drag them 20 m (on the plane at the road height under the mouse)
+	var grab: Variant = p7 if _on_screen(te, p7) else Vector2.ZERO
+	var hit: Variant = h._road_hit(grab)
+	var at: Vector3 = h._to_view(hit[0]) if hit != null else Vector3.ZERO
+	var shift: Vector2 = (m.poses()[2][1] as Vector2) * 20.0
+	var to: Variant = _moved_screen(h, at, shift)
+	check(hit != null and _on_screen(te, to), "drag target on the screen (%s)" % [to])
+	if hit != null and _on_screen(te, to):
+		var road_before: Node = h._content
+		_push_move(grab)
+		_push_button(grab, true)
+		_push_move(grab.lerp(to, 0.5))
+		_push_move(to)
+		check(m.to_dict("check")["pieces"] == old, "while dragging the model is unchanged")
+		check(h._open.visible and h._open.mesh != null, "the moved lap is previewed")
+		check(h._move_offset.distance_to(shift) < 1.01 and h._move_offset == h._move_offset.round(),
+			"offset in whole metres (%s / %s)" % [h._move_offset, shift])
+		check(not h._move_lap.is_empty(), "the gaps can be filled")
+		await _frames(30)
+		check(h._content == road_before, "the road stays until the release")
+		XrManager.save_screenshot("user://screenshots/editor_move_flow.png")
+		var eye := _eye_plan(h)
+		_push_button(to, false)
+		check(m.closed and m.to_dict("check")["pieces"] != old, "released: the pieces moved")
+		check(_lap_ends_at_start(m), "the moved lap closes")
+		check(_eye_plan(h).distance_to(eye) < 0.01, "the camera does not jump (%s / %s)" % [eye, _eye_plan(h)])
+		check(h._full_pending or h._job >= 0, "a full rebuild follows")
+		await _settle(h)
+		# undo: the old pieces
+		_push_key(KEY_Z, false, true)
+		check(m.closed and m.to_dict("check")["pieces"] == old, "Ctrl+Z: the old pieces")
+		await _settle(h)
+	# the start line 10 m along the start straight
+	h.mark_pieces(-1)
+	h.select_piece(0, true)
+	await _camera_still(h)
+	var s0: Vector3 = h._to_view(h.path.center[0] + h.path.right[0] * h.path.half_width[0] * 0.6)
+	var ps: Variant = h.view.to_screen(s0)
+	var pe: Variant = _moved_screen(h, s0, m.start_dir * 10.0)
+	check(_on_screen(te, ps) and _on_screen(te, pe), "start line on the screen (%s, %s)" % [ps, pe])
+	if _on_screen(te, ps) and _on_screen(te, pe):
+		var start := m.start
+		var sdir := m.start_dir
+		var key := m.frame_key()
+		_push_move(ps)
+		_push_button(ps, true)
+		_push_move(ps.lerp(pe, 0.5))
+		_push_move(pe)
+		check(m.start == start, "while dragging the start stays")
+		var eye := _eye_plan(h)
+		_push_button(pe, false)
+		check(m.start.distance_to(start + sdir * 10.0) < 0.01, "the start moved 10 m (%s -> %s)" % [start, m.start])
+		check(m.frame_key() != key, "the frame changed")
+		check(_eye_plan(h).distance_to(eye) < 0.01, "the camera does not jump (%s / %s)" % [eye, _eye_plan(h)])
+		check(_lap_ends_at_start(m), "the lap still closes")
+		await _settle(h)
+	# Up with a marked piece: nudged away from the viewer
+	var axis := h.plan_step(Vector2.UP)
+	var view_dir := m.path_to_plan(h.look_at_point()) - _eye_plan(h)
+	check(axis.dot(view_dir) > 0.0, "Up is the plan axis away from the viewer (%s, view %s)" % [axis, view_dir])
+	# a piece that fits a step that way and can be clicked on the screen
+	var nk := -1
+	var q2: Variant = null
+	for k in m.pieces.size():
+		var g := m.group_range(k)
+		var fits := false
+		for n in range(1, TrackEditorModel.NUDGE_STEPS + 1):
+			if not m.moved(g.x, g.y, axis * TrackEditorModel.GRID * n).is_empty():
+				fits = true
+				break
+		if not fits:
+			continue
+		h.select_piece(k, true)
+		await _camera_still(h)
+		q2 = _road_screen(te, k)
+		if _on_screen(te, q2):
+			nk = k
+			break
+	check(nk >= 0, "a piece that fits a step that way, on the screen")
+	if _on_screen(te, q2):
+		_push_click(q2)
+		var mk := h.pieces_marked
+		check(mk == m.group_range(nk), "piece %d marked (%s)" % [nk, mk])
+		var before: Array = m.to_dict("check")["pieces"]
+		var pose0: Vector2 = m.poses()[mk.x][0]
+		axis = h.plan_step(Vector2.UP)
+		view_dir = m.path_to_plan(h.look_at_point()) - _eye_plan(h)
+		_push_key(KEY_UP)
+		check(m.to_dict("check")["pieces"] != before, "Up: nudged (pieces changed)")
+		var mk2 := h.pieces_marked
+		check(mk2.x >= 0, "still marked (%s)" % [mk2])
+		if mk2.x >= 0:
+			var step: Vector2 = (m.poses()[mk2.x][0] as Vector2) - pose0
+			check(step.dot(view_dir) > 0.0 and step.normalized().distance_to(axis) < 0.001,
+				"away from the viewer along a plan axis (step %s, view %s)" % [step, view_dir])
+		check(_lap_ends_at_start(m), "the nudged lap closes")
 	te.queue_free()
 	await _frames(2)
