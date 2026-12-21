@@ -54,6 +54,10 @@ const WAVE_REACH := 20.0        # a wave fades out over this many metres each wa
 const WALL_STEEP_SLOPE := 2.7475
 
 var def: Dictionary
+## An open path (def "open": true, the editor's piece miniatures): the pieces
+## as they are, no closure error spread along them and no road from the last
+## sample back to the first. Laps are never open.
+var open := false
 var pieces: Array = []
 var total_length := 0.0
 ## Length of the lap without the loops (x range of the height profile).
@@ -129,6 +133,7 @@ var base_y := PackedFloat32Array()
 
 func _init(track_def: Dictionary) -> void:
 	def = track_def
+	open = bool(def.get("open", false))
 	_layout()
 	_sample()
 	_finish_frames()
@@ -296,7 +301,7 @@ func _piece_pos(p: Dictionary, u: float) -> Array:
 
 func _sample() -> void:
 	var closure_vec := Vector2.ZERO
-	if pieces.size() > 0:
+	if pieces.size() > 0 and not open:
 		var last: Dictionary = pieces[pieces.size() - 1]
 		closure_vec = _piece_pos(last, 1.0)[0]
 	for pi_ in pieces.size():

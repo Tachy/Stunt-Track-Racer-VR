@@ -24,13 +24,16 @@ var _extent := AABB()
 
 ## The miniature of pieces. Its height or, while it turns, its horizontal
 ## footprint (the diagonal of the box) is at most size long. The road is built
-## see-through (the editor's mode), so it carries no collision.
-static func build(pieces: Array, size: float) -> PieceMini:
+## see-through (the editor's mode), so it carries no collision. lead_out: the
+## straight after the pieces (0: none, so a curve at the end reads as the end).
+static func build(pieces: Array, size: float, lead_out := LEAD) -> PieceMini:
 	var mini := PieceMini.new()
 	mini.body = Node3D.new()
 	mini.add_child(mini.body)
-	var all := [TrackEditorModel.straight(LEAD)] + pieces + [TrackEditorModel.straight(LEAD)]
-	var path := TrackPath.new({"name": "mini", "base": BASE, "pieces": all, "heights": []})
+	var all := [TrackEditorModel.straight(LEAD)] + pieces
+	if lead_out > 0.0:
+		all.append(TrackEditorModel.straight(lead_out))
+	var path := TrackPath.new({"name": "mini", "base": BASE, "pieces": all, "heights": [], "open": true})
 	var road := TrackNode.new().build(path, true)
 	mini.body.add_child(road)
 	var box := _bounds(path)
