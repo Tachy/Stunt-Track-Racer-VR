@@ -5,6 +5,14 @@ extends Node3D
 ## free-standing front wheels on visible double-wishbone suspension with
 ## coil-over springs that compress and extend with the physics.
 ## Origin = suspension mount height, forward = -Z.
+##
+## The cockpit is furnished on every car, not only the own one: a steering
+## wheel (turned by update_wheels), three pedals (set_pedals), a gear lever
+## right of the seat (set_lever) and a boxy DriverFigure that holds the wheel,
+## shifts and works the pedals (drive). The dashboard anchor (DASHBOARD_POS, on
+## the cowl, tilted back) exists only for the own car's cockpit view. Head rule:
+## the own car in its cockpit view has no head (the camera sits there); every
+## other model, and the own car seen from outside, shows the head.
 
 ## Wheel mount points (FL, FR, RL, RR) and radii - shared with PlayerCar.
 const WHEEL_POS := [Vector3(-1.1, 0.0, -1.75), Vector3(1.1, 0.0, -1.75),

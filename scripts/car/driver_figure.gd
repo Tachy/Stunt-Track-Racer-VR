@@ -61,10 +61,15 @@ const FOOT_CROSS_LIFT := 0.05
 ## Fingers and thumbs are not drawn farther than this from the camera (m).
 const FINGER_VIEW_RANGE := 12.0
 ## Pole directions for the IK (added to the joint root, x mirrored for the
-## left side). Elbow: out and forward; its y is set per frame (down, up only
-## when the wrist is low). Knees: up, forward and out (high knees spread
+## left side). Elbow: out and forward; its y is set per frame, from
+## ELBOW_POLE_Y_LOW (down) to ELBOW_POLE_Y_HIGH (up) as the wrist drops from
+## ELBOW_WRIST_Y_HIGH to ELBOW_WRIST_Y_LOW (up only when the wrist is low). Knees: up, forward and out (high knees spread
 ## clear of the hands at the bottom of the rim).
 const ELBOW_POLE := Vector3(1.0, 0.0, 0.2)
+const ELBOW_POLE_Y_LOW := -0.4
+const ELBOW_POLE_Y_HIGH := 0.5
+const ELBOW_WRIST_Y_HIGH := 0.56
+const ELBOW_WRIST_Y_LOW := 0.47
 const KNEE_POLE := Vector3(0.8, 1.0, -1.0)
 ## Hand: palm (width, thickness, length), its front face's distance from the
 ## knuckles, the finger centre lines (x), finger cross section, the two finger
@@ -381,7 +386,7 @@ func _pose_arm(i: int, grip: float, off: float, at_lever: float, wheel_deg: floa
 	var hand := Transform3D(hand_b, g)
 	var palm_z := PALM_GAP + PALM.z * 0.5
 	var wrist := hand * Vector3(0.0, r, palm_z + PALM.z * 0.5 + WRIST_GAP)
-	var ik := DriverMotion.two_bone(shoulder, wrist, UPPER_ARM, FOREARM, shoulder + Vector3(ELBOW_POLE.x * sx, lerpf(-0.4, 0.5, smoothstep(0.56, 0.47, wrist.y)), ELBOW_POLE.z))
+	var ik := DriverMotion.two_bone(shoulder, wrist, UPPER_ARM, FOREARM, shoulder + Vector3(ELBOW_POLE.x * sx, lerpf(ELBOW_POLE_Y_LOW, ELBOW_POLE_Y_HIGH, smoothstep(ELBOW_WRIST_Y_HIGH, ELBOW_WRIST_Y_LOW, wrist.y)), ELBOW_POLE.z))
 	var elbow: Vector3 = ik[0]
 	var end: Vector3 = ik[1]
 	_elbow[i] = elbow
