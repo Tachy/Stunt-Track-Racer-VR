@@ -148,6 +148,11 @@ func _push_click(pos: Vector2, button := MOUSE_BUTTON_LEFT, shift := false) -> v
 		_push(mb)
 
 
+## Longer than the editor waits for a double click after a click.
+func _wait_double() -> void:
+	await get_tree().create_timer(HeightEditor3D.DOUBLE_CLICK_WAIT + 0.2).timeout
+
+
 ## A double click: press, release, press (double_click), release.
 func _push_double(pos: Vector2) -> void:
 	_push_move(pos)
@@ -725,11 +730,11 @@ func case_open_lap_marks() -> void:
 	await _frames(2)
 
 
-## A click on a piece or a point: the camera turns around it and zooms onto
-## it (a piece: by its size, a long one farther away; a point: FOCUS_DIST),
-## the wheel's distance is dropped; dragging a point leaves the camera; a
-## double click on a point kinks it (as C) and the next one takes the kink
-## back.
+## A click on a piece or a point: once no double click can follow, the
+## camera turns around it and zooms onto it (a piece: by its size, a long
+## one farther away; a point: FOCUS_DIST), the wheel's distance is dropped;
+## dragging a point leaves the camera; a double click on a point kinks it
+## (as C), the next one takes the kink back, and the camera stays.
 func case_click_focus() -> void:
 	var m := _example()
 	var te: TrackEditor = await _track_editor(m)
@@ -749,7 +754,10 @@ func case_click_focus() -> void:
 	if sp == null:
 		te.queue_free()
 		return
+	var before: Variant = h.focus()
 	_push_click(sp)
+	check(h.focus() == before, "right after the click the camera waits (a double click may follow)")
+	await _wait_double()
 	var pc: Dictionary = h.path.pieces[k]
 	var mid := h._to_view(h.path.center[(int(pc["i0"]) + int(pc["i1"])) / 2])
 	check(h.focus() != null and (h.focus() as Vector3).distance_to(mid) < 0.01, "click on a piece: the camera turns around it (%s / %s)" % [h.focus(), mid])
@@ -773,6 +781,7 @@ func case_click_focus() -> void:
 		te.queue_free()
 		return
 	_push_click(pp)
+	await _wait_double()
 	check(h.point == i and h.focus() != null and (h.focus() as Vector3).distance_to(h._to_view(h.point_pos(i))) < 0.01, "click on a point: the camera turns around it")
 	check(is_equal_approx(h._target_d, HeightEditor3D.FOCUS_DIST), "at FOCUS_DIST (%f)" % h._target_d)
 	await _camera_still(h)
@@ -798,6 +807,8 @@ func case_click_focus() -> void:
 	var hist := m._history.size()
 	_push_double(jp)
 	check(bool(m.points()[j][2]) != corner, "double click: kink toggled (%s)" % [m.points()[j]])
+	await _wait_double()
+	check(h.focus() == f0, "a double click leaves the camera (%s / %s)" % [h.focus(), f0])
 	check(m._history.size() == hist + 1, "one undo step (%d -> %d)" % [hist, m._history.size()])
 	await _settle(h)
 	jp = h.view.to_screen(h._to_view(h.point_pos(j)))

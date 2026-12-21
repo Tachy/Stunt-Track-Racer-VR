@@ -88,6 +88,7 @@ const START_GRAB_PX := 10.0             # ... and grabbed this near (pixels; at 
 const XRAY_ALPHA := 0.35                # line and points through walls and ground
 const FOCUS_DIST := 140.0               # camera distance onto a clicked point
 const PIECE_DIST_MIN := 60.0            # ... onto a clicked piece at least
+const DOUBLE_CLICK_WAIT := 0.5          # a click turns the camera after this (s), unless it became a double click
 const CAM_SPEED := 5.0                  # camera travel (1/s)
 const PITCH_MIN := -0.6                 # below the (see-through) ground
 const PITCH_TOP := 1.5700               # straight down (the plan view)
@@ -136,6 +137,10 @@ var problems: Array = []
 ## it stays from it.
 var _pivot: Variant = null
 var _focus_dist := FOCUS_DIST
+## A click's camera turn, waiting until no double click can follow it any
+## more: [pivot, distance] ([]: none) and the time left (s).
+var _click_focus: Array = []
+var _click_focus_t := 0.0
 
 var _hover := -1
 ## VR: how far along the mouse ray the pointer is drawn (its direction is
@@ -1048,10 +1053,24 @@ func _focus_on(p: Vector3, dist: float) -> void:
 ## The camera turns around the middle of piece k of the shown road and sees
 ## all of it (no-op for k outside the road).
 func focus_piece(k: int) -> void:
+	var f := _piece_focus(k)
+	if not f.is_empty():
+		_focus_on(f[0], f[1])
+
+
+## Pivot and distance onto piece k of the shown road ([]: k is not on it).
+func _piece_focus(k: int) -> Array:
 	if path == null or k < 0 or k >= path.pieces.size():
-		return
+		return []
 	var pc: Dictionary = path.pieces[k]
-	_focus_on(_to_view(path.center[(int(pc["i0"]) + int(pc["i1"])) / 2]), _piece_dist(k))
+	return [_to_view(path.center[(int(pc["i0"]) + int(pc["i1"])) / 2]), _piece_dist(k)]
+
+
+## A click turns the camera onto [pivot, distance] (f; [] none) once no
+## double click can follow it any more.
+func _focus_after_click(f: Array) -> void:
+	_click_focus = f
+	_click_focus_t = DOUBLE_CLICK_WAIT
 
 
 ## Camera distance that shows all of piece k of the shown road: by its size,
@@ -1137,6 +1156,12 @@ func _place_camera() -> void:
 
 func _process(dt: float) -> void:
 	_rebuild_t += dt
+	if not _click_focus.is_empty():
+		_click_focus_t -= dt
+		if _click_focus_t <= 0.0:
+			var f := _click_focus
+			_click_focus = []
+			_focus_on(f[0], f[1])
 	_follow_frame()
 	_poll_job()
 	if not _c.is_equal_approx(_target_c) or not is_equal_approx(_d, _target_d):
@@ -1186,6 +1211,8 @@ func handle(event: InputEvent) -> bool:
 	match mb.button_index:
 		MOUSE_BUTTON_LEFT:
 			if mb.pressed:
+				if mb.double_click:
+					_click_focus = []      # the click before became a double click: no camera turn
 				_left_click(mb.position, mb.double_click, mb.shift_pressed, mb.ctrl_pressed)
 			elif _move != "":
 				_end_move()
@@ -1197,9 +1224,9 @@ func handle(event: InputEvent) -> bool:
 				edited.emit()
 			elif _drag >= 0:
 				if _drag_single and not _drag_moved:
-					select_point(_drag, true)       # a click on one of several: that one alone
-				elif not _drag_moved:
-					_focus_on(_to_view(point_pos(_drag)), FOCUS_DIST)     # a click: the camera turns around it
+					select_point(_drag)       # a click on one of several: that one alone
+				if not _drag_moved:
+					_focus_after_click([_to_view(point_pos(_drag)), FOCUS_DIST])     # the camera turns around it
 				_drag = -1
 				model.end_drag()
 				_update_cursor()
@@ -1326,9 +1353,10 @@ func _left_click(pos: Vector2, double: bool, shift := false, ctrl := false) -> v
 func _road_click(pos: Vector2, shift: bool) -> void:
 	var k := _lap_piece_at(pos)
 	if k >= 0 and heights_on():
-		select_piece(k, true)
-	elif k >= 0:
-		focus_piece(road_index(k))     # (a flat piece not on the shown road: the camera stays)
+		select_piece(k)
+	if k >= 0:
+		# (a flat piece not on the shown road: the camera stays)
+		_focus_after_click(_piece_focus(road_index(k)))
 	mark_pieces(k, shift)
 
 
