@@ -85,3 +85,14 @@ pedals - in the game's boxy style.
   the same), the re-grip limit within 60..120 deg.
 - Tests: the IK and grip / shift / pedal logic in run_tests; a scene check
   or screenshots from the cockpit and from outside.
+
+## Changes after the first build (user, 2026-12-21)
+
+- The footwell is extended forward and closed: the red side walls and the
+  firewall box are pulled forward to below the A-pillar feet (the raked
+  front cage posts, CarModel foot_z), with a red cover (top panel) from
+  there back to the dashboard. The black dashboard / cowl stays where it is.
+- The pedals move forward into the longer footwell (legs less bent).
+- The driver leans back a little in the seat (seat back and torso tilted
+  further back).
+- The arms are a little longer.
