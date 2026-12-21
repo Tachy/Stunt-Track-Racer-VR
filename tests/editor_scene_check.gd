@@ -777,6 +777,12 @@ func case_click_focus() -> void:
 			long_k = i
 		if TrackEditorModel.is_curve(p) and (short_k < 0 or TrackEditorModel.piece_length(p) < TrackEditorModel.piece_length(m.pieces[short_k])):
 			short_k = i
+	# every piece, the last one before the start line too (it ends where
+	# the lap closes, past the last road point)
+	var last := h.path.pieces.size() - 1
+	check(int(h.path.pieces[last]["i1"]) >= h.path.center.size() - 1, "the last piece reaches the lap's end")
+	for c in h.path.pieces.size():
+		check(h._piece_dist(c) >= HeightEditor3D.PIECE_DIST_MIN, "piece %d seen from %f m" % [c, h._piece_dist(c)])
 	check(long_k >= 0 and short_k >= 0 and TrackEditorModel.piece_length(m.pieces[long_k]) > TrackEditorModel.piece_length(m.pieces[short_k]) \
 			and h._piece_dist(long_k) > h._piece_dist(short_k), "a long piece is seen from farther away than a short one")
 	await _camera_still(h)

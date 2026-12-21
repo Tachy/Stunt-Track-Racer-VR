@@ -1095,8 +1095,9 @@ func _focus_after_click(f: Array) -> void:
 func _piece_dist(k: int) -> float:
 	var pc: Dictionary = path.pieces[k]
 	var b := AABB(path.center[int(pc["i0"])], Vector3.ZERO)
-	for i in range(int(pc["i0"]), int(pc["i1"]) + 1):
+	for i in range(int(pc["i0"]), int(pc["i1"])):
 		b = b.expand(path.center[i])
+	b = b.expand(path.center[int(pc["i1"]) % path.center.size()])     # its end (the last piece's: the lap's start)
 	var ext := maxf(b.size.x, maxf(b.size.y, b.size.z))
 	return clampf(ext * 1.3 + 40.0, PIECE_DIST_MIN, _max_dist())
 
