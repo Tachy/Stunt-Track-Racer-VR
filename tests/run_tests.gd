@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -1993,6 +1993,33 @@ func test_editor_view_dome() -> void:
 	check(v.to_screen(cam.position - dome.transform.basis.z * -50.0) == null, "behind: no screen point")
 	dome.free()
 	cam.free()
+
+
+func test_editor_plane_hit() -> void:
+	# Dome variant (R4: a desktop camera needs a viewport, none in _init): the
+	# screen middle looks along the dome's -z, the eye sits at its centre.
+	var dome := Node3D.new()
+	var cam := Camera3D.new()
+	var v := EditorView.new(cam, dome, 2.0, 0.05, Vector2(1000, 800))
+	var mid := Vector2(500, 400)
+	cam.position = Vector3(0, 100, 0)
+	dome.transform = Transform3D(Basis(Vector3.RIGHT, -PI * 0.25), cam.position)
+	var p: Variant = v.plane_hit(mid, 10.0)
+	check(p != null and near((p as Vector3).y, 10.0) and near((p as Vector3).z, -90.0, 0.5), "45 deg down onto y=10")
+	dome.transform = Transform3D(Basis(Vector3.RIGHT, -0.001), cam.position)
+	check(v.plane_hit(mid, 0.0) == null, "near the horizon: beyond PLANE_REACH")
+	dome.transform = Transform3D(Basis(), cam.position)
+	check(v.plane_hit(mid, 0.0) == null, "looking level at y=0 from above: none")
+	dome.transform = Transform3D(Basis(Vector3.RIGHT, 0.5), cam.position)
+	check(v.plane_hit(mid, 0.0) == null, "looking up: none")
+	dome.free()
+	cam.free()
+	var m := TrackEditorModel.new()
+	m.set_start(Vector2(30, 40))
+	check(m.plan_to_path(Vector2(30, 0)).is_equal_approx(Vector2(0, -40)), "no direction yet: -z")
+	var k0 := m.frame_key()
+	m.place_first(Vector2(130, 40))
+	check(m.frame_key() != k0, "first straight turns the frame")
 
 
 ## A wall right on a sample (whole metres on a 400 m start straight: there

@@ -1674,12 +1674,25 @@ func set_loop_radius(k: int, r: float) -> bool:
 ## Plan coordinates of a TrackPath point (the track is built from the origin
 ## heading -z; the editor's start and direction place it in the plan).
 func path_to_plan(v: Vector3) -> Vector2:
-	return start + Vector2(v.x, v.z).rotated(Vector2(0, -1).angle_to(start_dir))
+	return start + Vector2(v.x, v.z).rotated(_frame_angle())
 
 
 ## Path coordinates (x, z) of a plan point (the inverse of path_to_plan).
 func plan_to_path(w: Vector2) -> Vector2:
-	return (w - start).rotated(-Vector2(0, -1).angle_to(start_dir))
+	return (w - start).rotated(-_frame_angle())
+
+
+## Turn of the path frame against the plan; no direction yet counts as -z.
+func _frame_angle() -> float:
+	if start_dir == Vector2.ZERO:
+		return 0.0
+	return Vector2(0, -1).angle_to(start_dir)
+
+
+## The 3D world (path coordinates) changes exactly when this changes:
+## the start point and the angle of the start direction.
+func frame_key() -> Vector3:
+	return Vector3(start.x, start.y, _frame_angle())
 
 
 ## Problems of the built track: crossings closer than MIN_SEPARATION in
