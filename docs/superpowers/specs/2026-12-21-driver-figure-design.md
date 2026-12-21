@@ -96,11 +96,11 @@ pedals - in the game's boxy style.
 - The driver leans back a little in the seat (seat back and torso tilted
   further back).
 - The arms are a little longer.
-- Grip range (user): within a wheel angle of -90..+90 deg the hands always
+- Grip range (user): within a wheel angle of -135..+135 deg the hands always
   hold the wheel in the standard position (left at 9, right at 3 o'clock of
   the wheel itself, turning with it) and never re-grip there. Only beyond
-  +-90 deg do they re-grip (hand over hand, never both off). When the wheel
-  comes back into -90..+90 deg from a larger turn, the standard grip applies
+  +-135 deg do they re-grip (hand over hand, never both off). When the wheel
+  comes back into -135..+135 deg from a larger turn, the standard grip applies
   again: the hands re-grip back to 9 and 3 o'clock of the wheel (one at a
   time) so that inside the range they are always in the standard position.
 - The hands' palms continue the forearms in a line as far as possible
