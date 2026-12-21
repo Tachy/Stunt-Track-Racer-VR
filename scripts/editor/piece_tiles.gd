@@ -59,7 +59,8 @@ func bridge_piece() -> Dictionary:
 
 
 ## The pieces a miniature shows: track / curve a piece of straight with a
-## curve at its end; the others the piece with the current side and size.
+## curve at its end (kept short: the more compact, the larger it is drawn);
+## the others the piece with the current side and size.
 func pieces(kind: String) -> Array:
 	match kind:
 		"loop":
@@ -68,7 +69,7 @@ func pieces(kind: String) -> Array:
 			return [{"t": "K", "side": cork_side, "l": cork_len}]
 		"bridge":
 			return [bridge_piece()]
-	return [TrackEditorModel.straight(40.0), TrackEditorModel.curve("R", 90, 40)]
+	return [TrackEditorModel.straight(24.0), TrackEditorModel.curve("R", 90, 40)]
 
 
 ## The straight a miniature ends with: none after the track / curve tile's

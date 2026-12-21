@@ -27,7 +27,7 @@ extends Node3D
 const DEG_PER_PX := 0.05
 const DOME_DEG := Vector2(160.0, 110.0)     # yaw, pitch range of the screen
 const DOME_RADIUS := 2.0                     # metres from the eye
-const UI_PX := Vector2(1500, 860)            # controls and plan, in the middle
+const UI_PX := Vector2(1500, 860)            # controls, in the middle
 const DOME_STEPS := Vector2i(48, 32)         # mesh resolution of the sphere band
 const DOUBLE_CLICK_TIME := 0.4               # s
 const DOUBLE_CLICK_PX := 8.0

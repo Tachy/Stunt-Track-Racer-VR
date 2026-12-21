@@ -774,8 +774,10 @@ func _unmark_pieces() -> void:
 		show_open(_preview, _preview_closes, _preview_dir)
 
 
-## Marks piece k (B drawbridge, info line). move_camera (a click on a piece): the camera turns around its middle from now on; else
-## (a click in the 3D view) it stays where it is.
+## Marks piece k (B drawbridge, info line). move_camera: the camera turns
+## around the piece's middle from now on - for callers that pick a piece from
+## outside the view (the tests); a click in the 3D view moves the camera
+## itself (_focus_after_click).
 func select_piece(k: int, move_camera := false) -> void:
 	piece = k
 	point = -1

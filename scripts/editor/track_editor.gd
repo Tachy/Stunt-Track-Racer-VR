@@ -1,9 +1,10 @@
 class_name TrackEditor
 extends Control
 ## Track editor (mouse + keyboard; in VR on a screen panel, VrEditorHost):
-## one 3D view (HeightEditor3D) for building, deleting and the heights; the
-## Logic in TrackEditorModel; this node
-## has the toolbar, the files and the keys and turns clicks into pieces.
+## one 3D view (HeightEditor3D) for building, deleting and the heights, and
+## the piece palette on the right (PiecePalette). Logic in TrackEditorModel;
+## this node has the toolbar, the files and the keys and turns clicks into
+## pieces.
 ## Building (the lap open; a new track starts in a top view):
 ##   click        start point / end of the start straight / place the
 ##                suggested piece (green: closes the lap or the gap)

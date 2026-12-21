@@ -285,8 +285,12 @@ func mini_rect(kind: String) -> Rect2:
 	return _mini_rects.get(kind, Rect2())
 
 
-## The tile at pos, "" if none (and over one of its buttons: those are controls).
+## The tile at pos, "" if none (and over one of its buttons: those are
+## controls; and under an open dropdown list - in VR the pointer sits at the
+## miniatures' depth over it).
 func tile_at(pos: Vector2) -> String:
+	if _list_at(pos):
+		return ""
 	for kind in PieceTiles.KINDS:
 		if (_squares.get(kind, Rect2()) as Rect2).has_point(pos):
 			for b in buttons(kind):
@@ -350,6 +354,8 @@ func local_spot(kind: String) -> Transform3D:
 	var px := _pixels(kind)
 	if view.dome == null:
 		var cam := view.camera
+		if not cam.is_inside_tree():
+			return Transform3D.IDENTITY      # no viewport yet (as _layout_key)
 		var dir := cam.project_local_ray_normal(c)
 		var at := dir * DESK_DEPTH
 		# Facing the ray, as if the camera looked straight at it. Off the
@@ -412,6 +418,17 @@ func _process(dt: float) -> void:
 		mini.visible = shown and not _under_list(kind)
 		if mini.visible:
 			mini.spin(dt, kind == _hover)
+
+
+## Whether an open dropdown list covers pos.
+func _list_at(pos: Vector2) -> bool:
+	for m in [loop_menu, cork_menu, bridge_menu]:
+		if m == null:
+			continue
+		var pop: PopupMenu = (m as OptionButton).get_popup()
+		if pop.visible and Rect2(Vector2(pop.position), Vector2(pop.size)).has_point(pos):
+			return true
+	return false
 
 
 ## Whether an open dropdown list lies over the tile (in VR the miniature would
