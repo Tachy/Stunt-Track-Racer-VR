@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_piece_mini", "test_piece_palette_layout", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_piece_palette_layout", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -3627,28 +3627,70 @@ func test_piece_tiles() -> void:
 	check(not PieceTiles.acts(m), "no start straight: tiles do not act")
 	m.place_first(Vector2(0, -100))
 	check(PieceTiles.acts(m), "open end: tiles act")
+	check(PieceTiles.KINDS == ["track", "loop", "cork", "bridge"], "four tiles in order")
 	var t := PieceTiles.new()
-	check(t.group("normal", m).is_empty(), "the normal tile places nothing")
+	check(t.loop_side == 1 and t.cork_side == 1 and near(t.bridge_len, 60.0), "defaults: right, bridge 60 m")
+	check(t.group("track", m).is_empty(), "the track / curve tile places nothing")
+	var g0 := t.group("loop", m)
+	check(g0[-1]["t"] == "O" and int(g0[-1]["side"]) == 1 and not g0[-1].has("r"), "loop right, default radius (%s)" % [g0[-1]])
 	t.loop_r = 20.0
-	var g := t.group("loop_l", m)
+	t.loop_side = -1
+	var g := t.group("loop", m)
 	check(g[-1]["t"] == "O" and int(g[-1]["side"]) == -1 and near(TrackEditorModel.loop_radius(g[-1]), 20.0), "loop left, radius 20")
 	check(not m.loop_group(1)[-1].has("r"), "default loop: no radius key")
 	t.cork_len = 133.0
-	var k := t.group("cork_r", m)
+	var k := t.group("cork", m)
 	check(k[-1]["t"] == "K" and int(k[-1]["side"]) == 1 and near(float(k[-1]["l"]), 130.0), "corkscrew right, length snapped to 130")
+	t.cork_side = -1
+	check(int(t.group("cork", m)[-1]["side"]) == -1, "corkscrew left")
 	check(near(float(m.corkscrew_group_len(1, 500.0)[-1]["l"]), Corkscrew.L_MAX), "length clamped")
 	check(PieceTiles.loop_sizes()[0] == 8.0 and PieceTiles.loop_sizes()[-1] == 30.0 and PieceTiles.loop_sizes().size() == 12, "loop sizes 8..30 by 2")
 	check(PieceTiles.cork_sizes() == [80.0, 90.0, 100.0, 110.0, 120.0, 130.0, 140.0, 150.0, 160.0], "corkscrew sizes")
+	check(PieceTiles.bridge_sizes() == [40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 100.0, 110.0, 120.0], "drawbridge sizes")
+	t.bridge_len = 80.0
+	var b := t.group("bridge", m)
+	check(b.size() == 1 and b[0]["t"] == "S" and b[0].get("bridge", false) and near(float(b[0]["l"]), 80.0), "drawbridge: a straight of 80 m with the flag (%s)" % [b])
 	m.place(g)
 	check(m.pieces[-1]["t"] == "O", "placed")
 	check(m.undo() and m.pieces[-1]["t"] != "O", "one undo step")
-	check(t.pieces("normal").size() == 2 and t.pieces("cork_l")[0]["t"] == "K", "miniature pieces")
+	var tp := t.pieces("track")
+	check(tp.size() == 2 and tp[0]["t"] == "S" and TrackEditorModel.is_curve(tp[1]), "track / curve miniature: a straight, then a curve")
+	check(PieceTiles.lead_out("track") == 0.0 and PieceTiles.lead_out("loop") == PieceMini.LEAD, "no straight after the track miniature's curve")
+	check(t.pieces("cork")[0]["t"] == "K" and int(t.pieces("cork")[0]["side"]) == -1 and t.pieces("bridge")[0].get("bridge", false), "miniature pieces follow side and kind")
+
+
+## A drawbridge from the palette: the placed straight carries "bridge" into
+## the built road, B (toggle_flag) takes it off, undo brings the state back.
+func test_palette_bridge() -> void:
+	var m := TrackEditorModel.new()
+	m.set_start(Vector2.ZERO)
+	m.place_first(Vector2(0, -100))
+	var t := PieceTiles.new()
+	var n := m.pieces.size()
+	m.place(t.group("bridge", m))
+	check(m.pieces.size() == n + 1, "one piece placed (%d -> %d)" % [n, m.pieces.size()])
+	var k := m.pieces.size() - 1
+	check(m.pieces[k].get("bridge", false) and near(float(m.pieces[k]["l"]), 60.0), "the placed straight is a 60 m drawbridge (%s)" % [m.pieces[k]])
+	check(m.undo() and m.pieces.size() == n, "one undo step takes it back")
+	check(m.redo() and m.pieces[k].get("bridge", false), "redo brings it back")
+	# another straight before it: the drawbridge stays its own piece
+	m.place(m.group_for(TrackEditorModel.straight(40.0)))
+	m.place(t.group("bridge", m))
+	check(m.pieces[-1].get("bridge", false) and not m.pieces[-2].get("bridge", false), "a straight then a drawbridge stay two pieces")
+	var path := TrackPath.new(m.to_def("bridge"))
+	var bridges := 0
+	for p in path.pieces:
+		if p["bridge"]:
+			bridges += 1
+	check(bridges == 2, "the built road has two drawbridges (%d)" % bridges)
+	check(m.toggle_flag(k, "bridge") and not m.pieces[k].has("bridge"), "B takes the flag off")
+	check(m.undo() and m.pieces[k].get("bridge", false), "undo: the flag is back")
 
 
 func test_piece_mini() -> void:
 	var t := PieceTiles.new()
 	for kind in PieceTiles.KINDS:
-		var mini := PieceMini.build(t.pieces(kind), 1.0)
+		var mini := PieceMini.build(t.pieces(kind), 1.0, PieceTiles.lead_out(kind))
 		var e := mini.extent()
 		var big := maxf(e.size.y, Vector2(e.size.x, e.size.z).length())
 		check(_mesh_triangles(mini) > 0, "%s: miniature has triangles" % kind)
@@ -3662,10 +3704,10 @@ func test_piece_mini() -> void:
 		for mi in _mesh_nodes(road):
 			var a: AABB = Transform3D(Basis.from_scale(Vector3.ONE * k), road.position * k) * (mi.transform * mi.mesh.get_aabb())
 			check(cube.encloses(a.grow(-0.0005)), "%s: mesh %s inside the cube (%s)" % [kind, mi.name, a])
-		if kind == "loop_l":
+		if kind == "loop":
 			check(e.size.y > 0.5, "loop is tall (%.3f)" % e.size.y)
-		if kind == "normal":
-			check(e.size.y < 0.25, "normal tile is flat (%.3f)" % e.size.y)
+		if kind == "track" or kind == "bridge":
+			check(e.size.y < 0.25, "%s tile is flat (%.3f)" % [kind, e.size.y])
 		var y0 := mini.body.rotation.y
 		mini.spin(1.0, true)
 		check(near(absf(mini.body.rotation.y - y0), TAU / 4.0, 0.05), "%s: hover turn of a quarter (%.3f)" % [kind, mini.body.rotation.y - y0])
@@ -3674,8 +3716,9 @@ func test_piece_mini() -> void:
 		mini.free()
 
 
-## The palette's column: which tile is where, where a miniature stands on the
-## dome (desktop projection: the scene check, R4) and the loop dropdown.
+## The palette's column: which tile is where, the buttons in the tiles,
+## where a miniature stands on the dome (desktop projection: the scene check),
+## the side buttons and the size dropdowns.
 func test_piece_palette_layout() -> void:
 	var p := PiecePalette.new()
 	var r := Rect2(1700, 100, 200, 900)
@@ -3683,20 +3726,28 @@ func test_piece_palette_layout() -> void:
 	for kind in PieceTiles.KINDS:
 		var t := p.tile_rect(kind)
 		check(r.encloses(t) and t.size.x > 50.0 and is_equal_approx(t.size.x, t.size.y), "%s: a square in the bar (%s)" % [kind, t])
-		check(p.tile_at(t.get_center()) == kind, "%s: tile_at of its centre" % kind)
+		check(t.encloses(p.mini_rect(kind)) and p.mini_rect(kind).size.y > 0.5 * t.size.y, "%s: the miniature's part in the square (%s)" % [kind, p.mini_rect(kind)])
+		check(p.tile_at(p.mini_rect(kind).get_center()) == kind, "%s: tile_at of its miniature" % kind)
+		for b in p.buttons(kind):
+			var br := Rect2((b as Control).position + p.position, (b as Control).size)
+			check(t.encloses(br) and not br.intersects(p.mini_rect(kind)), "%s: button %s inside the tile, below the miniature" % [kind, br])
+			check(p.tile_at(br.get_center()) == "", "%s: over a button no tile (it is a control)" % kind)
+			check((b as Control).focus_mode == Control.FOCUS_NONE, "%s: button takes no focus" % kind)
+	check(p.buttons("track").is_empty() and p.buttons("loop").size() == 2 and p.buttons("cork").size() == 2 and p.buttons("bridge") == [p.bridge_menu],
+		"buttons: none / side + size / side + size / size")
 	check(p.covers(Vector2(1750, 500)), "the bar covers its rect")
 	check(not p.covers(Vector2(1690, 500)) and p.tile_at(Vector2(1690, 500)) == "", "nothing left of the bar")
-	check(p.tile_rect("loop_l").position.y < p.tile_rect("cork_r").position.y, "one column, top-down")
+	check(p.tile_rect("track").position.y < p.tile_rect("loop").position.y and p.tile_rect("cork").position.y < p.tile_rect("bridge").position.y, "one column, top-down")
 	var cam := Camera3D.new()
 	var dome := Node3D.new()
 	dome.transform = Transform3D(Basis(Vector3.UP, 0.4), Vector3(1, 10, 2))
 	var v := EditorView.new(cam, dome, 2.0, 0.05, Vector2(3200, 2200))
 	p.setup(v)
-	check(dome.get_child_count() == 5, "five miniatures on the dome (%d)" % dome.get_child_count())
+	check(dome.get_child_count() == 4, "four miniatures on the dome (%d)" % dome.get_child_count())
 	for kind in p.minis:
 		check(p.minis[kind].physics_interpolation_mode == Node.PHYSICS_INTERPOLATION_MODE_OFF, "%s: not interpolated" % kind)
-	var c := p.tile_rect("loop_l").get_center()
-	var spot := p.mini_spot("loop_l")
+	var c := p.mini_rect("loop").get_center()
+	var spot := p.mini_spot("loop")
 	var want := (v.sphere_point(c) - dome.position).normalized()
 	check(near(spot.origin.distance_to(dome.position), 1.9, 0.01), "dome: 1.9 m from the centre (%.3f)" % spot.origin.distance_to(dome.position))
 	check((spot.origin - dome.position).normalized().dot(want) > 0.9999, "dome: along the tile's direction")
@@ -3710,18 +3761,32 @@ func test_piece_palette_layout() -> void:
 		var ex := mn.extent()
 		var tilted: float = (ex.size.y + PieceMini.BASE * mn.body.scale.x) * cos(PiecePalette.TILT) + Vector2(ex.size.x, ex.size.z).length() * sin(PiecePalette.TILT)
 		check(tilted * p._fit[kind] <= 1.001, "%s: fits its square tilted (%.3f)" % [kind, tilted * p._fit[kind]])
-	var old: Node = p.minis["loop_r"]
+	# the loop's size: only its miniature is rebuilt
+	var old: Node = p.minis["loop"]
+	var cork_old: Node = p.minis["cork"]
 	var i := PieceTiles.loop_sizes().find(20.0)
 	p.loop_menu.select(i)
 	p.loop_menu.item_selected.emit(i)
 	check(p.tiles.loop_r == 20.0, "loop dropdown 20 -> loop_r 20 (%.1f)" % p.tiles.loop_r)
-	check(p.minis["loop_r"] != old and dome.get_child_count() == 5, "loop miniatures rebuilt, still five")
+	check(p.minis["loop"] != old and p.minis["cork"] == cork_old and dome.get_child_count() == 4, "loop miniature rebuilt, the others kept, still four")
+	# the side buttons toggle and mirror the miniature
+	check(p.loop_side_btn.text == Lang.t("RIGHT"), "loop side button: right (%s)" % p.loop_side_btn.text)
+	old = p.minis["loop"]
+	p.loop_side_btn.pressed.emit()
+	check(p.tiles.loop_side == -1 and p.loop_side_btn.text == Lang.t("LEFT") and p.minis["loop"] != old, "loop side: left, miniature rebuilt")
+	p.cork_side_btn.pressed.emit()
+	check(p.tiles.cork_side == -1 and p.cork_side_btn.text == Lang.t("LEFT"), "corkscrew side: left")
+	p.cork_side_btn.pressed.emit()
+	check(p.tiles.cork_side == 1, "corkscrew side: right again")
+	var j := PieceTiles.bridge_sizes().find(90.0)
+	p.bridge_menu.select(j)
+	p.bridge_menu.item_selected.emit(j)
+	check(near(p.tiles.bridge_len, 90.0) and dome.get_child_count() == 4, "drawbridge dropdown 90 -> bridge_len 90")
 	p.free()
 	cam.free()
 	dome.free()
 
 
-## Collision objects below n.
 func _collision_count(n: Node) -> int:
 	var count := 1 if n is CollisionObject3D else 0
 	for ch in n.get_children():

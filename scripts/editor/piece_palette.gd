@@ -1,9 +1,11 @@
 class_name PiecePalette
 extends Control
-## The piece palette of the track editor: a column of tiles at the right
-## (normal, loop left / right, corkscrew left / right). Each tile is a square
-## with a real 3D road miniature (PieceMini) standing in it; under the loop
-## and the corkscrew pair a dropdown chooses their size. The squares stay
+## The piece palette of the track editor: a column of four tiles at the right
+## (track / curve, loop, corkscrew, drawbridge). Each tile is a square with a
+## real 3D road miniature (PieceMini) standing in it. At the bottom of the loop
+## and the corkscrew tile a button toggles left / right (the miniature mirrors)
+## and a dropdown chooses the size; the drawbridge tile has the dropdown only.
+## A click on a tile outside its buttons emits tile_pressed. The squares stay
 ## clear in 2D (only a frame and a caption): on the desktop the 2D UI is drawn
 ## over the 3D view, so a filled square would hide the miniature.
 ## The miniatures are children of the camera (desktop) or of the screen
@@ -31,9 +33,13 @@ const MINI_DEPTH_FACTOR := 0.95
 const FILL := 0.8
 ## The miniatures lean their top towards the viewer (rad): seen at a slant from above.
 const TILT := 0.6
-## Space between the column's parts and the height of a dropdown (px).
+## Space between the tiles, the height of a tile's buttons and their inset (px).
 const GAP := 8.0
-const DROP_H := 32.0
+const DROP_H := 28.0
+const PAD := 6.0
+## Height of the caption strip at the top of a tile (px).
+const CAPTION_H := 18.0
+const BUTTON_FONT := 12
 ## Render priority of the miniatures: after the VR screen sphere (20).
 const MINI_PRIORITY := 21
 ## How much a miniature fades while the tiles do not act.
@@ -52,6 +58,10 @@ var view: EditorView
 var minis := {}
 var loop_menu: OptionButton
 var cork_menu: OptionButton
+var bridge_menu: OptionButton
+## The left / right buttons of the loop and the corkscrew tile.
+var loop_side_btn: Button
+var cork_side_btn: Button
 
 ## The node the miniatures hang on: the camera (desktop) or the dome (VR).
 var _anchor: Node3D
@@ -59,6 +69,9 @@ var _rect := Rect2()
 ## What the miniatures' local transforms were computed for (see _layout_key).
 var _placed_for: Variant = null
 var _squares := {}
+## Per kind: the part of the square the miniature stands in (below the
+## caption, above the buttons).
+var _mini_rects := {}
 ## Per kind: scale factor that fits the pedestal in too, and the lift (mini units) that centres it.
 var _fit := {}
 var _lift := {}
@@ -70,21 +83,47 @@ func _init() -> void:
 	name = "PiecePalette"
 	mouse_filter = Control.MOUSE_FILTER_STOP     # clicks on the bar do not reach the field
 	process_priority = 200                       # after the editor's layout of the frame
+	loop_side_btn = _side_button(_on_loop_side)
 	loop_menu = _menu(PieceTiles.loop_sizes(), tiles.loop_r, "RADIUS %d M")
 	loop_menu.item_selected.connect(_on_loop)
+	cork_side_btn = _side_button(_on_cork_side)
 	cork_menu = _menu(PieceTiles.cork_sizes(), tiles.cork_len, "LENGTH %d M")
 	cork_menu.item_selected.connect(_on_cork)
+	bridge_menu = _menu(PieceTiles.bridge_sizes(), tiles.bridge_len, "LENGTH %d M")
+	bridge_menu.item_selected.connect(_on_bridge)
+	_side_texts()
 
 
-## A dropdown of sizes (metres), the current one selected.
+## A dropdown of sizes (metres), the current one selected. Its clicks stay
+## with it (no placing, nothing in the field).
 func _menu(sizes: Array, current: float, label: String) -> OptionButton:
 	var m := OptionButton.new()
 	m.focus_mode = Control.FOCUS_NONE
+	m.add_theme_font_size_override("font_size", BUTTON_FONT)
+	m.fit_to_longest_item = false     # the tile sets its width
+	m.clip_text = true
 	for s in sizes:
 		m.add_item(_size_text(label, s))
 	m.select(maxi(0, sizes.find(current)))
 	add_child(m)
 	return m
+
+
+## The left / right button of a tile.
+func _side_button(action: Callable) -> Button:
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", BUTTON_FONT)
+	b.clip_text = true
+	b.pressed.connect(action)
+	add_child(b)
+	return b
+
+
+## The side buttons show the side chosen.
+func _side_texts() -> void:
+	loop_side_btn.text = Lang.t("LEFT") if tiles.loop_side < 0 else Lang.t("RIGHT")
+	cork_side_btn.text = Lang.t("LEFT") if tiles.cork_side < 0 else Lang.t("RIGHT")
 
 
 ## The text of a dropdown entry (literal keys, so the translation check finds them).
@@ -97,15 +136,13 @@ static func _size_text(label: String, s: float) -> String:
 ## The caption of a tile.
 static func _caption(kind: String) -> String:
 	match kind:
-		"loop_l":
-			return Lang.t("LOOP LEFT")
-		"loop_r":
-			return Lang.t("LOOP RIGHT")
-		"cork_l":
-			return Lang.t("CORKSCREW LEFT")
-		"cork_r":
-			return Lang.t("CORKSCREW RIGHT")
-	return Lang.t("CURVES AND STRAIGHTS")
+		"loop":
+			return Lang.t("LOOP")
+		"cork":
+			return Lang.t("CORKSCREW")
+		"bridge":
+			return Lang.t("DRAWBRIDGE")
+	return Lang.t("TRACK / CURVE")
 
 
 ## Builds the miniatures on the view's camera (desktop) or dome (VR).
@@ -116,9 +153,9 @@ func setup(v: EditorView) -> void:
 		_make(kind)
 
 
-## Builds the miniature of kind (once; again only when its size changes).
+## Builds the miniature of kind (once; again only when its side or size changes).
 func _make(kind: String) -> void:
-	var mini := PieceMini.build(tiles.pieces(kind), 1.0)
+	var mini := PieceMini.build(tiles.pieces(kind), 1.0, PieceTiles.lead_out(kind))
 	mini.name = "Mini_" + kind
 	_on_top(mini)
 	var e := mini.extent()
@@ -136,7 +173,7 @@ func _make(kind: String) -> void:
 	_placed_for = null     # its local transform is set on the next frame
 
 
-## Throws the miniatures of kinds away and builds them anew (a size changed).
+## Throws the miniatures of kinds away and builds them anew (a side or size changed).
 func _rebuild(kinds: Array) -> void:
 	for kind in kinds:
 		var old: PieceMini = minis.get(kind)
@@ -152,12 +189,29 @@ func _rebuild(kinds: Array) -> void:
 
 func _on_loop(i: int) -> void:
 	tiles.loop_r = PieceTiles.loop_sizes()[i]
-	_rebuild(["loop_l", "loop_r"])
+	_rebuild(["loop"])
 
 
 func _on_cork(i: int) -> void:
 	tiles.cork_len = PieceTiles.cork_sizes()[i]
-	_rebuild(["cork_l", "cork_r"])
+	_rebuild(["cork"])
+
+
+func _on_bridge(i: int) -> void:
+	tiles.bridge_len = PieceTiles.bridge_sizes()[i]
+	_rebuild(["bridge"])
+
+
+func _on_loop_side() -> void:
+	tiles.loop_side = -tiles.loop_side
+	_side_texts()
+	_rebuild(["loop"])
+
+
+func _on_cork_side() -> void:
+	tiles.cork_side = -tiles.cork_side
+	_side_texts()
+	_rebuild(["cork"])
 
 
 ## The point on the sphere point's ray from the sphere's centre where a
@@ -166,13 +220,25 @@ static func mini_point(centre: Vector3, sphere_pt: Vector3) -> Vector3:
 	return centre + (sphere_pt - centre) * MINI_DEPTH_FACTOR
 
 
-## The side of a square in r: five squares, two dropdowns and the gaps fit.
+## The side of a square in r: four squares and the gaps fit.
 func _layout_side(r: Rect2) -> float:
-	return maxf(0.0, minf(r.size.x, (r.size.y - 2.0 * DROP_H - 6.0 * GAP) / 5.0))
+	return maxf(0.0, minf(r.size.x, (r.size.y - 3.0 * GAP) / 4.0))
 
 
-## Lays the tiles out top-down in r (one column; a tile is a square for the
-## miniature, the loop and the corkscrew pair have a dropdown under them).
+## The buttons inside the tile of kind, left to right.
+func buttons(kind: String) -> Array:
+	match kind:
+		"loop":
+			return [loop_side_btn, loop_menu]
+		"cork":
+			return [cork_side_btn, cork_menu]
+		"bridge":
+			return [bridge_menu]
+	return []
+
+
+## Lays the tiles out top-down in r (one column of squares; the buttons of a
+## tile in a row at its bottom, the side button the narrower one).
 func place_in(r: Rect2) -> void:
 	if r == _rect:
 		return
@@ -182,15 +248,21 @@ func place_in(r: Rect2) -> void:
 	var s := _layout_side(r)
 	var x := r.position.x + (r.size.x - s) * 0.5
 	var y := r.position.y
-	for part in ["normal", "loop_l", "loop_r", loop_menu, "cork_l", "cork_r", cork_menu]:
-		if part is String:
-			_squares[part] = Rect2(x, y, s, s)
-			y += s + GAP
-		else:
-			var m := part as OptionButton
-			m.position = Vector2(x, y) - r.position
-			m.size = Vector2(s, DROP_H)
-			y += DROP_H + GAP
+	for kind in PieceTiles.KINDS:
+		var sq := Rect2(x, y, s, s)
+		_squares[kind] = sq
+		var btns := buttons(kind)
+		var bottom := PAD + (DROP_H + PAD if not btns.is_empty() else 0.0)
+		_mini_rects[kind] = Rect2(x, y + CAPTION_H, s, maxf(0.0, s - CAPTION_H - bottom))
+		var bx := x + PAD
+		var by := y + s - PAD - DROP_H
+		var free_w := maxf(0.0, s - PAD * float(btns.size() + 1))
+		for b in btns:
+			var w := free_w if btns.size() == 1 else (free_w * 0.66 if b is OptionButton else free_w * 0.34)
+			(b as Control).position = Vector2(bx, by) - r.position
+			(b as Control).size = Vector2(w, DROP_H)
+			bx += w + PAD
+		y += s + GAP
 	queue_redraw()
 
 
@@ -199,10 +271,18 @@ func tile_rect(kind: String) -> Rect2:
 	return _squares.get(kind, Rect2())
 
 
-## The tile at pos, "" if none.
+## The part of a tile's square its miniature stands in (viewport pixels).
+func mini_rect(kind: String) -> Rect2:
+	return _mini_rects.get(kind, Rect2())
+
+
+## The tile at pos, "" if none (and over one of its buttons: those are controls).
 func tile_at(pos: Vector2) -> String:
 	for kind in PieceTiles.KINDS:
 		if (_squares.get(kind, Rect2()) as Rect2).has_point(pos):
+			for b in buttons(kind):
+				if (b as Control).visible and Rect2((b as Control).position + position, (b as Control).size).has_point(pos):
+					return ""
 			return kind
 	return ""
 
@@ -253,10 +333,12 @@ func mini_spot(kind: String) -> Transform3D:
 ## DESK_DEPTH in front of the camera, facing it (squashed against the slant
 ## of the image plane off the window's middle); VR in the tile's direction from the
 ## sphere's centre at MINI_DEPTH_FACTOR of its radius, facing the centre.
-## Scaled so the miniature spans FILL of the tile; leaning back by TILT.
+## The tile's miniature part (mini_rect) is the reference: its centre, and
+## scaled so the miniature spans FILL of its smaller side; leaning back by TILT.
 func local_spot(kind: String) -> Transform3D:
-	var sq: Rect2 = _squares.get(kind, Rect2())
-	var c := sq.get_center()
+	var mr: Rect2 = _mini_rects.get(kind, Rect2())
+	var c := mr.get_center()
+	var side := minf(mr.size.x, mr.size.y)
 	var fit: float = _fit.get(kind, 1.0)
 	if view.dome == null:
 		var cam := view.camera
@@ -270,7 +352,7 @@ func local_spot(kind: String) -> Transform3D:
 		# covers pixel_metres * cos(a) there (the depth along the view).
 		var ca := dir.dot(Vector3.FORWARD)
 		var h := cam.get_viewport().get_visible_rect().size.y
-		var k := sq.size.x * FILL * HeightRibbon.metres_per_pixels(1.0, DESK_DEPTH, cam.fov, h) * ca * fit
+		var k := side * FILL * HeightRibbon.metres_per_pixels(1.0, DESK_DEPTH, cam.fov, h) * ca * fit
 		var b := Basis.looking_at(dir, Vector3.UP) * Basis(Vector3.RIGHT, TILT)
 		var rad := Vector3.FORWARD - dir * ca
 		if rad.length_squared() > 1e-8:
@@ -280,7 +362,7 @@ func local_spot(kind: String) -> Transform3D:
 		return Transform3D(b, at).scaled_local(Vector3.ONE * k)
 	var d := view._dir(c)
 	var depth := view.radius * MINI_DEPTH_FACTOR
-	var kv := sq.size.x * FILL * deg_to_rad(view.deg_per_px) * depth * fit
+	var kv := side * FILL * deg_to_rad(view.deg_per_px) * depth * fit
 	var b := Basis.looking_at(d, Vector3.UP) * Basis(Vector3.RIGHT, TILT)
 	return Transform3D(b, d * depth).scaled_local(Vector3.ONE * kv)
 
@@ -319,7 +401,7 @@ func _process(dt: float) -> void:
 ## Whether an open dropdown list lies over the tile (in VR the miniature would
 ## be drawn over it).
 func _under_list(kind: String) -> bool:
-	for m in [loop_menu, cork_menu]:
+	for m in [loop_menu, cork_menu, bridge_menu]:
 		var pop: PopupMenu = (m as OptionButton).get_popup()
 		if pop.visible and Rect2(Vector2(pop.position), Vector2(pop.size)).intersects(_squares.get(kind, Rect2())):
 			return true
@@ -356,7 +438,7 @@ func _set_hover(kind: String) -> void:
 
 
 ## Frames and captions; the inside of a square stays clear for the miniature.
-## The normal tile is always lit, the others while the mouse is over them.
+## The track / curve tile is always lit, the others while the mouse is over them.
 func _draw() -> void:
 	var font := get_theme_default_font()
 	for kind in PieceTiles.KINDS:
@@ -364,7 +446,7 @@ func _draw() -> void:
 		if not sq.has_area():
 			continue
 		var local := Rect2(sq.position - position, sq.size)
-		var lit: bool = kind == "normal" or kind == _hover
+		var lit: bool = kind == "track" or kind == _hover
 		draw_rect(local, LIT_COLOR if lit else FRAME_COLOR, false, 3.0 if lit else 1.5)
 		var at := local.position + Vector2(0, CAPTION_SIZE + 4)
 		draw_string_outline(font, at, _caption(kind), HORIZONTAL_ALIGNMENT_CENTER, local.size.x, CAPTION_SIZE, 4, Color(0, 0, 0, 0.8))

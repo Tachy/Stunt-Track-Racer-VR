@@ -11,12 +11,14 @@ extends Control
 ##                until placed or the mouse moves on by STEP_KEEP
 ##   O, Shift+O   loop (shifted to the right / left)
 ##   K, Shift+K   corkscrew to the right / left, as long as the mouse is ahead
-## Piece palette (PiecePalette, bar PALETTE_W wide at the right): tiles for
-##   normal, loop left / right and corkscrew left / right, each with a 3D
-##   miniature that turns slowly while the mouse is over it. A click on a loop
-##   or corkscrew tile places it at the open end (like O / K); the normal tile
-##   is the default mode and never places. The radius dropdown under the loops
-##   and the length dropdown under the corkscrews set their size (kept for the
+## Piece palette (PiecePalette, bar PALETTE_W wide at the right): four tiles,
+##   track / curve, loop, corkscrew and drawbridge, each with a 3D miniature
+##   that turns slowly while the mouse is over it. A click on the loop,
+##   corkscrew or drawbridge tile (outside its buttons) places it at the open
+##   end (loop / corkscrew like O / K; the drawbridge a straight with "bridge"
+##   set, like B); the track / curve tile is the default mode and never places.
+##   Buttons in the loop and corkscrew tiles toggle left / right and choose the
+##   radius / length; the drawbridge's chooses its length (kept for the
 ##   session; O / K do not change them). With no open end the tiles are dimmed.
 ##   In VR the miniatures have real depth just in front of the screen sphere.
 ## Deleting: a click on the road marks its piece (with its run-out) or
@@ -144,13 +146,13 @@ func _build_palette() -> void:
 	_palette.tile_pressed.connect(_on_tile)
 
 
-## A tile was clicked: a loop or corkscrew goes to the open end; the normal tile
-## is the mode of the field (nothing to do).
+## A tile was clicked: a loop, corkscrew or drawbridge goes to the open end;
+## the track / curve tile is the mode of the field (nothing to do).
 func _on_tile(kind: String) -> void:
 	if not PieceTiles.acts(model):
 		_flash(Lang.t("TILES NEED AN OPEN END"))
 		return
-	if kind == "normal":
+	if kind == "track":
 		return
 	_place(_palette.tiles.group(kind, model))
 

@@ -894,12 +894,12 @@ func case_piece_marks() -> void:
 	await _frames(2)
 
 
-## Each miniature's origin projects onto its tile's centre (<= 5 px).
+## Each miniature's origin projects onto the centre of its tile's miniature part (<= 5 px).
 func _check_spots(h: HeightEditor3D, pal: PiecePalette, tag: String) -> void:
 	for kind in PieceTiles.KINDS:
 		var o: Vector3 = pal.mini_spot(kind).origin
 		var sp: Vector2 = h.view.camera.unproject_position(o)
-		var off := sp.distance_to(pal.tile_rect(kind).get_center())
+		var off := sp.distance_to(pal.mini_rect(kind).get_center())
 		check(off <= 5.0, "%s spot projects on its tile%s (%.1f px off)" % [kind, tag, off])
 
 
@@ -920,7 +920,7 @@ func _check_fixed_while_moving(h: HeightEditor3D, pal: PiecePalette) -> void:
 			if not mini.visible:
 				continue
 			var o: Vector3 = mini.get_global_transform_interpolated() * Vector3(0, -float(pal._lift[kind]), 0)
-			var off := cam.unproject_position(o).distance_to(pal.tile_rect(kind).get_center())
+			var off := cam.unproject_position(o).distance_to(pal.mini_rect(kind).get_center())
 			if off > worst:
 				worst = off
 				worst_kind = kind
@@ -928,17 +928,26 @@ func _check_fixed_while_moving(h: HeightEditor3D, pal: PiecePalette) -> void:
 	print("  palette jitter check: worst %s %.2f px" % [worst_kind, worst])
 
 
-## The palette bar in the whole editor: loops and corkscrews by click (sizes
-## from the dropdowns), undo / redo, the normal tile places nothing, the hover
-## turns a miniature, a closed lap dims the tiles and a click flashes a hint;
-## each miniature's origin projects onto its tile's centre.
+## Centre of a tile's button (viewport pixels).
+static func _button_spot(b: Control) -> Vector2:
+	return b.get_global_rect().get_center()
+
+
+## The palette bar in the whole editor: four tiles. Loop / corkscrew /
+## drawbridge by click, their side buttons and sizes (the buttons place
+## nothing), undo / redo, the track / curve tile places nothing, the hover
+## turns a miniature, before the start straight and on a closed lap the tiles
+## are dimmed and a click flashes a hint, with a gap open a tile places at the
+## head end; each miniature stays on its tile, also while the camera moves.
 func case_palette() -> void:
 	var te: TrackEditor = await _track_editor(null)
 	var m := te.model
 	var h := te.height_editor()
 	var pal: PiecePalette = te._palette
 	await _frames(3)
-	check(pal.minis.size() == 5, "five miniatures (%d)" % pal.minis.size())
+	check(pal.minis.size() == 4, "four miniatures (%d)" % pal.minis.size())
+	for kind in pal.minis:
+		check(pal.minis[kind].get_parent() == h.view.camera, "%s: hangs on the camera" % kind)
 	# a new track: start and start straight
 	_push_click(get_viewport().get_visible_rect().size * 0.5)
 	await _frames(2)
@@ -948,7 +957,7 @@ func case_palette() -> void:
 	check(pal.modulate.a < 1.0, "before the start straight: the palette is dimmed (%.2f)" % pal.modulate.a)
 	await _frames(2)
 	var no_start := m.pieces.duplicate(true)
-	_push_click(pal.tile_rect("loop_r").get_center())
+	_push_click(pal.mini_rect("loop").get_center())
 	await _frames(2)
 	check(m.pieces == no_start and m.start_dir == Vector2.ZERO, "before the start straight: a click changes nothing")
 	check(te._status.text == Lang.t("TILES NEED AN OPEN END"), "before the start straight: the hint (%s)" % te._status.text)
@@ -959,7 +968,7 @@ func case_palette() -> void:
 	await _frames(3)
 	check(m.start_dir != Vector2.ZERO and m.pieces.size() == 1, "start straight built (%d)" % m.pieces.size())
 	await _wait_double()
-	check(pal.tile_rect("loop_r").has_area(), "tile squares laid out")
+	check(pal.tile_rect("loop").has_area(), "tile squares laid out")
 	check(is_equal_approx(pal.modulate.a, 1.0), "open end: the palette is lit (%.2f)" % pal.modulate.a)
 	# the miniatures stand on their tiles (desktop projection), also after zooming
 	_check_spots(h, pal, "")
@@ -974,38 +983,61 @@ func case_palette() -> void:
 	await _frames(3)
 	te._update()
 	check(te._help.visible, "help is open")
-	check(te._help.get_global_rect().end.x <= pal.tile_rect("loop_r").position.x, "help ends left of the tiles (%s / %s)" % [te._help.get_global_rect(), pal.tile_rect("loop_r")])
-	# loop right, default size
+	check(te._help.get_global_rect().end.x <= pal.tile_rect("loop").position.x, "help ends left of the tiles (%s / %s)" % [te._help.get_global_rect(), pal.tile_rect("loop")])
+	# loop, default side (right) and size
 	var n := m.pieces.size()
-	_push_click(pal.tile_rect("loop_r").get_center())
+	_push_click(pal.mini_rect("loop").get_center())
 	await _frames(2)
 	check(m.pieces.size() > n and m.pieces[-1].get("t", "S") == "O" and m.pieces[-1].get("side", 0) == 1,
-		"loop_r: a loop on the right (%s)" % [m.pieces[-1]])
+		"loop: a loop on the right (%s)" % [m.pieces[-1]])
 	var after_loop := m.pieces.size()
-	check(after_loop == n + 1 or after_loop == n + 2, "only the loop (+ maybe a bridge) placed (%d -> %d)" % [n, after_loop])
+	check(after_loop == n + 1 or after_loop == n + 2, "only the loop (+ maybe a run-out) placed (%d -> %d)" % [n, after_loop])
 	_push_key(KEY_H)
 	await _frames(3)
 	check(not te._help.visible, "help closed again")
 	await _wait_double()
-	# loop radius 20 through the dropdown, loop left
+	# the loop's side button: a click toggles to the left, places nothing
+	var snap := m.pieces.duplicate(true)
+	var loop_mini: Node = pal.minis["loop"]
+	_push_click(_button_spot(pal.loop_side_btn))
+	await _frames(2)
+	check(pal.tiles.loop_side == -1 and pal.loop_side_btn.text == Lang.t("LEFT"), "side button: loop left (%d, %s)" % [pal.tiles.loop_side, pal.loop_side_btn.text])
+	check(pal.minis["loop"] != loop_mini, "side button: the loop miniature rebuilt (mirrored)")
+	check(m.pieces == snap and h.pieces_marked.x < 0, "side button: nothing placed, nothing marked")
+	check(te.ui_at(_button_spot(pal.loop_side_btn)) and pal.tile_at(_button_spot(pal.loop_side_btn)) == "", "side button: a control, not the tile")
+	# the size button opens its list (nothing placed); radius 20 chosen
+	_push_click(_button_spot(pal.loop_menu))
+	await _frames(2)
+	check(pal.loop_menu.get_popup().visible, "size button: its list is open")
+	check(m.pieces == snap, "size button: nothing placed")
+	check(te.ui_at(pal.loop_menu.get_popup().position + Vector2i(4, 4)), "ui_at covers the open list")
+	pal.loop_menu.get_popup().hide()
+	await _frames(2)
 	var i20: int = PieceTiles.loop_sizes().find(20.0)
 	pal.loop_menu.select(i20)
 	pal.loop_menu.item_selected.emit(i20)
-	_push_click(pal.tile_rect("loop_l").get_center())
+	await _wait_double()
+	_push_click(pal.mini_rect("loop").get_center())
 	await _frames(2)
 	var lp: Dictionary = m.pieces[-1]
 	check(lp.get("t", "S") == "O" and lp.get("side", 0) == -1 and absf(TrackEditorModel.loop_radius(lp) - 20.0) < 0.01,
-		"loop_l with radius 20 (%s)" % [lp])
+		"loop left with radius 20 (%s)" % [lp])
 	await _wait_double()
-	# corkscrew 140, right
+	# corkscrew 140, toggled left and back to the right
+	_push_click(_button_spot(pal.cork_side_btn))
+	await _frames(2)
+	_push_click(_button_spot(pal.cork_side_btn))
+	await _frames(2)
+	check(pal.tiles.cork_side == 1, "corkscrew side: right again")
 	var i140: int = PieceTiles.cork_sizes().find(140.0)
 	pal.cork_menu.select(i140)
 	pal.cork_menu.item_selected.emit(i140)
+	await _wait_double()
 	var before_cork := m.pieces.duplicate(true)
-	_push_click(pal.tile_rect("cork_r").get_center())
+	_push_click(pal.mini_rect("cork").get_center())
 	await _frames(2)
 	var kp: Dictionary = m.pieces[-1]
-	check(kp.get("t", "S") == "K" and absf(float(kp.get("l", 0.0)) - 140.0) < 0.01, "cork_r length 140 (%s)" % [kp])
+	check(kp.get("t", "S") == "K" and kp.get("side", 0) == 1 and absf(float(kp.get("l", 0.0)) - 140.0) < 0.01, "corkscrew right, length 140 (%s)" % [kp])
 	var with_cork := m.pieces.duplicate(true)
 	_push_key(KEY_Z, false, true)
 	await _frames(2)
@@ -1013,26 +1045,46 @@ func case_palette() -> void:
 	_push_key(KEY_Y, false, true)
 	await _frames(2)
 	check(m.pieces == with_cork, "Ctrl+Y: back")
-	# ui_at, the normal tile places nothing
-	check(te.ui_at(pal.tile_rect("normal").get_center()), "ui_at on a tile")
-	var snap := m.pieces.duplicate(true)
-	_push_click(pal.tile_rect("normal").get_center())
+	await _wait_double()
+	# the drawbridge, 80 m
+	var i80: int = PieceTiles.bridge_sizes().find(80.0)
+	pal.bridge_menu.select(i80)
+	pal.bridge_menu.item_selected.emit(i80)
+	var before_bridge := m.pieces.duplicate(true)
+	_push_click(pal.mini_rect("bridge").get_center())
 	await _frames(2)
-	check(m.pieces == snap, "normal tile: nothing changed")
+	var bp: Dictionary = m.pieces[-1]
+	check(m.pieces.size() == before_bridge.size() + 1 and bp.get("t", "S") == "S" and bp.get("bridge", false) and absf(float(bp.get("l", 0.0)) - 80.0) < 0.01,
+		"drawbridge: an 80 m straight with the flag (%s)" % [bp])
+	_push_key(KEY_Z, false, true)
+	await _frames(2)
+	check(m.pieces == before_bridge, "Ctrl+Z: the drawbridge taken back in one step")
+	_push_key(KEY_Y, false, true)
+	await _frames(2)
+	# ui_at, the track / curve tile places nothing
+	check(te.ui_at(pal.tile_rect("track").get_center()), "ui_at on a tile")
+	snap = m.pieces.duplicate(true)
+	_push_click(pal.tile_rect("track").get_center())
+	await _frames(2)
+	check(m.pieces == snap, "track / curve tile: nothing changed")
 	await _wait_double()
 	# hover turns the miniature
-	var mini: PieceMini = pal.minis["loop_l"]
+	var mini: PieceMini = pal.minis["cork"]
 	var yaw0 := mini.body.rotation.y
-	_push_move(pal.tile_rect("loop_l").get_center())
+	_push_move(pal.mini_rect("cork").get_center())
 	await get_tree().create_timer(0.5).timeout
-	check(pal.hovered() == "loop_l", "hovered: %s" % pal.hovered())
+	check(pal.hovered() == "cork", "hovered: %s" % pal.hovered())
 	check(absf(angle_difference(mini.body.rotation.y, yaw0)) > 0.05, "hover: the miniature turned (%.3f -> %.3f)" % [yaw0, mini.body.rotation.y])
 	_push_move(Vector2(300, 400))
 	await get_tree().create_timer(4.0).timeout
 	check(absf(angle_difference(mini.body.rotation.y, mini.rest_yaw)) < 0.01, "off: back at rest (%.3f)" % mini.body.rotation.y)
 	await _frames(3)
 	DirAccess.make_dir_recursive_absolute("user://screenshots")
-	get_viewport().get_texture().get_image().save_png("user://screenshots/palette_check.png")
+	var shot := get_viewport().get_texture().get_image()
+	shot.save_png("user://screenshots/palette_check.png")
+	var extra := OS.get_environment("PALETTE_SHOT")
+	if extra != "":
+		shot.save_png(extra)
 	# close the lap: the tiles do not act, a click flashes the hint
 	while m.pieces.size() > 1:
 		_push_key(KEY_Z, false, true)
@@ -1046,7 +1098,7 @@ func case_palette() -> void:
 	check(m.closed, "the lap is closed")
 	var closed_pieces := m.pieces.duplicate(true)
 	await _wait_double()
-	_push_click(pal.tile_rect("loop_r").get_center())
+	_push_click(pal.mini_rect("loop").get_center())
 	await _frames(2)
 	check(m.pieces == closed_pieces, "closed: a click changes nothing")
 	check(te._status.text == Lang.t("TILES NEED AN OPEN END"), "closed: the hint (%s)" % te._status.text)
@@ -1065,10 +1117,10 @@ func case_palette() -> void:
 		check(is_equal_approx(pal.modulate.a, 1.0), "gap open: the palette is lit (%.2f)" % pal.modulate.a)
 		var gap_pieces := m.pieces.duplicate(true)
 		var gap_tail := m.tail.duplicate(true)
-		_push_click(pal.tile_rect("loop_r").get_center())
+		_push_click(pal.mini_rect("loop").get_center())
 		await _frames(2)
-		check(m.pieces.size() > gap_pieces.size() and m.pieces[-1].get("t", "S") == "O" and m.pieces[-1].get("side", 0) == 1,
-			"gap open: the loop is the last head piece (%s)" % [m.pieces[-1]])
+		check(m.pieces.size() > gap_pieces.size() and m.pieces[-1].get("t", "S") == "O" and m.pieces[-1].get("side", 0) == -1,
+			"gap open: the loop (left, as set) is the last head piece (%s)" % [m.pieces[-1]])
 		check(m.tail == gap_tail, "gap open: the tail is unchanged")
 		await _wait_double()
 		_push_key(KEY_Z, false, true)
