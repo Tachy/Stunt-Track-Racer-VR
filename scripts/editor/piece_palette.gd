@@ -29,10 +29,16 @@ signal tile_pressed(kind: String)
 const DESK_DEPTH := 1.0
 ## VR: a miniature stands at this part of the sphere's radius (in front of it).
 const MINI_DEPTH_FACTOR := 0.95
-## Part of the tile's side a miniature spans.
-const FILL := 0.8
-## The miniatures lean their top towards the viewer (rad): seen at a slant from above.
-const TILT := 0.6
+## Part of the miniature part's width / height a miniature spans (the turning
+## footprint circle across, the tilted height up and down).
+const FILL_W := 0.96
+const FILL_H := 0.92
+## The miniatures lean their top towards the viewer (rad): seen at a slant from
+## above (40 deg).
+const TILT := 0.7
+## The angle each miniature rests at (rad): a long piece runs up across the
+## tile's diagonal, a loop shows its round side.
+const REST_YAW := {"track": 0.9, "loop": 0.9, "cork": 0.9, "bridge": 0.9}
 ## Space between the tiles, the height of a tile's buttons and their inset (px).
 const GAP := 8.0
 const DROP_H := 28.0
@@ -72,7 +78,8 @@ var _squares := {}
 ## Per kind: the part of the square the miniature stands in (below the
 ## caption, above the buttons).
 var _mini_rects := {}
-## Per kind: scale factor that fits the pedestal in too, and the lift (mini units) that centres it.
+## Per kind: the turning footprint's diameter and the height on the screen
+## (tilted, the pedestal included) in mini units, and the lift (mini units) that centres it.
 var _fit := {}
 var _lift := {}
 var _acts := true
@@ -164,7 +171,9 @@ func _make(kind: String) -> void:
 	# deck's height plus the footprint's diagonal leaning into the depth
 	var diag := Vector2(e.size.x, e.size.z).length()
 	var shown := (e.size.y + pedestal) * cos(TILT) + diag * sin(TILT)
-	_fit[kind] = 1.0 / maxf(1.0, maxf(shown, diag))
+	_fit[kind] = Vector2(diag, shown)
+	mini.rest_yaw = REST_YAW[kind]
+	mini.body.rotation.y = mini.rest_yaw
 	_lift[kind] = pedestal * 0.5
 	mini.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_anchor.add_child(mini)
@@ -334,12 +343,11 @@ func mini_spot(kind: String) -> Transform3D:
 ## of the image plane off the window's middle); VR in the tile's direction from the
 ## sphere's centre at MINI_DEPTH_FACTOR of its radius, facing the centre.
 ## The tile's miniature part (mini_rect) is the reference: its centre, and
-## scaled so the miniature spans FILL of its smaller side; leaning back by TILT.
+## scaled (_pixels) so the turning miniature fills it; leaning back by TILT.
 func local_spot(kind: String) -> Transform3D:
 	var mr: Rect2 = _mini_rects.get(kind, Rect2())
 	var c := mr.get_center()
-	var side := minf(mr.size.x, mr.size.y)
-	var fit: float = _fit.get(kind, 1.0)
+	var px := _pixels(kind)
 	if view.dome == null:
 		var cam := view.camera
 		var dir := cam.project_local_ray_normal(c)
@@ -352,7 +360,7 @@ func local_spot(kind: String) -> Transform3D:
 		# covers pixel_metres * cos(a) there (the depth along the view).
 		var ca := dir.dot(Vector3.FORWARD)
 		var h := cam.get_viewport().get_visible_rect().size.y
-		var k := side * FILL * HeightRibbon.metres_per_pixels(1.0, DESK_DEPTH, cam.fov, h) * ca * fit
+		var k := px * HeightRibbon.metres_per_pixels(1.0, DESK_DEPTH, cam.fov, h) * ca
 		var b := Basis.looking_at(dir, Vector3.UP) * Basis(Vector3.RIGHT, TILT)
 		var rad := Vector3.FORWARD - dir * ca
 		if rad.length_squared() > 1e-8:
@@ -362,9 +370,17 @@ func local_spot(kind: String) -> Transform3D:
 		return Transform3D(b, at).scaled_local(Vector3.ONE * k)
 	var d := view._dir(c)
 	var depth := view.radius * MINI_DEPTH_FACTOR
-	var kv := side * FILL * deg_to_rad(view.deg_per_px) * depth * fit
+	var kv := px * deg_to_rad(view.deg_per_px) * depth
 	var b := Basis.looking_at(d, Vector3.UP) * Basis(Vector3.RIGHT, TILT)
 	return Transform3D(b, d * depth).scaled_local(Vector3.ONE * kv)
+
+
+## Screen pixels of one mini unit: the largest scale at which the turning
+## footprint fits the part's width and the tilted height its height.
+func _pixels(kind: String) -> float:
+	var mr: Rect2 = _mini_rects.get(kind, Rect2())
+	var f: Vector2 = _fit.get(kind, Vector2.ONE)
+	return minf(mr.size.x * FILL_W / maxf(f.x, 0.001), mr.size.y * FILL_H / maxf(f.y, 0.001))
 
 
 ## What the local transforms depend on: the layout, the window size and the

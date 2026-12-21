@@ -3759,8 +3759,12 @@ func test_piece_palette_layout() -> void:
 	for kind in PieceTiles.KINDS:
 		var mn: PieceMini = p.minis[kind]
 		var ex := mn.extent()
-		var tilted: float = (ex.size.y + PieceMini.BASE * mn.body.scale.x) * cos(PiecePalette.TILT) + Vector2(ex.size.x, ex.size.z).length() * sin(PiecePalette.TILT)
-		check(tilted * p._fit[kind] <= 1.001, "%s: fits its square tilted (%.3f)" % [kind, tilted * p._fit[kind]])
+		var f: Vector2 = p._fit[kind]
+		check(near(f.x, Vector2(ex.size.x, ex.size.z).length(), 0.001) and near(f.y, (ex.size.y + PieceMini.BASE * mn.body.scale.x) * cos(PiecePalette.TILT) + f.x * sin(PiecePalette.TILT), 0.001),
+			"%s: footprint and tilted height recorded (%s)" % [kind, f])
+		var mr := p.mini_rect(kind)
+		check(f.x * p._pixels(kind) <= mr.size.x + 0.01 and f.y * p._pixels(kind) <= mr.size.y + 0.01 and f.x * p._pixels(kind) > 0.4 * mr.size.x,
+			"%s: fills its part, within it (%.0f x %.0f px of %s)" % [kind, f.x * p._pixels(kind), f.y * p._pixels(kind), mr.size])
 	# the loop's size: only its miniature is rebuilt
 	var old: Node = p.minis["loop"]
 	var cork_old: Node = p.minis["cork"]

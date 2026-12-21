@@ -68,7 +68,7 @@ func pieces(kind: String) -> Array:
 			return [{"t": "K", "side": cork_side, "l": cork_len}]
 		"bridge":
 			return [bridge_piece()]
-	return [TrackEditorModel.straight(30.0), TrackEditorModel.curve("R", 90, 40)]
+	return [TrackEditorModel.straight(40.0), TrackEditorModel.curve("R", 90, 40)]
 
 
 ## The straight a miniature ends with: none after the track / curve tile's
