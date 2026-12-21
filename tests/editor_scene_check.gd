@@ -82,6 +82,7 @@ func _settle(h: HeightEditor3D) -> void:
 		await get_tree().process_frame
 		if h._job < 0 and not h._full_pending and h._open_job < 0 and h._open_want == h._open_key:
 			return
+	check(false, "the editor's builds did not settle in 300 frames")
 
 
 ## Waits until the camera has travelled to its target (at most ~5 s).
@@ -311,6 +312,8 @@ func case_loaded_gap() -> void:
 			want += (GapPreview.ring(m, c, m.base, GapPreview.NO_FIT)[0] as PackedVector3Array).size()
 		check(n == want, "anchor and crossing rings drawn (%d / %d corners, %d crossings)" % [n, want, m.crossings().size()])
 	check(h._open_roads.size() == 2, "head and tail shown as open road (%d)" % h._open_roads.size())
+	_check_open_road(h, m.start, m.start_dir, "loaded gap head", false)
+	_check_open_road(h, m.tail_pos, m.tail_dir, "loaded gap tail", false)
 	await _frames(30)
 	XrManager.save_screenshot("user://screenshots/editor_loaded_gap.png")
 	h.queue_free()
@@ -711,7 +714,8 @@ func case_open_lap_marks() -> void:
 	var n := (gp.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() if gp.mesh != null else 0
 	# (the placed pieces themselves are shown as open road, not as flat ribbons)
 	check(rings > 0 and n == rings, "the crossing rings are drawn in 3D (%d corners, rings %d)" % [n, rings])
-	check(h._open_roads.size() == 1 and parts > 0, "the placed pieces are shown as open road (%d)" % h._open_roads.size())
+	check(h._open_roads.size() == 1 and parts > 0 and _triangles(h._open_roads[0]["node"]) > 0,
+		"the placed pieces are shown as open road (%d)" % h._open_roads.size())
 	h.mark_range(Vector2i(-1, -1))
 	# Del with nothing marked: the lap is open - pieces only
 	_push_key(KEY_DELETE)
@@ -1149,6 +1153,14 @@ func case_open_road() -> void:
 	_check_open_road(h, m.start, m.start_dir, "new track", true)
 	check(_open_has(h, "K"), "new track: the corkscrew is in the open road")
 	check(_ribbon_corners(h, GapPreview.PLACED) == 0, "new track: no flat ribbon under the built road (%d)" % _ribbon_corners(h, GapPreview.PLACED))
+	# the lap is reversed (start direction turned round): the road follows the frame
+	m.start_dir = -m.start_dir
+	h.changed()
+	await _settle(h)
+	_check_open_road(h, m.start, m.start_dir, "start direction reversed", false)
+	m.start_dir = -m.start_dir
+	h.changed()
+	await _settle(h)
 	# the frame changes (start moved): the open road moves along with the plan
 	var a0 := _open_first(h, m.start)
 	m.start += Vector2(30, 10)
@@ -1185,6 +1197,7 @@ func case_open_road() -> void:
 	var k := h._road_prefix()
 	var pose: Array = m2.poses()[k]
 	_check_open_road(h, pose[0], pose[1], "gap", true)
+	check(_ribbon_corners(h, GapPreview.PLACED) == 0, "gap: no flat ribbon under the built road (%d)" % _ribbon_corners(h, GapPreview.PLACED))
 	# a click on the loop (on the placing plane inside its footprint) marks it
 	# (Shift: the loop sits next to the anchor, where a plain click takes the
 	# green closing suggestion)
@@ -1204,9 +1217,22 @@ func case_open_road() -> void:
 		h.mark_range(Vector2i(-1, -1))
 	await _wait_double()
 	_push_key(KEY_Z, false, true)
-	await _settle(h)
 	check(m2.pieces.size() == before, "Ctrl+Z takes the loop back (%d / %d)" % [m2.pieces.size(), before])
+	check(not _open_has(h, "O", true), "at once: no loop is shown as road (the build is still the old one)")
+	await _settle(h)
 	check(not _open_has(h, "O"), "and the open road has no loop any more")
+	# quick placing: the built prefix stays shown, only the new piece is a flat ribbon
+	te._place(m2.group_for({"t": "O", "side": 1, "r": 12}))
+	await _settle(h)
+	te._place(m2.group_for(TrackEditorModel.straight(40)))
+	var last := m2.pieces.size() - 1
+	var lpose: Array = m2.poses()[last]
+	var one: int = (GapPreview.ribbon(m2, lpose[0], lpose[1], [m2.pieces[last]], h.place_y(), GapPreview.PLACED)[0] as PackedVector3Array).size() / 2    # (half the corners: the dark centre strip)
+	check(_open_has(h, "O", true), "quick placing: the built prefix (loop) stays shown")
+	check(_ribbon_corners(h, GapPreview.PLACED) == one and one > 0,
+		"quick placing: a flat ribbon only for the new piece (%d / %d corners)" % [_ribbon_corners(h, GapPreview.PLACED), one])
+	await _settle(h)
+	check(_ribbon_corners(h, GapPreview.PLACED) == 0, "built: no flat ribbon any more (%d)" % _ribbon_corners(h, GapPreview.PLACED))
 	te.queue_free()
 	await _frames(2)
 
@@ -1248,8 +1274,10 @@ func _open_first(h: HeightEditor3D, pos: Vector2) -> Vector3:
 
 
 ## Whether a piece of type t is in the shown open road.
-func _open_has(h: HeightEditor3D, t: String) -> bool:
+func _open_has(h: HeightEditor3D, t: String, only_shown := false) -> bool:
 	for r in h._open_roads:
+		if only_shown and not (r["node"] as Node3D).visible:
+			continue
 		for pc in (r["path"] as TrackPath).pieces:
 			if pc["type"] == t:
 				return true

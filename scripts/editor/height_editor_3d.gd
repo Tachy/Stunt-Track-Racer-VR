@@ -219,6 +219,10 @@ var _open_want: Array = []        # what is wanted now
 var _open_job := -1
 var _open_job_key: Array = []
 var _open_out: Array = []
+var _open_fp := 0                 # fingerprint of what _open_want was computed for
+var _open_check := true           # _open_want / _open_key may differ (compare in _poll_open)
+var _open_shown: Array = []       # per chain of _open_want: its first pieces shown as road
+var _open_match_dirty := true     # _open_shown is to be computed anew
 
 # overlay: line (+ selected piece, problems) and points, each drawn twice:
 # depth-tested and faint through everything
@@ -571,21 +575,22 @@ func show_open(preview: Array, closes: bool, first_dir := Vector2.ZERO) -> void:
 	_preview_closes = closes
 	_preview_dir = first_dir
 	var parts := []
-	_open_want = _open_chains()
+	_update_open_want()
 	_place_open_roads()
 	if not model.closed:
 		var y := place_y()
-		# built as road: only the marked ones as flat (red) ribbons over it
-		var flat := _open_key != _open_want
+		# the pieces shown as road get no flat ribbon (the marked ones keep theirs)
+		var ci := 0
 		var k := _road_prefix()
 		if k < model.pieces.size():
 			var pose: Array = model.poses()[k]
-			_chain_parts(parts, pose[0], pose[1], model.pieces.slice(k), k, y, flat)
+			_chain_parts(parts, pose[0], pose[1], model.pieces.slice(k), k, y, _shown_of(ci))
+			ci += 1
 		if model.has_gap():
 			parts.append({"pos": model.tail_pos, "dir": model.tail_dir, "group": [], "y": y,
 				"col": GapPreview.PLACED, "anchor": true})
 			if not _tail_on_road():
-				_chain_parts(parts, model.tail_pos, model.tail_dir, model.tail, model.pieces.size(), y, flat)
+				_chain_parts(parts, model.tail_pos, model.tail_dir, model.tail, model.pieces.size(), y, _shown_of(ci))
 		if not preview.is_empty():
 			var e := model.end_pose()
 			var dir: Vector2 = e[1] if e[1] != Vector2.ZERO else first_dir
@@ -645,28 +650,32 @@ func _road_y(x: float) -> float:
 
 
 ## The pieces of `group` (lap index `first` on) from pose pos / dir as flat
-## ribbons: one part per run of marked / not marked pieces (flat false: the
-## marked runs only - the others are shown as road).
-func _chain_parts(parts: Array, pos: Vector2, dir: Vector2, group: Array, first: int, y: float, flat := true) -> void:
+## ribbons: one part per run of marked / not marked pieces. The first
+## `shown` pieces are shown as road: only their marked ones get a ribbon.
+func _chain_parts(parts: Array, pos: Vector2, dir: Vector2, group: Array, first: int, y: float, shown := 0) -> void:
 	var run := []
-	var run_on := false
+	var run_col := Color.TRANSPARENT      # (transparent: the run is not drawn)
 	var at := pos
 	var heading := dir
 	for j in group.size():
-		var on := _piece_marked(first + j)
-		if not run.is_empty() and on != run_on:
-			if run_on or flat:
-				parts.append({"pos": pos, "dir": dir, "group": run, "y": y, "col": PIECE_ON if run_on else GapPreview.PLACED})
+		var col := Color.TRANSPARENT
+		if _piece_marked(first + j):
+			col = PIECE_ON
+		elif j >= shown:
+			col = GapPreview.PLACED
+		if not run.is_empty() and col != run_col:
+			if run_col.a > 0.0:
+				parts.append({"pos": pos, "dir": dir, "group": run, "y": y, "col": run_col})
 			run = []
 			pos = at
 			dir = heading
-		run_on = on
+		run_col = col
 		run.append(group[j])
 		var e := TrackEditorModel.advance(at, heading, group[j])
 		at = e[0]
 		heading = e[1]
-	if not run.is_empty() and (run_on or flat):
-		parts.append({"pos": pos, "dir": dir, "group": run, "y": y, "col": PIECE_ON if run_on else GapPreview.PLACED})
+	if not run.is_empty() and run_col.a > 0.0:
+		parts.append({"pos": pos, "dir": dir, "group": run, "y": y, "col": run_col})
 
 
 ## The model changed outside (keys, undo): line, road and camera follow.
@@ -777,8 +786,101 @@ static func _build_open(key: Array) -> Array:
 	for ch: Array in key[1]:
 		var p := TrackPath.new({"name": "open", "base": base, "pieces": ch[2], "heights": []}, true)
 		var node := TrackNode.new().build(p, true)
+		if y < base:
+			_cut_below(node, base - y)
 		out.append({"path": p, "node": node, "pos": ch[0], "dir": ch[1], "y": y, "base": base})
 	return out
+
+
+## Drops the triangles of the road's meshes that lie wholly below `level` (in
+## the node's frame): the road built at base 5 m and moved down onto a lower
+## placing height would otherwise have its pillars reach under the ground.
+## (Triangles crossing the level stay.)
+static func _cut_below(node: Node3D, level: float) -> void:
+	for c in node.get_children():
+		var mi := c as MeshInstance3D
+		if mi == null or mi.mesh == null or mi.mesh.get_surface_count() == 0:
+			continue
+		var arrays: Array = mi.mesh.surface_get_arrays(0)
+		var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var keep := PackedInt32Array()
+		for t in range(0, v.size() - 2, 3):
+			if maxf(v[t].y, maxf(v[t + 1].y, v[t + 2].y)) >= level:
+				keep.append(t)
+		if keep.size() * 3 == v.size():
+			continue
+		var out := []
+		out.resize(Mesh.ARRAY_MAX)
+		for slot in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR]:
+			var src = arrays[slot]
+			if src == null:
+				continue
+			var dst = src.duplicate()
+			dst.resize(keep.size() * 3)
+			for q in keep.size():
+				for k in 3:
+					dst[q * 3 + k] = src[keep[q] + k]
+			out[slot] = dst
+		var mat := mi.mesh.surface_get_material(0)
+		var m := ArrayMesh.new()
+		if keep.size() > 0:
+			m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+			m.surface_set_material(0, mat)
+		mi.mesh = m
+
+
+## _open_want anew when the model (or what the road is built for) changed:
+## compared by a cheap hash, not by building the chains on every mouse move.
+func _update_open_want() -> void:
+	var fp := hash([model.pieces, model.tail, model.tail_pos, model.tail_dir, model.start, model.start_dir,
+			model.closed, model.base, _road_prefix(), _tail_on_road(), place_y()])
+	if fp != _open_fp:
+		_open_fp = fp
+		_open_want = _open_chains()
+		_open_check = true
+		_open_match_dirty = true
+	if _open_match_dirty:
+		_open_match_dirty = false
+		_match_open()
+
+
+## Which built open roads still match what is wanted: a road is shown for a
+## chain of _open_want only while its pieces are a prefix of that chain (same
+## start pose and height); else it is hidden (an undone piece, a changed start).
+## _open_shown: per chain of _open_want, the pieces shown as road.
+func _match_open() -> void:
+	var wc: Array = [] if _open_want.is_empty() else _open_want[1]
+	_open_shown = []
+	_open_shown.resize(wc.size())
+	_open_shown.fill(0)
+	var taken := []
+	taken.resize(wc.size())
+	taken.fill(false)
+	for j in _open_roads.size():
+		var node := _open_roads[j]["node"] as Node3D
+		node.visible = false
+		if _open_key.is_empty() or _open_want.is_empty() or not is_equal_approx(_open_key[0], _open_want[0]):
+			continue
+		var kc: Array = _open_key[1][j]
+		for i in wc.size():
+			if not taken[i] and _is_prefix_chain(kc, wc[i]):
+				taken[i] = true
+				_open_shown[i] = (kc[2] as Array).size()
+				node.visible = true
+				break
+
+
+static func _is_prefix_chain(a: Array, b: Array) -> bool:
+	if a[0] != b[0] or a[1] != b[1] or (a[2] as Array).size() > (b[2] as Array).size():
+		return false
+	for k in (a[2] as Array).size():
+		if a[2][k] != b[2][k]:
+			return false
+	return true
+
+
+func _shown_of(chain: int) -> int:
+	return int(_open_shown[chain]) if chain < _open_shown.size() else 0
 
 
 ## The open roads where their chains start in the current frame: TrackPath's
@@ -803,7 +905,11 @@ func _poll_open() -> void:
 		var out := _open_out
 		_open_out = []
 		_take_open(out, _open_job_key)
+		_open_check = true
+	if not _open_check:
+		return
 	if _open_want == _open_key:
+		_open_check = false
 		return
 	if _open_want.is_empty():
 		if _job < 0 and not _full_pending:
@@ -819,6 +925,7 @@ func _take_open(out: Array, key: Array) -> void:
 		(r["node"] as Node).queue_free()
 	_open_roads = out
 	_open_key = key
+	_open_match_dirty = true
 	for r: Dictionary in out:
 		_open_holder.add_child(r["node"])
 	show_open(_preview, _preview_closes, _preview_dir)      # (places them; the ribbons follow)
