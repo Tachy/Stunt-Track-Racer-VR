@@ -113,3 +113,16 @@ single pieces can be deleted and replaced by others, without switching stages.
   click deletes a height point and turns the camera); clicks must stay
   unambiguous.
 - How `TrackEditor` and `HeightEditor3D` are split or merged.
+
+## Addendum (user, 2026-12-21): placed open pieces rendered at once
+
+Placed pieces of an open lap (a new track, or pieces placed into a gap)
+are shown as real road right away, no longer only as flat ribbons:
+- Built with TrackPath in its open mode (TrackPath.new(def, true), as the
+  piece palette's miniatures) and TrackNode see-through, on the worker thread
+  like the closed build; until a build is there the flat ribbon shows.
+- Flat at the placing height (place_y); heights, waves and ramps come only
+  with a closed lap, as before.
+- The suggestion under the mouse stays a flat coloured ribbon (green /
+  yellow); marked pieces keep their red highlight as a flat ribbon over the
+  road; the crossing rings stay.
