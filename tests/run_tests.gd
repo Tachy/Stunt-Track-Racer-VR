@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals",
 	]
 	for t in tests:
 		_current = t
@@ -3908,3 +3908,110 @@ func test_draw_drivers() -> void:
 		for w in who:
 			once[w] = true
 		check(who.size() == 8 and once.size() == 8, "8 different drivers")
+
+
+# --- driver figure motion ---------------------------------------------------------------
+
+func test_driver_ik() -> void:
+	var root := Vector3(0.2, 0.5, 0.9)
+	var pole := Vector3(0.6, 0.2, 0.7)
+	var target := Vector3(0.1, 0.4, 0.5)
+	var r := DriverMotion.two_bone(root, target, 0.3, 0.28, pole)
+	var mid: Vector3 = r[0]
+	var end: Vector3 = r[1]
+	check(end.distance_to(target) < 1e-4, "reachable: end on target")
+	check(near(mid.distance_to(root), 0.3), "upper bone length")
+	check(near(end.distance_to(mid), 0.28), "lower bone length")
+	var axis := (target - root).normalized()
+	var side := (mid - root) - axis * (mid - root).dot(axis)
+	check(side.dot(pole - root) > 0.0, "mid on the pole side")
+	var far := root + Vector3(0.0, 0.0, -2.0)
+	r = DriverMotion.two_bone(root, far, 0.3, 0.28, pole)
+	end = r[1]
+	check(end.distance_to(root) <= 0.58 + 1e-6, "unreachable: within reach")
+	check((end - root).normalized().distance_to((far - root).normalized()) < 1e-4, "unreachable: on the line")
+	check(near((r[0] as Vector3).distance_to(root), 0.3) and near(end.distance_to(r[0]), 0.28), "unreachable: lengths kept")
+
+
+func test_driver_grip() -> void:
+	var m := DriverMotion.new()
+	m.update(0.0, 1, 0.0)
+	check(near(m.grip_l, 180.0) and near(m.grip_r, 0.0), "hands at 9 and 3 o'clock")
+	check(m.off_l == 0.0 and m.off_r == 0.0, "both hands on")
+	var dt := 1.0 / 60.0
+	var ok_both := true
+	var ok_range := true
+	var worst := 0.0
+	var w := 0.0
+	for pass_target in [450.0, -450.0]:
+		var step := 1.0 if pass_target > w else -1.0
+		while absf(w - pass_target) > 0.5:
+			w += step
+			m.update(w, 1, dt)
+			if m.off_l > 0.0 and m.off_r > 0.0:
+				ok_both = false
+			for h in [[m.grip_l, 180.0], [m.grip_r, 0.0]]:
+				var dev := absf(rad_to_deg(angle_difference(deg_to_rad(h[1]), deg_to_rad(DriverMotion.world_deg(h[0], w)))))
+				worst = maxf(worst, dev)
+				if dev > DriverMotion.REGRIP_DEG + 1.0:
+					ok_range = false
+	check(ok_both, "never both hands off")
+	check(ok_range, "hands stay within REGRIP_DEG + 1 of home (worst %f)" % worst)
+	m.update(w + 300.0, 1, dt)
+	var t := 0.0
+	while t < 1.0:
+		m.update(w + 300.0, 1, dt)
+		t += dt
+	check(m.off_l == 0.0 and m.off_r == 0.0, "300 deg jump: both on within 1 s")
+
+
+func test_driver_shift() -> void:
+	var m := DriverMotion.new()
+	var dt := 1.0 / 90.0
+	m.update(0.0, 2, dt)
+	check(m.shift_phase() == -1.0, "first call only records the gear")
+	m.update(0.0, 3, dt)
+	check(m.shift_phase() >= 0.0 and m.shift_dir() == 1, "2 -> 3 starts an up-shift")
+	var left_on := true
+	var lifted := 0.0
+	var t := 0.0
+	while t < DriverMotion.SHIFT_TIME + 0.05:
+		m.update(10.0 * t, 3, dt)
+		left_on = left_on and m.off_l == 0.0
+		lifted = maxf(lifted, m.off_r)
+		t += dt
+	check(m.shift_phase() == -1.0 and m.off_r == 0.0, "shift over, right hand back on")
+	check(near(lifted, 1.0, 0.05), "right hand fully off at the lever")
+	check(left_on, "left hand holds during the shift")
+	m.update(0.0, 2, dt)
+	check(m.shift_dir() == -1, "3 -> 2 is a down-shift")
+	t = 0.0
+	while t < DriverMotion.SHIFT_TIME * 0.5:
+		m.update(0.0, 2, dt)
+		t += dt
+	m.update(0.0, 1, dt)
+	check(m.shift_phase() >= 0.0 and m.shift_dir() == -1, "second change mid-shift")
+	t = 0.0
+	while t < DriverMotion.SHIFT_TIME + 0.05:
+		m.update(0.0, 1, dt)
+		left_on = left_on and m.off_l == 0.0
+		t += dt
+	check(m.shift_phase() == -1.0 and m.off_r == 0.0, "second shift ends on the wheel")
+	check(left_on, "left hand holds during both shifts")
+	check(near(DriverMotion.world_deg(m.grip_r, 0.0), 0.0, 0.01) or near(DriverMotion.world_deg(m.grip_r, 0.0), 360.0, 0.01), "right hand back home")
+
+
+func test_driver_pedals() -> void:
+	var p := {
+		"gas": [Vector3(0.15, 0.1, 0.3), Vector3(0.15, 0.05, 0.25)],
+		"brake": [Vector3(0.0, 0.1, 0.3), Vector3(0.0, 0.05, 0.25)],
+		"clutch": [Vector3(-0.15, 0.1, 0.3), Vector3(-0.15, 0.05, 0.25)],
+		"left_rest": Vector3(-0.3, 0.05, 0.4),
+	}
+	var f := DriverMotion.foot_targets(0.0, 0.0, 0.0, p)
+	check(f["right"].is_equal_approx(p["gas"][0]) and f["left"].is_equal_approx(p["left_rest"]), "rest: gas pedal and beside the clutch")
+	f = DriverMotion.foot_targets(1.0, 0.2, 0.0, p)
+	check(f["right"].is_equal_approx(p["gas"][1]), "full throttle")
+	f = DriverMotion.foot_targets(0.3, 0.5, 1.0, p)
+	check(f["right"].is_equal_approx(p["brake"][0].lerp(p["brake"][1], 0.5)), "brake pressed more: foot on the brake")
+	check(f["left"].is_equal_approx(p["clutch"][1]), "clutch pressed")
