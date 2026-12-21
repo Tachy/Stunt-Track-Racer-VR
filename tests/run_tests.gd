@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -2410,6 +2410,54 @@ func _editor_oval() -> TrackEditorModel:
 		m.place(m.group_for(p))
 	m.place(m.closing_group(), true)
 	return m
+
+
+func _tri_centroids(node: Node) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var stack: Array = [[node, Transform3D.IDENTITY]]
+	while not stack.is_empty():
+		var e: Array = stack.pop_back()
+		for ch in (e[0] as Node).get_children():
+			var t: Transform3D = e[1] * (ch.transform if ch is Node3D else Transform3D.IDENTITY)
+			if ch is MeshInstance3D and ch.mesh is ArrayMesh:
+				for s in ch.mesh.get_surface_count():
+					var v: PackedVector3Array = ch.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]
+					for k in range(0, v.size() - v.size() % 3, 3):
+						out.append(t * ((v[k] + v[k + 1] + v[k + 2]) / 3.0))
+			stack.append([ch, t])
+	return out
+
+
+func _nearest_sample(p: TrackPath, v: Vector3) -> int:
+	var best := 0
+	var best_d := INF
+	for i in p.n:
+		var d := v.distance_squared_to(p.center[i])
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+
+func test_gap_mask() -> void:
+	var m := _editor_oval()
+	var p := TrackPath.new(m.to_def("t"))
+	var node := TrackNode.new().build(p, true)
+	var before := _tri_centroids(node)
+	GapMask.cut_out(node, p, PackedInt32Array([3]))
+	var after := _tri_centroids(node)
+	check(after.size() < before.size(), "triangles removed")
+	var wrong := 0
+	for c in after:
+		if p.piece_of[_nearest_sample(p, c)] == 3:
+			wrong += 1
+	check(wrong == 0, "nothing of piece 3 left (%d)" % wrong)
+	var kept := 0
+	for c in before:
+		if p.piece_of[_nearest_sample(p, c)] != 3:
+			kept += 1
+	check(after.size() == kept, "everything else kept")
+	node.free()
 
 
 func test_editor_heights() -> void:
