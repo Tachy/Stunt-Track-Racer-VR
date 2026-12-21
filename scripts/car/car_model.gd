@@ -28,6 +28,30 @@ const TREAD := Color("#2b2b2b")    # worn rubber of the block tops
 const RIDE_HEIGHT := 0.80
 
 const SEAT_EYE := Vector3(0.0, 0.96, 0.9)
+## The steering wheel: centre, tilt about x and rim radius (car space).
+const WHEEL_CENTER := Vector3(0.0, 0.56, 0.58)
+const WHEEL_TILT_DEG := -35.0
+const WHEEL_RIM_R := 0.15
+## Joints of an adult of about 1.8 m sitting on the seat (car space): shoulders
+## 0.2 m either side above the seat back's middle, hips on the cushion.
+const SHOULDER_L := Vector3(-0.2, 0.6, 1.0)
+const SHOULDER_R := Vector3(0.2, 0.6, 1.0)
+const HIP_L := Vector3(-0.09, 0.14, 1.1)
+const HIP_R := Vector3(0.09, 0.14, 1.1)
+## Pedals: x of clutch / brake / gas, the hinge on the floor, the pad's distance
+## from the hinge and the arm's lean from vertical (deg, top forward) at rest
+## and pressed.
+const PEDAL_X := {"clutch": -0.12, "brake": 0.0, "gas": 0.12}
+const PEDAL_HINGE := Vector3(0.0, -0.06, 0.44)
+const PEDAL_ARM := 0.2
+const PEDAL_REST_DEG := -20.0
+const PEDAL_PRESSED_DEG := -38.0
+## Where the left foot rests beside the clutch.
+const LEFT_REST := Vector3(-0.25, -0.04, 0.5)
+## Gear lever: pivot on the floor right of the seat, length, largest swing (deg).
+const LEVER_PIVOT := Vector3(0.35, -0.06, 0.88)
+const LEVER_LEN := 0.26
+const LEVER_SWING_DEG := 25.0
 const HEADER_Y := 1.32
 const HEADER_Z := 0.36
 const HEADER_HALF := 0.46
@@ -76,6 +100,11 @@ var wheel_spinners: Array[Node3D] = []
 var steering_pivot: Node3D
 var steering_rot: Node3D
 var dashboard_anchor: Node3D
+## Foot targets in car space, the input format of DriverMotion.foot_targets:
+## {"gas": [rest, pressed], "brake": [...], "clutch": [...], "left_rest": Vector3}.
+var pedals: Dictionary = {}
+var lever_pivot: Node3D
+var _pedal_nodes: Dictionary = {}
 
 var _links: Array = []          # per wheel: {arms, spring, damper_body, damper_rod, tie_rod, boot}
 var _shown_comp := PackedFloat32Array([0, 0, 0, 0])
@@ -108,8 +137,10 @@ func build(body_color: Color, cockpit: bool) -> CarModel:
 
 	_build_wheels()
 	_build_flames()
+	_build_steering_wheel()
+	_build_pedals()
+	_build_lever()
 	if cockpit:
-		_build_steering_wheel()
 		dashboard_anchor = Node3D.new()
 		dashboard_anchor.name = "DashboardAnchor"
 		dashboard_anchor.position = Vector3(0, 0.63, 0.27)
@@ -589,14 +620,14 @@ func update_wheels(comp: PackedFloat32Array, steer: float, spin: PackedFloat32Ar
 func _build_steering_wheel() -> void:
 	steering_pivot = Node3D.new()
 	steering_pivot.name = "SteeringWheel"
-	steering_pivot.position = Vector3(0, 0.56, 0.58)
-	steering_pivot.rotation = Vector3(deg_to_rad(-35.0), 0, 0)
+	steering_pivot.position = WHEEL_CENTER
+	steering_pivot.rotation = Vector3(deg_to_rad(WHEEL_TILT_DEG), 0, 0)
 	add_child(steering_pivot)
 	steering_rot = Node3D.new()
 	steering_pivot.add_child(steering_rot)
 	var kit := MeshKit.new()
 	# round rim: one closed tube, three spokes into a round hub
-	var r := 0.15
+	var r := WHEEL_RIM_R
 	var rim := PackedVector3Array()
 	for i in 48:
 		var a := TAU * i / 48
@@ -616,6 +647,77 @@ func _build_steering_wheel() -> void:
 	var col := MeshKit.new()
 	col.bar(Vector3(0, 0, -0.05), Vector3(0, 0, -0.3), 0.04, Palette.HUB.darkened(0.4))
 	steering_pivot.add_child(col.build_instance())
+
+
+## Three pedals in the footwell ahead of the seat (clutch left, brake middle,
+## gas right). Each is an arm and a pad that turns about a hinge on the floor.
+func _build_pedals() -> void:
+	pedals = {"left_rest": LEFT_REST}
+	for k in PEDAL_X:
+		var x: float = PEDAL_X[k]
+		var node := Node3D.new()
+		node.name = "Pedal_" + k
+		node.position = PEDAL_HINGE + Vector3(x, 0.0, 0.0)
+		add_child(node)
+		var kit := MeshKit.new()
+		kit.bar(Vector3.ZERO, Vector3(0, PEDAL_ARM - 0.06, 0), 0.02, METAL)
+		kit.box(Vector3(0, PEDAL_ARM, 0), Vector3(0.09, 0.12, 0.02), Palette.BLACK)
+		node.add_child(kit.build_instance())
+		node.rotation.x = deg_to_rad(PEDAL_REST_DEG)
+		_pedal_nodes[k] = node
+		pedals[k] = [_pedal_point(k, 0.0), _pedal_point(k, 1.0)]
+
+
+## The centre of a pedal's pad in car space, value 0 (rest) .. 1 (pressed).
+func _pedal_point(key: String, value: float) -> Vector3:
+	var a := deg_to_rad(lerpf(PEDAL_REST_DEG, PEDAL_PRESSED_DEG, clampf(value, 0.0, 1.0)))
+	return PEDAL_HINGE + Vector3(PEDAL_X[key], 0.0, 0.0) + Basis(Vector3.RIGHT, a) * Vector3(0, PEDAL_ARM, 0)
+
+
+## Turns the pedal pads by the pedal values (0..1).
+func set_pedals(throttle: float, brake: float, clutch: float) -> void:
+	var values := {"gas": throttle, "brake": brake, "clutch": clutch}
+	for k in _pedal_nodes:
+		(_pedal_nodes[k] as Node3D).rotation.x = deg_to_rad(lerpf(PEDAL_REST_DEG, PEDAL_PRESSED_DEG, clampf(values[k], 0.0, 1.0)))
+
+
+## The gear lever right of the seat: a stick with a knob that swings about x.
+func _build_lever() -> void:
+	lever_pivot = Node3D.new()
+	lever_pivot.name = "GearLever"
+	lever_pivot.position = LEVER_PIVOT
+	add_child(lever_pivot)
+	var kit := MeshKit.new()
+	kit.bar(Vector3.ZERO, Vector3(0, LEVER_LEN, 0), 0.02, METAL)
+	kit.box(Vector3(0, LEVER_LEN, 0), Vector3(0.05, 0.05, 0.05), Palette.BLACK)
+	lever_pivot.add_child(kit.build_instance())
+	var base := MeshKit.new()
+	base.box(LEVER_PIVOT + Vector3(0, -0.02, 0), Vector3(0.1, 0.06, 0.16), METAL.darkened(0.3))
+	add_child(base.build_instance())
+
+
+## The knob in car space at a point (phase 0..1) of a shift going dir (+1 up,
+## -1 down). Up-shifts push it forward, down-shifts pull it back; at rest
+## (DriverMotion.lever_push is 0) it stands upright, so it never jumps.
+func lever_grip(phase: float, dir: int) -> Vector3:
+	var swing := -deg_to_rad(LEVER_SWING_DEG) * DriverMotion.lever_push(phase) * float(dir)
+	return LEVER_PIVOT + Basis(Vector3.RIGHT, swing) * Vector3(0, LEVER_LEN, 0)
+
+
+## Swings the lever node to where lever_grip puts the knob. Phase < 0: at rest.
+func set_lever(phase: float, dir: int) -> void:
+	if lever_pivot:
+		var push := DriverMotion.lever_push(phase) if phase >= 0.0 else 0.0
+		lever_pivot.rotation.x = -deg_to_rad(LEVER_SWING_DEG) * push * float(dir)
+
+
+## A point on the steering wheel's rim in car space. angle_deg is in the wheel's
+## own frame (3 o'clock = 0, 9 o'clock = 180, counter-clockwise as the driver
+## sees it); wheel_deg is the wheel's turn (clockwise positive), as in
+## set_steering_wheel_deg.
+func wheel_rim_point(angle_deg: float, wheel_deg: float) -> Vector3:
+	var a := deg_to_rad(DriverMotion.world_deg(angle_deg, wheel_deg))
+	return WHEEL_CENTER + Basis(Vector3.RIGHT, deg_to_rad(WHEEL_TILT_DEG)) * (Vector3(cos(a), sin(a), 0.0) * WHEEL_RIM_R)
 
 
 # --- damage: crack along the cage header, holes ----------------------------------------

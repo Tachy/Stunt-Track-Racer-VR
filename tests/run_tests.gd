@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_lever", "test_driver_feet",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_lever", "test_driver_feet", "test_cockpit_parts",
 	]
 	for t in tests:
 		_current = t
@@ -4220,3 +4220,42 @@ func test_driver_feet() -> void:
 	check(f["left"].is_equal_approx(p["left_rest"]), "left foot rests")
 	var s := DriverMotion.foot_targets(0.0, 1.0, 0.0, p)
 	check(s["right"].is_equal_approx(p["brake"][1]), "static foot_targets kept")
+
+
+func test_cockpit_parts() -> void:
+	var car := CarModel.new().build(Color.RED, false)
+	check(car.steering_pivot != null and car.steering_rot != null, "steering wheel in a non-cockpit model")
+	for k in ["gas", "brake", "clutch"]:
+		var pr: Array = car.pedals[k]
+		check(pr[1].y < pr[0].y and pr[1].z < pr[0].z, "%s pressed lower and further forward" % k)
+	check(car.pedals["gas"][0].x > car.pedals["brake"][0].x and car.pedals["brake"][0].x > car.pedals["clutch"][0].x, "gas right of brake right of clutch")
+	var knob := car.lever_grip(0.5, 1)
+	check(knob.x > 0.25 and knob.y > 0.06, "lever right of the seat and above the cushion (%s)" % knob)
+	check(car.lever_grip(0.0, 1).is_equal_approx(car.lever_grip(1.0, -1)) and car.lever_grip(0.1, 1).is_equal_approx(car.lever_grip(0.1, -1)), "lever at rest outside the push")
+	check(car.lever_grip(0.5, 1).z < car.lever_grip(0.5, -1).z, "up-shift pushes forward")
+	var centre := car.steering_pivot.position
+	check(car.wheel_rim_point(180.0, 0.0).x < centre.x, "9 o'clock left of the centre")
+	check(car.wheel_rim_point(0.0, 0.0).x > centre.x, "3 o'clock right of the centre")
+	check(near(car.wheel_rim_point(180.0, 90.0).distance_to(centre), 0.15, 1e-4), "rim 0.15 m from the centre")
+	# A point fixed on the rim moves with the turned wheel node.
+	for wd in [0.0, 37.0, -90.0, 200.0]:
+		car.set_steering_wheel_deg(wd)
+		var local := Vector3(cos(deg_to_rad(123.0)), sin(deg_to_rad(123.0)), 0.0) * 0.15
+		var via_node: Vector3 = car.steering_pivot.transform * car.steering_rot.transform * local
+		check(via_node.is_equal_approx(car.wheel_rim_point(123.0, wd)), "rim point follows the node at %f" % wd)
+	# Reach for an adult of about 1.8 m.
+	var arm := 0.3 + 0.28
+	for side in [[CarModel.SHOULDER_L, 180.0], [CarModel.SHOULDER_R, 0.0]]:
+		for a in [side[1] - 90.0, side[1], side[1] + 90.0]:
+			check(side[0].distance_to(car.wheel_rim_point(a, 0.0)) < arm, "rim point %f within arm reach" % a)
+	check(CarModel.SHOULDER_R.distance_to(car.lever_grip(0.5, 1)) < arm and CarModel.SHOULDER_R.distance_to(car.lever_grip(0.5, -1)) < arm, "lever within arm reach")
+	var leg := 0.9
+	for hip in [CarModel.HIP_L, CarModel.HIP_R]:
+		for k in ["gas", "brake", "clutch"]:
+			for i in 2:
+				check(hip.distance_to(car.pedals[k][i]) < leg, "%s within leg reach" % k)
+		check(hip.distance_to(car.pedals["left_rest"]) < leg, "left rest within leg reach")
+	car.set_pedals(1.0, 0.0, 0.0)
+	check(car.pedals["gas"][1].y < car.pedals["gas"][0].y, "pedals after set_pedals")
+	car.free()
+
