@@ -1,5 +1,60 @@
 # Changelog
 
+## [0.6.0](https://github.com/Tachy/Stunt-Track-Racer-VR/compare/v0.5.1...v0.6.0) (2026-12-21)
+
+
+### Features
+
+* a click on a piece marks it or takes it off, the marks staying one stretch ([4bd6215](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/4bd6215d6bd99420dcd2ab8d8c10c5b486e1a0d3))
+* a click turns the editor camera onto the point or piece, a double click kinks a point ([77fe050](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/77fe05046e25bceee0b2b5e431ff287b09024d07))
+* an open gap can be widened on both sides ([67f616c](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/67f616ce4aa260602c7cac540473f9e77607ff35))
+* boxy driver figure posed by its motion ([c6783db](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/c6783db2c920c3020a478b7846fe650208b22694))
+* cut deleted pieces out of the editor's built road ([2dfc64b](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/2dfc64b5350af573ba2e4628af0373116dc2db38))
+* drag marked pieces and the start line in the 3D editor ([78bf8cd](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/78bf8cd5d7d35a9aa8758c08fa3cefdd2dff8bdb))
+* driver keeps the standard grip within 135 degrees ([dcba8ea](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/dcba8ea0917d32938e3236a40b08f57ba374d1c3))
+* driver motion - two-bone IK, hand grip, gear shift, pedal targets ([c4e6789](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/c4e67896445159285868194fb57d4c6e76209c11))
+* driver's hands in line with the forearms ([7b9dd93](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/7b9dd93cda6aed824fda4d8bf75ebcf5158a88bc))
+* flat preview of open track parts in 3D ([e812425](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/e812425ed7c9946e7e6212095778eba69e689524))
+* longer closed footwell, driver leaning back ([77ead4d](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/77ead4d7112d1c3846d08d41a87a7f46e56e1f31))
+* loops and corkscrews work below the ground ([0a12cd5](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/0a12cd53190c4308687fd36c8de7312a1a888de6))
+* one 3D track editor - build, delete and replace pieces ([080a33e](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/080a33ef794858036321441f70f74b156a6837a2))
+* piece palette in the track editor - loops and corkscrews by click ([a3c09b0](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/a3c09b0831ef514c07a0e21bfa25c24be85e47a2))
+* piece palette with four tiles - track / curve, loop, corkscrew, drawbridge ([16ed9d0](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/16ed9d08a8b50176024653d0d21d2f7e5f205cf3))
+* piece tiles - sized loop and corkscrew groups for the palette ([a6e0cab](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/a6e0cab0ba65feff3444bb693e92e02364b3baf5))
+* placed open pieces rendered as road at once ([6a786e2](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/6a786e209653899849abc659cb87b9a7cebf2e10))
+* placing plane for the 3D editor ([f7d93d5](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/f7d93d56dd9dad2ec8f01c2c61b40799c1f938ae))
+* road miniatures of the editor's pieces ([3c922e1](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/3c922e13117c02a75252c521c042587f7b51f5ad))
+* steering wheel, pedals and gear lever in every car ([e7d8d59](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/e7d8d5918977d9a849c52934fa121afd1f16b664))
+* step through the angles and radii of the suggested curve ([fbcfdf3](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/fbcfdf3f8e98efa9de447580b6a21606f71d5416))
+* the 3D editor shows open tracks and gaps ([660e584](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/660e584417f2c339c9cf1dbe9f2ec8942707cbca))
+* the driver drives - every car, cockpit without head ([094d0f6](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/094d0f659b1d240c3f6bd6447a166bc8696f8a4b))
+* the piece palette bar with 3D miniatures ([aa70413](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/aa70413a8b05cf21e122350a3a43865f28337b7d))
+* unified 3D track editor and driver figure ([4006dc8](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/4006dc809c07e5d1fac209e06b1b161ed96141bb))
+
+
+### Bug Fixes
+
+* a click on the last piece before the start line zooms out far enough ([369c457](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/369c45739e59a841015944c9ea53e84aaea5db35))
+* a click turns the editor camera only once no double click follows ([7de5e38](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/7de5e38b4d350928b2cc439fff820b1e6fce60a8))
+* a hidden ghost's driver is not posed ([dd29bd4](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/dd29bd41e0ecef62d61f1d63ca6a0e7e3c97ce12))
+* driver elbows down, broader torso, fingers fade at distance ([8bffe22](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/8bffe226234af07cad21b27be624858d57e90651))
+* driver grip hysteresis and snap-free shift return ([f4d004b](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/f4d004b277c68b7000ba81d7c6d17797161b94be))
+* driver hands hold at fast wheel turns and shift without jumps ([b886b29](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/b886b29740ad11a99c1b3238b57038882d07e3cd))
+* driver hands keep the dashboard readable ([458bb65](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/458bb6586a018d9acb531ff30ebd0063f05da15e))
+* driver shift never waits on a blocked lever ([8afaabd](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/8afaabdd183c438a8d15b06cac13d07db68cb0e7))
+* editor history, crossing marks and open-lap details ([d2224ee](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/d2224eece4ce79a197e48115e37eaadeddeb5a75))
+* help leaves the piece palette free, VR pointer at the miniatures' depth ([1130034](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/11300349f0f9d188886f6f988b4494ba949197d4))
+* legible piece miniatures ([11dc0ff](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/11dc0ff79a7697b96d1c3407989c073a75efdc19))
+* miniatures without collision, checked on a screenshot ([9d53b22](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/9d53b22a23d83c305f1cf1d25032c6a5db6313b2))
+* open road shows only what is placed ([5004d0e](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/5004d0e54c3bbb408ada588d5a2e1014fc98f5e7))
+* open track paths keep their own end frames ([cef1879](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/cef1879dacd70608a02027ab39ca4470fb638655))
+* palette miniatures fixed to the camera / dome, no lag while the view moves ([4aa949b](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/4aa949bb47b80c15eaff85cd9b3e023009931c40))
+* palette review details ([d2e73c7](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/d2e73c7afad4a735ff1428811be67a998f53d61a))
+* photo wheel shot and engine ear follow the seat eye ([d8572df](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/d8572df494f3ecaeff70ea12bb4b769561b6afa9))
+* piece miniatures built as open paths, no closure distortion ([38fdbe7](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/38fdbe70b3d56f20d14ecb17851ab4bbcb9b0ebb))
+* start grid ignores an overpass above the start straight ([547dec4](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/547dec4badd06d3a9532931b0a48b6d529532dc0))
+* the 3D editor camera follows a frame change while the old road is shown ([453d02e](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/453d02e4986214ea5198504cae565cf6a25ce08d))
+
 ## [0.5.1](https://github.com/Tachy/Stunt-Track-Racer-VR/compare/v0.5.0...v0.5.1) (2026-12-20)
 
 
