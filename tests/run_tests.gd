@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -1993,6 +1993,24 @@ func test_editor_view_dome() -> void:
 	check(v.to_screen(cam.position - dome.transform.basis.z * -50.0) == null, "behind: no screen point")
 	dome.free()
 	cam.free()
+
+
+func test_gap_preview() -> void:
+	var m := TrackEditorModel.new()
+	m.set_start(Vector2.ZERO)
+	m.place_first(Vector2(0, -100))
+	var e := m.end_pose()
+	var r := GapPreview.ribbon(m, e[0], e[1], [TrackEditorModel.straight(40)], 6.0, GapPreview.SUGGEST)
+	var vs: PackedVector3Array = r[0]
+	check(vs.size() > 0 and vs.size() % 3 == 0, "triangles")
+	var ok := true
+	for v in vs:
+		ok = ok and near(v.y, 6.0 + GapPreview.LIFT, 0.01)
+	check(ok, "flat at the plane height")
+	var far := 0.0
+	for v in vs:
+		far = maxf(far, Vector2(v.x, v.z).distance_to(m.plan_to_path(e[0])))
+	check(far > 39.0 and far < 41.0 + TrackPath.ROAD_WIDTH, "40 m long (%f)" % far)
 
 
 func test_editor_plane_hit() -> void:
