@@ -6,7 +6,7 @@ extends Node3D
 ##     res://tests/editor_scene_check.tscn -- --no-xr [--case=<name>]
 ## Without --case every case runs.
 
-const CASES := ["new_track", "gap_cut", "loaded_gap", "frame_with_road", "edit_flow", "new_track_build", "move_flow"]
+const CASES := ["new_track", "gap_cut", "loaded_gap", "frame_with_road", "edit_flow", "new_track_build", "move_flow", "official_roundtrip"]
 
 var _fails: Array = []
 
@@ -36,6 +36,8 @@ func _ready() -> void:
 				await case_new_track_build()
 			"move_flow":
 				await case_move_flow()
+			"official_roundtrip":
+				await case_official_roundtrip()
 		if _fails.is_empty():
 			print("OK ", c)
 		else:
@@ -561,3 +563,32 @@ func case_move_flow() -> void:
 		check(_lap_ends_at_start(m), "the nudged lap closes")
 	te.queue_free()
 	await _frames(2)
+
+
+## Every official track loads into the model and saves back (through a
+## temporary file in user://) with the same editor data: format unchanged.
+func case_official_roundtrip() -> void:
+	var tmp := "user://official_roundtrip_tmp.json"
+	for id in TrackLibrary.ORDER:
+		var data := TrackLibrary.load_official(id)
+		check(not data.is_empty(), "%s loads" % id)
+		if data.is_empty():
+			continue
+		data.erase("def")
+		if not data.has("waves"):     # older files: saving writes the (empty) list
+			data["waves"] = []
+		var m := TrackEditorModel.from_dict(data)
+		var f := FileAccess.open(tmp, FileAccess.WRITE)
+		f.store_string(JSON.stringify(m.to_dict(str(data.get("name", id))), "  ", false))
+		f.close()
+		var back = JSON.parse_string(FileAccess.get_file_as_string(tmp))
+		check(back is Dictionary and back == data, "%s: saved data equals the file" % id)
+		if back is Dictionary and back != data:
+			for k in data:
+				if not back.has(k) or back[k] != data[k]:
+					_fails.append("%s differs in key %s" % [id, k])
+			for k in back:
+				if not data.has(k):
+					_fails.append("%s gained key %s" % [id, k])
+	if FileAccess.file_exists(tmp):
+		DirAccess.remove_absolute(tmp)
