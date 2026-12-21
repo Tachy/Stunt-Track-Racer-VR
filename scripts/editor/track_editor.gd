@@ -32,6 +32,7 @@ const RADIUS_STICK_PX := 9.0
 const STEP_KEEP := 10.0
 const MENU_BUTTON := Color("#a83a32")   # leave the editor
 const HELP_BUTTON := Color("#3d8a4a")   # help on / off
+const FLASH_MS := 3000                  # a message in the status line stays this long
 
 var model := TrackEditorModel.new()
 var track_name := "MY TRACK"
@@ -59,6 +60,7 @@ var _help: EditorHelp
 var _name_edit: LineEdit
 var _load_menu: OptionButton
 var _status: Label
+var _flash_until := 0                   # Time.get_ticks_msec(): the status line keeps a message till then
 var _info: Label
 ## Id of the file the track was loaded from / last saved to ("" = none).
 var _saved_id := ""
@@ -269,11 +271,13 @@ func _key(k: InputEventKey) -> bool:
 	# keys that change the model: the 3D view follows
 	match k.keycode:
 		KEY_ESCAPE, KEY_Z when k.keycode == KEY_ESCAPE or k.ctrl_pressed:
+			h.end_drags()       # a drag going on: its change so far is the step taken back
 			if not model.undo():
 				_flash(Lang.t("NOTHING TO UNDO"))
 				return true
 			_after_undo()
 		KEY_Y when k.ctrl_pressed:
+			h.end_drags()
 			if not model.redo():
 				return true
 			_after_undo()
@@ -319,9 +323,13 @@ func _after_undo() -> void:
 
 
 ## Del with no pieces marked: the selected hold point / wave, else the
-## marked height points. False if there was nothing to delete.
+## marked height points (the lap open: nothing - pieces only). False if
+## there was nothing to delete.
 func _delete_height() -> bool:
 	var h := _h3d
+	if not model.closed:
+		_flash(Lang.t("SELECT A PIECE FIRST"))      # (the lap open: pieces only)
+		return false
 	if not h.hold.is_empty():
 		model.delete_hold(h.hold[0], h.hold[1])
 		h.hold = []
@@ -521,6 +529,8 @@ func _update() -> void:
 	_h3d.show_open(_preview, _preview_closes, first_dir)
 	_crossings = model.crossings() if not model.closed else PackedVector2Array()
 	_info.text = _info_text()
+	if Time.get_ticks_msec() < _flash_until:
+		return       # a message is shown
 	if not model.has_start:
 		_status.text = Lang.t("CLICK THE START POINT")
 	elif model.start_dir == Vector2.ZERO:
@@ -619,8 +629,11 @@ func _toggle_help() -> void:
 	_update()
 
 
+## A message in the status line: kept FLASH_MS (the updates after a key
+## would replace it at once).
 func _flash(text: String) -> void:
 	_status.text = text
+	_flash_until = Time.get_ticks_msec() + FLASH_MS
 
 
 # --- actions ---------------------------------------------------------------------------

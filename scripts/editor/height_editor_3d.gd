@@ -94,6 +94,9 @@ const GRID_STEP := 50.0                 # ground grid without a road (plan metre
 const GRID_REACH := 1500.0
 const GRID_MARGIN := 200.0              # the grid is laid anew this near its edge
 const GRID_COLOR := Color(1, 1, 1, 0.22)
+## Farthest camera with the lap open: the placing plane in the middle of the
+## view stays well within EditorView.PLANE_REACH (also towards the edges).
+const OPEN_MAX_DIST := EditorView.PLANE_REACH * 0.5
 
 var model: TrackEditorModel
 var view: EditorView
@@ -544,6 +547,9 @@ func show_open(preview: Array, closes: bool, first_dir := Vector2.ZERO) -> void:
 			if dir != Vector2.ZERO:
 				parts.append({"pos": e[0], "dir": dir, "group": preview, "y": y,
 					"col": GapPreview.CLOSING if closes else GapPreview.SUGGEST})
+		# where the layout crosses itself (the heights settle it once closed)
+		for c in model.crossings():
+			parts.append({"pos": c, "y": y, "col": GapPreview.NO_FIT, "ring": true})
 	elif _move != "" and _move_moved:
 		_move_parts(parts)
 	_open.show_parts(parts)
@@ -619,6 +625,7 @@ func _chain_parts(parts: Array, pos: Vector2, dir: Vector2, group: Array, first:
 ## The model changed outside (keys, undo): line, road and camera follow.
 func changed() -> void:
 	_move = ""            # a drag of pieces or the start line ends (the model is another)
+	end_drags()
 	_follow_frame()
 	if not _ground_covers():
 		_take_empty()      # a new track grew towards the edge of the ground
@@ -627,6 +634,17 @@ func changed() -> void:
 	_static_dirty = true
 	show_open(_preview, _preview_closes, _preview_dir)
 	_retarget()
+
+
+## A drag of a height point, wave or hold point ends where it is (a key
+## changed the model under it: the indices it holds may be gone).
+func end_drags() -> void:
+	if _drag < 0 and not _wave_drag and not _hold_drag:
+		return
+	_drag = -1
+	_wave_drag = false
+	_hold_drag = false
+	model.end_drag()
 
 
 ## Rebuild the road (full: with the checks - after an edit).
@@ -642,8 +660,10 @@ func _start_job(full: bool) -> void:
 	if model.closed:
 		var def := model.to_def(_track_name)
 		var info := _closed_info()
+		# the checks read the frame: a private copy (the live model may change meanwhile)
+		var copy := TrackEditorModel.from_dict(info["for"])
 		_job = WorkerThreadPool.add_task(func():
-			var out := _build(def, model, full)
+			var out := _build(def, copy, full)
 			out.merge(info)
 			_job_out = out)
 		return
@@ -1017,7 +1037,8 @@ func _open_bounds() -> AABB:
 func _retarget() -> void:
 	var f: Variant = focus()
 	_target_c = f if f != null else _bounds().get_center()
-	_target_d = _zoom_dist if _zoom_dist > 0.0 else _auto_dist()
+	_zoom_dist = minf(_zoom_dist, _max_dist())      # (zoomed out while closed, then a piece deleted)
+	_target_d = minf(_zoom_dist if _zoom_dist > 0.0 else _auto_dist(), _max_dist())
 	if _d <= 0.0:      # first view: no travel
 		_c = _target_c
 		_d = _target_d
@@ -1060,8 +1081,14 @@ func pan(relative: Vector2) -> void:
 
 ## Wheel: factor < 1 closer, > 1 farther.
 func zoom(factor: float) -> void:
-	_zoom_dist = clampf((_auto_dist() if _zoom_dist <= 0.0 else _zoom_dist) * factor, 8.0, 5000.0)
+	_zoom_dist = clampf((_auto_dist() if _zoom_dist <= 0.0 else _zoom_dist) * factor, 8.0, _max_dist())
 	_target_d = _zoom_dist
+
+
+## Farthest camera distance: with the lap open the placing plane must stay
+## within EditorView.PLANE_REACH of the eye.
+func _max_dist() -> float:
+	return 5000.0 if model.closed else OPEN_MAX_DIST
 
 
 func _place_camera() -> void:
@@ -1134,12 +1161,14 @@ func handle(event: InputEvent) -> bool:
 			elif _wave_drag or _hold_drag:
 				_wave_drag = false
 				_hold_drag = false
+				model.end_drag()
 				rebuild(true)
 				edited.emit()
 			elif _drag >= 0:
 				if _drag_single and not _drag_moved:
 					select_point(_drag)       # a click on one of several: that one alone
 				_drag = -1
+				model.end_drag()
 				_update_cursor()
 				rebuild(true)
 				_line_dirty = true
@@ -1207,24 +1236,23 @@ func _left_click(pos: Vector2, double: bool, shift := false, ctrl := false) -> v
 		var wk := _wave_at(pos)
 		if wk >= 0:
 			select_wave(wk)
-			model.record()
+			model.begin_drag()      # an undo step once it moves
 			_wave_drag = true
 			return
 		var hk := _hold_at(pos)
 		if not hk.is_empty():
 			select_hold(hk)
-			model.record()
+			model.begin_drag()
 			_hold_drag = true
 			return
 	if i >= 0:
 		if (shift or ctrl) and not double:
 			mark_point(i, shift)
 			if marked.has(i):
-				model.record()
+				model.begin_drag()
 				_begin_drag(i, pos)
 			return
-		if not double:
-			model.record()     # (the first click of a double click took one)
+		model.begin_drag()     # an undo step once the point moves
 		if marked.size() > 1 and marked.has(i) and not double:
 			point = i
 			_begin_drag(i, pos)
@@ -1372,8 +1400,11 @@ func _update_cursor() -> void:
 		cursor_depth = from.distance_to(point_pos(_hover))
 	else:
 		var hit: Variant = _road_hit_ray(from, dir)
+		var plane: Variant = view.plane_hit(_mouse, place_y()) if hit == null and not model.closed else null
 		if hit != null:
 			cursor_depth = from.distance_to(hit[0])
+		elif plane != null:
+			cursor_depth = from.distance_to(plane)      # the placing plane (lap open)
 		elif absf(dir.y) > 1e-4 and -from.y / dir.y > 0.0:
 			cursor_depth = minf(-from.y / dir.y, SKY_DEPTH)     # the ground
 		else:

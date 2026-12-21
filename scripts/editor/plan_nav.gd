@@ -140,7 +140,7 @@ func _process(_dt: float) -> void:
 	if not is_visible_in_tree() or editor3d == null:
 		return
 	_overlay.queue_redraw()     # the camera moves
-	var now := [_source(), editor3d.problems, editor3d.piece, zoom, center, size]
+	var now := [_source(), editor3d.problems, editor3d.piece, editor3d.pieces_marked, zoom, center, size]
 	if now != _shown:
 		_shown = now
 		queue_redraw()
@@ -196,7 +196,8 @@ func _draw() -> void:
 			HeightEditor3D.PROBLEM_CROSSING if o["kind"] == "crossing" else HeightEditor3D.PROBLEM_STEEP, 2.0)
 
 
-## An open track: its pieces in one colour, the selected one red.
+## An open track: its pieces in one colour, the selected and the marked ones
+## red, the crossings of the layout circled red.
 func _draw_open() -> void:
 	var width := maxf(2.0, TrackPath.ROAD_WIDTH * zoom)
 	var lines := PackedVector2Array()
@@ -205,9 +206,20 @@ func _draw_open() -> void:
 		var a := _lines[k]
 		lines.append(to_screen(_plan[a]))
 		lines.append(to_screen(_plan[_lines[k + 1]]))
-		cols.append(HeightEditor3D.PIECE_ON if _piece[a] == editor3d.piece else GapPreview.PLACED)
+		cols.append(open_color(_piece[a]))
 	if not cols.is_empty():
 		draw_multiline_colors(lines, cols, width)
+	for c in model.crossings():
+		draw_arc(to_screen(c), maxf(6.0, TrackPath.ROAD_WIDTH * zoom), 0.0, TAU, 20, HeightEditor3D.PROBLEM_CROSSING, 2.0)
+
+
+## Colour of the piece of lap index k on an open track: red if marked or the
+## selected one (editor3d.piece: an index into the shown road).
+func open_color(k: int) -> Color:
+	var m := editor3d.pieces_marked
+	if (m.x >= 0 and k >= m.x and k <= m.y) or (editor3d.piece >= 0 and editor3d.road_index(k) == editor3d.piece):
+		return HeightEditor3D.PIECE_ON
+	return GapPreview.PLACED
 
 
 func _draw_overlay() -> void:

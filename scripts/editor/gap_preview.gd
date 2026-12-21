@@ -8,6 +8,9 @@ const CENTRE_LIFT := 0.005         # centre line over the band (still flat withi
 const CENTRE_WIDTH := 0.5
 const ANCHOR_LEN := 1.5            # extent of the anchor bar along the track
 const XRAY_ALPHA := 0.35
+const RING_RADIUS := TrackPath.ROAD_WIDTH     # crossing mark (as the plan drew it)
+const RING_WIDTH := 1.5
+const RING_SEGMENTS := 24
 
 const PLACED := Color("#bbbb99")             # pieces of an open track / drawn into the gap
 const SUGGEST := Color(1.0, 0.85, 0.2, 0.7)
@@ -57,6 +60,24 @@ static func anchor_bar(m: TrackEditorModel, pos: Vector2, dir: Vector2, y: float
 	return [verts, cols]
 
 
+## A flat ring (RING_RADIUS) around plan point pos at height y + LIFT, above
+## the ribbons: where the open layout crosses itself.
+static func ring(m: TrackEditorModel, pos: Vector2, y: float, col: Color) -> Array:
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	var c := m.plan_to_path(pos)
+	var h := y + LIFT + CENTRE_LIFT * 3.0
+	var r_in := RING_RADIUS - RING_WIDTH
+	for k in RING_SEGMENTS:
+		var a0 := Vector2.RIGHT.rotated(TAU * k / RING_SEGMENTS)
+		var a1 := Vector2.RIGHT.rotated(TAU * (k + 1) / RING_SEGMENTS)
+		var q: Array[Vector2] = [c + a0 * r_in, c + a0 * RING_RADIUS, c + a1 * RING_RADIUS, c + a1 * r_in]
+		for i in [0, 1, 2, 0, 2, 3]:
+			verts.append(Vector3(q[i].x, h, q[i].y))
+			cols.append(col)
+	return [verts, cols]
+
+
 static func _quad(verts: PackedVector3Array, cols: PackedColorArray, a: Vector2, b: Vector2,
 		half: Vector2, h: float, col: Color) -> void:
 	var q: Array[Vector3] = [
@@ -96,11 +117,17 @@ func _init() -> void:
 	visible = false
 
 
-## parts: [{pos, dir, group, y, col, anchor (optional bool: bar at the start pose)}]; [] hides.
+## parts: [{pos, dir, group, y, col, anchor (optional bool: bar at the start
+## pose), ring (optional bool: a crossing mark at pos, no group)}]; [] hides.
 func show_parts(parts: Array) -> void:
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
 	for part in parts:
+		if part.get("ring", false):
+			var rg := ring(model, part["pos"], part["y"], part["col"])
+			verts.append_array(rg[0])
+			cols.append_array(rg[1])
+			continue
 		var r := ribbon(model, part["pos"], part["dir"], part["group"], part["y"], part["col"])
 		verts.append_array(r[0])
 		cols.append_array(r[1])

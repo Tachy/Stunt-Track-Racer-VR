@@ -70,6 +70,7 @@ var _cut: Dictionary = {}
 const HISTORY_MAX := 200
 var _history: Array = []
 var _redo_list: Array = []
+var _drag_from: Dictionary = {}     # state before a running drag ({}: none; begin_drag())
 ## crossings() of the layout with this hash.
 var _crossings := PackedVector2Array()
 var _crossings_key := -1
@@ -380,17 +381,46 @@ func _restore(s: Dictionary) -> void:
 
 
 ## Takes a snapshot of the state before an edit (every mutator does this
-## itself; a drag calls it once and then edits with record := false). A new
-## edit drops what could be redone.
+## itself; a drag calls begin_drag() instead and then edits with
+## record := false). A new edit drops what could be redone.
 func record() -> void:
-	_history.append(_state())
+	_commit_drag()
+	_push_history(_state())
+
+
+func _push_history(s: Dictionary) -> void:
+	_history.append(s)
 	if _history.size() > HISTORY_MAX:
 		_history.pop_front()
 	_redo_list.clear()
 
 
+## A drag (a height point, a wave, a hold point) begins: the state before it
+## is kept aside and becomes one undo step only once the drag changed
+## something - at end_drag(), or before the next edit, undo or redo. A press
+## without a change leaves the history (and what could be redone) alone.
+func begin_drag() -> void:
+	_commit_drag()
+	_drag_from = _state()
+
+
+## The drag is over (see begin_drag()).
+func end_drag() -> void:
+	_commit_drag()
+
+
+func _commit_drag() -> void:
+	if _drag_from.is_empty():
+		return
+	var s := _drag_from
+	_drag_from = {}
+	if s != _state():
+		_push_history(s)
+
+
 ## Takes the last edit back (Esc, Ctrl+Z); false if there is none.
 func undo() -> bool:
+	_commit_drag()
 	if _history.is_empty():
 		return false
 	_redo_list.append(_state())
@@ -400,6 +430,7 @@ func undo() -> bool:
 
 ## Does the last undone edit again (Ctrl+Y); false if there is none.
 func redo() -> bool:
+	_commit_drag()
 	if _redo_list.is_empty():
 		return false
 	_history.append(_state())

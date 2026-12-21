@@ -330,7 +330,7 @@ const DE := {
 	"Move the marked one grid step (Up: away from you)": "Markierte um ein Rasterfeld verschieben (Hoch: von dir weg)",
 	"Right click": "Rechtsklick",
 	"Drag the start line": "Startlinie ziehen",
-	"Move it along the straights": "Entlang der Geraden verschieben",
+	"Grab it beside the road's middle, move it along the straights": "Neben der Straßenmitte greifen, entlang der Geraden verschieben",
 	"Reverse the direction of the lap": "Fahrtrichtung der Runde umkehren",
 	"View": "Ansicht",
 	"Mouse wheel": "Mausrad",
