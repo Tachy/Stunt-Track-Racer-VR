@@ -131,3 +131,27 @@ clou: the pieces in the bar are real spatial models, not pictures.
 - Tests: logic (which group a tile places, dimmed states, dropdown choice
   -> group) in run_tests; the scene check gets a case that clicks tiles in
   a real window (desktop) and checks the placed pieces and the hover turn.
+
+## Changes after the first build (user, 2026-12-21)
+
+- Bug: the miniatures must stay fixed in their tiles, without lag or
+  jitter, also while the view changes (turn, zoom, move, VR head).
+  Root cause found: physics interpolation is on project-wide
+  (project.godot common/physics_interpolation=true); the miniatures are
+  world nodes moved in _process, so they are interpolated in the physics
+  tick and trail the camera (whose rig has interpolation off). They are now
+  children of the camera (desktop) / the dome (VR) with interpolation off and
+  a fixed local transform, recomputed only when the layout, the window size
+  or the camera's projection changes.
+- Four tiles instead of five, in this order:
+  1. "Track / curve" (normal mode, never places): its miniature is a piece
+     of straight with a curve at its end.
+  2. "Loop": one tile; a button in the tile toggles left / right (the
+     miniature mirrors), a second button chooses the radius (8..30 m).
+     A click on the tile (outside the buttons) places the loop.
+  3. "Corkscrew": the same with left / right and the length (80..160 m).
+  4. "Drawbridge" (new): places a straight with a drawbridge ("bridge":
+     true, as the B key sets it; drawbridges need straights of at least
+     40 m). Its button chooses the length: 40..120 m in 10 m steps, default
+     60 m (my call: the user did not name sizes). No left / right.
+- Side and sizes are kept per editor session.
