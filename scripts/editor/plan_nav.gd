@@ -2,8 +2,9 @@ class_name PlanNav
 extends Control
 ## Navigation window of the 3D height editor (top left): the plan coloured by
 ## height, the selected piece red, the problems, the start and the camera
-## (where it stands and where it looks).
-##   left click   select the piece there (the camera turns around it)
+## (where it stands and where it looks). An open track (no road built for
+## it yet, or a gap): the model's pieces, flat (GapPreview.PLACED).
+##   left click   select the piece there (lap index; the camera turns around it)
 ##   right mouse  push the plan, wheel: zoom
 
 signal piece_clicked(k: int)
@@ -19,9 +20,13 @@ var editor3d: HeightEditor3D
 var zoom := 0.2                   # pixels per metre
 var center := Vector2.ZERO        # plan point in the middle
 var _panning := false
-var _for_path: TrackPath          # the path the cache below was made for
+var _for := 0                     # what the cache below was made for (_source())
 var _plan := PackedVector2Array() # plan point of every sample
 var _order := PackedInt32Array()  # road samples (every second), low to high
+## Open track: lap index of every sample of _plan, and the line pieces
+## between them (pairs of indices into _plan).
+var _piece := PackedInt32Array()
+var _lines := PackedInt32Array()
 ## What moves with the camera, drawn every frame over the plan; the plan
 ## itself only when something in it changed (_shown: what it was drawn for).
 var _overlay := Control.new()
@@ -41,6 +46,7 @@ func _init() -> void:
 func fit() -> void:
 	_cache()
 	if _plan.is_empty():
+		center = model.start      # nothing placed yet
 		return
 	var r := Rect2(_plan[0], Vector2.ZERO)
 	for p in _plan:
@@ -49,11 +55,26 @@ func fit() -> void:
 	zoom = clampf(minf(size.x / maxf(r.size.x + 40.0, 1.0), size.y / maxf(r.size.y + 40.0, 1.0)), MIN_ZOOM, MAX_ZOOM)
 
 
+## Drawn from the built road: the lap is closed and built.
+func _from_path() -> bool:
+	return model.closed and editor3d.path != null
+
+
+func _source() -> int:
+	if _from_path():
+		return ["path", editor3d.path.get_instance_id()].hash()
+	return [model.pieces, model.tail, model.start, model.start_dir, model.tail_pos, model.tail_dir].hash()
+
+
 func _cache() -> void:
-	var path := editor3d.path
-	if path == _for_path:
+	var src := _source()
+	if src == _for:
 		return
-	_for_path = path
+	_for = src
+	if not _from_path():
+		_cache_open()
+		return
+	var path := editor3d.path
 	_plan.resize(path.n)
 	for i in path.n:
 		_plan[i] = model.path_to_plan(path.center[i])
@@ -65,6 +86,31 @@ func _cache() -> void:
 	_order.resize(by_height.size())
 	for k in by_height.size():
 		_order[k] = int(by_height[k].y)
+
+
+## The model's head and tail pieces sampled in the plan.
+func _cache_open() -> void:
+	_plan.clear()
+	_piece.clear()
+	_lines.clear()
+	_order.clear()
+	var chains := [[model.start, model.start_dir, model.pieces, 0]]
+	if model.has_gap():
+		chains.append([model.tail_pos, model.tail_dir, model.tail, model.pieces.size()])
+	for chain in chains:
+		var pos: Vector2 = chain[0]
+		var dir: Vector2 = chain[1]
+		var list: Array = chain[2]
+		for j in list.size():
+			var first := _plan.size()
+			for q in TrackEditorModel.sample(pos, dir, list[j]):
+				_plan.append(q)
+				_piece.append(int(chain[3]) + j)
+			for i in range(first, _plan.size() - 1):
+				_lines.append_array([i, i + 1])
+			var e := TrackEditorModel.advance(pos, dir, list[j])
+			pos = e[0]
+			dir = e[1]
 
 
 func to_screen(w: Vector2) -> Vector2:
@@ -85,14 +131,16 @@ func piece_at(w: Vector2) -> int:
 		if d < best_d:
 			best_d = d
 			best = i
-	return editor3d.path.piece_of[best] if best >= 0 else -1
+	if best < 0:
+		return -1
+	return editor3d.path.piece_of[best] if _from_path() else _piece[best]
 
 
 func _process(_dt: float) -> void:
 	if not is_visible_in_tree() or editor3d == null:
 		return
 	_overlay.queue_redraw()     # the camera moves
-	var now := [editor3d.path, editor3d.problems, editor3d.piece, zoom, center, size]
+	var now := [_source(), editor3d.problems, editor3d.piece, zoom, center, size]
 	if now != _shown:
 		_shown = now
 		queue_redraw()
@@ -125,9 +173,12 @@ func _gui_input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), BG)
-	if editor3d == null or editor3d.path == null:
+	if editor3d == null:
 		return
 	_cache()
+	if not _from_path():
+		_draw_open()
+		return
 	var path := editor3d.path
 	# drawn from low to high: at crossings the upper road covers the lower one
 	var width := maxf(2.0, TrackPath.ROAD_WIDTH * zoom)
@@ -145,11 +196,25 @@ func _draw() -> void:
 			HeightEditor3D.PROBLEM_CROSSING if o["kind"] == "crossing" else HeightEditor3D.PROBLEM_STEEP, 2.0)
 
 
+## An open track: its pieces in one colour, the selected one red.
+func _draw_open() -> void:
+	var width := maxf(2.0, TrackPath.ROAD_WIDTH * zoom)
+	var lines := PackedVector2Array()
+	var cols := PackedColorArray()
+	for k in range(0, _lines.size(), 2):
+		var a := _lines[k]
+		lines.append(to_screen(_plan[a]))
+		lines.append(to_screen(_plan[_lines[k + 1]]))
+		cols.append(HeightEditor3D.PIECE_ON if _piece[a] == editor3d.piece else GapPreview.PLACED)
+	if not cols.is_empty():
+		draw_multiline_colors(lines, cols, width)
+
+
 func _draw_overlay() -> void:
-	if editor3d == null or editor3d.path == null:
+	if editor3d == null:
 		return
 	# the selected point
-	if editor3d.point >= 0:
+	if editor3d.point >= 0 and editor3d.heights_on():
 		var pp := editor3d.point_pos(editor3d.point)
 		_overlay.draw_circle(to_screen(model.path_to_plan(pp)), 4.0, CAMERA)
 	# start

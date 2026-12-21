@@ -31,6 +31,10 @@ extends Node3D
 ## The point logic is TrackEditorModel's (snapping to walls at 80 deg,
 ## undo). While a point is dragged the line follows at once, the road
 ## PREVIEW_RATE times a second (built in a worker thread).
+## An open track (a new one, or a gap after deleting): no rebuild - the road
+## built last stays with the deleted pieces cut out (GapMask), the open parts
+## are flat ribbons (GapPreview); the height tools do nothing then. Nothing
+## closed built yet: no road, a ground grid; the camera starts straight down.
 
 ## A point moved while dragging (the line follows, the road a bit later).
 signal dragged
@@ -38,6 +42,8 @@ signal dragged
 signal edited
 ## A point or a piece was selected.
 signal selected
+## A left click on an open track that met the placing plane (plan point).
+signal placed_click(at: Vector2)
 
 const WALL_LINE := Color("#ffd400")     # vertical walls and their lower points
 const POINT_ON := Color("#4fd8ff")      # selected point
@@ -67,13 +73,22 @@ const XRAY_ALPHA := 0.35                # line and points through walls and grou
 const FOCUS_DIST := 140.0               # camera distance onto a selection
 const CAM_SPEED := 5.0                  # camera travel (1/s)
 const PITCH_MIN := -0.6                 # below the (see-through) ground
-const PITCH_MAX := 1.5
+const PITCH_TOP := 1.5700               # straight down (the plan view)
+const PITCH_MAX := PITCH_TOP
+const EMPTY_AREA := 400.0               # nothing placed yet: this much around the start (m)
+const GRID_STEP := 50.0                 # ground grid without a road (plan metres)
+const GRID_REACH := 1500.0
+const GRID_COLOR := Color(1, 1, 1, 0.22)
 
 var model: TrackEditorModel
 var view: EditorView
-## The track as built last (lags behind a dragged point) and its height surface.
+## The track as built last (lags behind a dragged point) and its height
+## surface; null: nothing closed built yet. With the lap open: the last closed
+## build (in the frame of built_for).
 var path: TrackPath
 var ribbon: HeightRibbon
+## model.to_dict() the shown road was built from ({}: none).
+var built_for: Dictionary = {}
 ## Box around every ROAD_CHUNK road segments of `path`: a mouse ray only has
 ## to look at the segments whose box it meets.
 var _road_boxes: Array[AABB] = []
@@ -127,7 +142,19 @@ var _target_c := Vector3.ZERO     # ... and where the camera travels to
 var _target_d := 0.0
 
 # the built track, rebuilt in a worker thread
+var _track_name := "t"
 var _content: Node3D
+## The shown road's [piece count, profile length, frame key] (closed builds
+## only, else []): the height tools work while the model still matches it.
+var _shown_plan: Array = []
+## Pieces of built_for cut out of the shown road (null: nothing cut).
+var _shown_gone: Variant = null
+## model.frame_key() the camera and the shown world are placed for.
+var _frame := Vector3.ZERO
+# the open parts: flat ribbons, and what was asked to be shown last
+var _open: GapPreview
+var _preview: Array = []
+var _preview_closes := false
 var _job := -1
 var _job_full := false
 var _job_out: Dictionary = {}
@@ -149,6 +176,7 @@ var _seg_cache: Array = []         # [corners, colours] of the line per spline s
 func setup(m: TrackEditorModel, v: EditorView, track_name: String) -> void:
 	model = m
 	view = v
+	_track_name = track_name
 	name = "HeightEditor3D"
 	for mesh in [_line_mesh, _point_mesh]:
 		for xray in [false, true]:
@@ -157,11 +185,20 @@ func setup(m: TrackEditorModel, v: EditorView, track_name: String) -> void:
 			mi.material_override = _overlay_material(xray)
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(mi)
-	# the first build at once (the height surface needs the path)
-	var out := _build(model.to_def(track_name), model, true)
-	_take(out)
-	ribbon = HeightRibbon.new(path)      # the plan: it stays for the whole stage
+	_open = GapPreview.new()
+	_open.model = model
+	add_child(_open)
+	_frame = model.frame_key()
+	if model.closed:
+		# the first build at once (the height surface needs the path)
+		var out := _build(model.to_def(track_name), model, true)
+		out.merge(_closed_info())
+		_take(out)
+	else:
+		_take_empty()
 	_retarget()
+	if path == null:
+		top_view()
 
 
 static func _overlay_material(xray: bool) -> StandardMaterial3D:
@@ -193,14 +230,16 @@ func dragging() -> bool:
 # --- building the track ------------------------------------------------------------
 
 ## Worker thread: the track and its world from a definition (no scene tree,
-## no physics). full: the checks too.
-static func _build(def: Dictionary, m: TrackEditorModel, full: bool) -> Dictionary:
+## no physics). full: the checks too. gone: pieces cut out of the road.
+static func _build(def: Dictionary, m: TrackEditorModel, full: bool, gone := PackedInt32Array()) -> Dictionary:
 	var p := TrackPath.new(def)
 	var node := Node3D.new()
 	node.name = "Track3D"
-	node.add_child(TrackNode.new().build(p, true))
+	var road := TrackNode.new().build(p, true)
+	GapMask.cut_out(road, p, gone)       # the road only, not the ground around it
+	node.add_child(road)
 	EnvironmentBuilder.build(node, 0, p.bounds(), p.ground_holes(), TrackNode.SEE_THROUGH_ALPHA)
-	var out := {"path": p, "node": node, "boxes": road_boxes(p)}
+	var out := {"path": p, "node": node, "boxes": road_boxes(p), "full": full}
 	if full:
 		var probs := m.problems(p)
 		for o in probs:
@@ -220,23 +259,194 @@ static func _nearest_center(p: TrackPath, plan: Vector2) -> Vector3:
 	return p.center[best]
 
 
+## What a build of the closed model is for (taken on the main thread).
+func _closed_info() -> Dictionary:
+	return {"for": model.to_dict(_track_name), "plan": _plan_key(), "frame": model.frame_key()}
+
+
+func _plan_key() -> Array:
+	return [model.pieces.size(), model.profile_length(), model.frame_key()]
+
+
+## Height tools work: the lap is closed and the shown road is its plan.
+func heights_on() -> bool:
+	return model.closed and path != null and ribbon != null and _shown_plan == _plan_key()
+
+
 func _take(out: Dictionary) -> void:
 	if _content:
 		_content.queue_free()
 	_content = out["node"]
+	# built in another frame (the start moved meanwhile): kept where it is in the plan
+	_content.transform = _reframe(out["frame"], model.frame_key())
 	add_child(_content)
 	path = out["path"]
 	_road_boxes = out["boxes"]
+	_shown_gone = out.get("gone", null)
+	if out.has("for"):
+		built_for = out["for"]
+	var plan: Array = out.get("plan", [])
 	if out.has("problems"):
 		problems = out["problems"]
+	elif plan.is_empty():
+		problems = []      # the lap open: no checks
+	if not plan.is_empty() and (ribbon == null or out["full"]):
+		ribbon = HeightRibbon.new(path)      # the plan may be new (not while dragging)
+	_shown_plan = plan
 	_line_dirty = true
 	_static_dirty = true
+	show_open(_preview, _preview_closes)
+
+
+## Nothing closed built yet: the see-through ground with a grid at y = 0.
+func _take_empty() -> void:
+	var node := Node3D.new()
+	node.name = "Track3D"
+	EnvironmentBuilder.build(node, 0, _open_bounds(), [], TrackNode.SEE_THROUGH_ALPHA)
+	node.add_child(_grid())
+	var no_boxes: Array[AABB] = []
+	_take({"node": node, "path": null, "boxes": no_boxes, "frame": model.frame_key()})
+
+
+## Grid lines on the ground every GRID_STEP plan metres around the start.
+func _grid() -> MeshInstance3D:
+	var verts := PackedVector3Array()
+	var c := (model.start / GRID_STEP).round() * GRID_STEP
+	var k := GRID_REACH
+	var t := -k
+	while t <= k:
+		for ab in [[Vector2(t, -k), Vector2(t, k)], [Vector2(-k, t), Vector2(k, t)]]:
+			for w: Vector2 in ab:
+				var q := model.plan_to_path(c + w)
+				verts.append(Vector3(q.x, 0.05, q.y))
+		t += GRID_STEP
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = GRID_COLOR
+	var mi := MeshInstance3D.new()
+	mi.name = "Grid"
+	mi.mesh = am
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## How path coordinates of frame `from` map to those of frame `to`
+## (TrackEditorModel.frame_key(): start x, y and the angle of the start direction).
+static func _reframe(from: Vector3, to: Vector3) -> Transform3D:
+	if from == to:
+		return Transform3D.IDENTITY
+	var f := func(v: Vector3) -> Vector3:
+		var w := Vector2(from.x, from.y) + Vector2(v.x, v.z).rotated(from.z)
+		var q := (w - Vector2(to.x, to.y)).rotated(-to.z)
+		return Vector3(q.x, v.y, q.y)
+	var o: Vector3 = f.call(Vector3.ZERO)
+	return Transform3D(Basis(f.call(Vector3.RIGHT) - o, Vector3.UP, f.call(Vector3.BACK) - o), o)
+
+
+## The model's frame changed (start moved, lap reversed, first piece placed):
+## camera and shown world turn / move along, so the picture does not jump.
+func _follow_frame() -> void:
+	var key := model.frame_key()
+	if key == _frame:
+		return
+	var t := _reframe(_frame, key)
+	_frame = key
+	_c = t * _c
+	_target_c = t * _target_c
+	if _pivot != null:
+		_pivot = t * (_pivot as Vector3)
+	var d := t.basis * Vector3(sin(_yaw), 0.0, cos(_yaw))
+	_yaw = atan2(d.x, d.z)
+	if _content:
+		_content.transform = t * _content.transform
+	show_open(_preview, _preview_closes)
+
+
+## Pieces at the head of the model that are on the shown road (built_for).
+func _road_prefix() -> int:
+	var old: Array = built_for.get("pieces", [])
+	var k := 0
+	while k < old.size() and k < model.pieces.size() and old[k] == model.pieces[k]:
+		k += 1
+	return k
+
+
+## Whether the model's tail is the end of the shown road's lap.
+func _tail_on_road() -> bool:
+	var old: Array = built_for.get("pieces", [])
+	var n := model.tail.size()
+	return not built_for.is_empty() and old.size() - n >= _road_prefix() and old.slice(old.size() - n) == model.tail
+
+
+## Pieces of the shown road that are no longer in the model (indices into
+## built_for's pieces): after the common head, up to the tail.
+func _gone() -> PackedInt32Array:
+	var old: Array = built_for.get("pieces", [])
+	var out := PackedInt32Array()
+	for i in range(_road_prefix(), old.size() - (model.tail.size() if _tail_on_road() else 0)):
+		out.append(i)
+	return out
+
+
+## Height of the placing plane: with the lap open and a road shown, the road's
+## centre height where the first deleted piece began; else the base height.
+func place_y() -> float:
+	if model.closed or path == null or built_for.is_empty():
+		return model.base
+	var k := _road_prefix()
+	if k < path.pieces.size():
+		return path.center[int(path.pieces[k]["i0"])].y
+	return model.base
+
+
+## Plan point under the mouse on the placing plane (null if none).
+func mouse_plan() -> Variant:
+	return _plan_at(_mouse) if _mouse.x >= 0.0 else null
+
+
+func _plan_at(pos: Vector2) -> Variant:
+	var hit: Variant = view.plane_hit(pos, place_y())
+	return model.path_to_plan(hit) if hit != null else null
+
+
+## The open parts as flat ribbons: head and tail pieces not on the shown road
+## (a new track, a loaded gap, pieces drawn into the gap), `preview` after the
+## head (green when it closes the lap) and the gap's anchor. Kept and drawn
+## anew when the model or the road changes.
+func show_open(preview: Array, closes: bool) -> void:
+	_preview = preview
+	_preview_closes = closes
+	var parts := []
+	if not model.closed:
+		var y := place_y()
+		var k := _road_prefix()
+		if k < model.pieces.size():
+			var pose: Array = model.poses()[k]
+			parts.append({"pos": pose[0], "dir": pose[1], "group": model.pieces.slice(k), "y": y, "col": GapPreview.PLACED})
+		if model.has_gap():
+			parts.append({"pos": model.tail_pos, "dir": model.tail_dir, "group": [] if _tail_on_road() else model.tail,
+				"y": y, "col": GapPreview.PLACED, "anchor": true})
+		if not preview.is_empty():
+			var e := model.end_pose()
+			parts.append({"pos": e[0], "dir": e[1], "group": preview, "y": y,
+				"col": GapPreview.CLOSING if closes else GapPreview.SUGGEST})
+	_open.show_parts(parts)
 
 
 ## The model changed outside (keys, undo): line, road and camera follow.
 func changed() -> void:
+	_follow_frame()
 	rebuild(true)
 	_line_dirty = true
+	_static_dirty = true
+	show_open(_preview, _preview_closes)
 	_retarget()
 
 
@@ -249,9 +459,30 @@ func rebuild(full := true) -> void:
 
 
 func _start_job(full: bool) -> void:
-	var def := model.to_def("t")
 	_job_full = full
-	_job = WorkerThreadPool.add_task(func(): _job_out = _build(def, model, full))
+	if model.closed:
+		var def := model.to_def(_track_name)
+		var info := _closed_info()
+		_job = WorkerThreadPool.add_task(func():
+			var out := _build(def, model, full)
+			out.merge(info)
+			_job_out = out)
+		return
+	if built_for.is_empty():
+		if path != null:
+			_take_empty()
+		return
+	# the lap open: the last closed build stays, the pieces gone cut out of it
+	var gone := _gone()
+	if typeof(_shown_gone) == TYPE_PACKED_INT32_ARRAY and _shown_gone == gone:
+		return
+	var old := TrackEditorModel.from_dict(built_for)
+	var def := old.to_def(_track_name)
+	var frame := old.frame_key()
+	_job = WorkerThreadPool.add_task(func():
+		var out := _build(def, old, false, gone)
+		out.merge({"gone": gone, "frame": frame})
+		_job_out = out)
 
 
 func _poll_job() -> void:
@@ -319,7 +550,7 @@ func select_piece(k: int, move_camera := false) -> void:
 	wave = -1
 	hold = []
 	loop = -1
-	if move_camera and k >= 0 and k < path.pieces.size():
+	if move_camera and path != null and k >= 0 and k < path.pieces.size():
 		var pc: Dictionary = path.pieces[k]
 		_pivot = path.center[(int(pc["i0"]) + int(pc["i1"])) / 2]
 		_retarget()
@@ -360,6 +591,8 @@ func hold_pos(mark: Array) -> Vector3:
 ## U: a hold point where the mouse is on the road; selected. False if the
 ## mouse is not on a straight next to a banked curve.
 func add_hold_at_mouse() -> bool:
+	if not heights_on():
+		return false
 	var hit: Variant = _road_hit(_mouse) if _mouse.x >= 0.0 else null
 	if hit == null:
 		return false
@@ -375,6 +608,8 @@ func add_hold_at_mouse() -> bool:
 ## Hold mark under the screen position ([] if none): [piece, side].
 func _hold_at(pos: Vector2) -> Array:
 	var best: Array = []
+	if not heights_on():
+		return best
 	var best_d := PICK_PX
 	for mk in model.hold_marks():
 		var sp: Variant = view.to_screen(hold_pos(mk))
@@ -431,6 +666,8 @@ func loop_pos(k: int) -> Vector3:
 ## Loop mark under the screen position (-1 if none).
 func _loop_at(pos: Vector2) -> int:
 	var best := -1
+	if not heights_on():
+		return best
 	var best_d := PICK_PX * 1.5
 	for k in _loops():
 		var sp: Variant = view.to_screen(loop_pos(k))
@@ -464,6 +701,8 @@ func wave_pos(k: int) -> Vector3:
 ## W: a wave where the mouse is on the road, on the edge of the half it
 ## points at; selected. False if the mouse is not on the road.
 func add_wave_at_mouse() -> bool:
+	if not heights_on():
+		return false
 	var hit: Variant = _road_hit(_mouse) if _mouse.x >= 0.0 else null
 	if hit == null:
 		return false
@@ -497,6 +736,8 @@ func _wave_to(pos: Vector2) -> void:
 ## Wave mark under the screen position (-1 if none).
 func _wave_at(pos: Vector2) -> int:
 	var best := -1
+	if not heights_on():
+		return best
 	var best_d := PICK_PX
 	for k in model.waves.size():
 		var sp: Variant = view.to_screen(wave_pos(k))
@@ -544,13 +785,40 @@ func focus() -> Variant:
 func _auto_dist() -> float:
 	if focus() != null:
 		return FOCUS_DIST
-	var b := path.bounds()
+	var b := _bounds()
 	return maxf(b.size.x, b.size.z) * 0.9 + 60.0
+
+
+## What the camera shows without a focus: the built road, else the open parts
+## (path coordinates).
+func _bounds() -> AABB:
+	return path.bounds() if path != null else _open_bounds()
+
+
+## Plan bounds of the model's pieces (head and tail) in path coordinates at
+## y = 0; nothing placed: EMPTY_AREA around the start.
+func _open_bounds() -> AABB:
+	var b: Variant = null
+	for chain in [[model.start, model.start_dir, model.pieces], [model.tail_pos, model.tail_dir, model.tail]]:
+		var pos: Vector2 = chain[0]
+		var dir: Vector2 = chain[1]
+		for p in chain[2]:
+			for q in TrackEditorModel.sample(pos, dir, p, 10.0):
+				var v := model.plan_to_path(q)
+				var v3 := Vector3(v.x, 0.0, v.y)
+				b = AABB(v3, Vector3.ZERO) if b == null else (b as AABB).expand(v3)
+			var e := TrackEditorModel.advance(pos, dir, p)
+			pos = e[0]
+			dir = e[1]
+	if b == null:
+		var o := model.plan_to_path(model.start)
+		return AABB(Vector3(o.x - EMPTY_AREA * 0.5, 0.0, o.y - EMPTY_AREA * 0.5), Vector3(EMPTY_AREA, 0.0, EMPTY_AREA))
+	return b
 
 
 func _retarget() -> void:
 	var f: Variant = focus()
-	_target_c = f if f != null else path.bounds().get_center()
+	_target_c = f if f != null else _bounds().get_center()
 	_target_d = _zoom_dist if _zoom_dist > 0.0 else _auto_dist()
 	if _d <= 0.0:      # first view: no travel
 		_c = _target_c
@@ -565,6 +833,13 @@ func eye() -> Vector3:
 ## The point the camera looks at now.
 func look_at_point() -> Vector3:
 	return _c
+
+
+## The camera looks straight down (the plan view, north up as in the plan:
+## the yaw is the frame's angle, see _place_camera).
+func top_view() -> void:
+	_pitch = PITCH_TOP
+	_yaw = model.frame_key().z
 
 
 func turn(relative: Vector2) -> void:
@@ -596,12 +871,17 @@ func _place_camera() -> void:
 	# looks around from there, 6DOF on top)
 	var e := eye()
 	var look := _c - e
-	var b := Basis.looking_at(look if look.length_squared() > 1e-6 else Vector3.FORWARD, Vector3.UP)
-	XrManager.set_base(Transform3D(b, e))
+	if look.length_squared() <= 1e-6:
+		look = Vector3.FORWARD
+	# straight down: "up" on the screen is forward, turned by the yaw (as just
+	# before the top, so turning the camera there still turns the picture)
+	var up := Vector3.FORWARD.rotated(Vector3.UP, _yaw) if look.normalized().y < -0.99999 else Vector3.UP
+	XrManager.set_base(Transform3D(Basis.looking_at(look, up), e))
 
 
 func _process(dt: float) -> void:
 	_rebuild_t += dt
+	_follow_frame()
 	_poll_job()
 	if not _c.is_equal_approx(_target_c) or not is_equal_approx(_d, _target_d):
 		var k := 1.0 - exp(-dt * CAM_SPEED)
@@ -699,6 +979,11 @@ func handle(event: InputEvent) -> bool:
 
 
 func _left_click(pos: Vector2, double: bool, shift := false, ctrl := false) -> void:
+	if not model.closed:
+		var at: Variant = _plan_at(pos)
+		if at != null:
+			placed_click.emit(at)
+		return
 	var i := _point_at(pos)
 	if i < 0 and not double:
 		var lk := _loop_at(pos)
@@ -736,7 +1021,7 @@ func _left_click(pos: Vector2, double: bool, shift := false, ctrl := false) -> v
 			select_point(i, true)      # the camera turns around it now
 		return
 	var hit: Variant = _road_hit(pos)
-	if hit == null:
+	if hit == null or not heights_on():
 		return
 	if double:
 		var x := _x_of_hit(hit[0], hit[1])
@@ -829,6 +1114,8 @@ func _drag_to(pos: Vector2) -> void:
 ## mouse is on does not count: at a crossing a click on the upper road must
 ## not take a point of the road below (it shows through, but is not there).
 func _point_at(pos: Vector2) -> int:
+	if not heights_on():
+		return -1
 	var pts := model.points()
 	var near := []          # [screen distance, index] within PICK_PX
 	for i in pts.size():
@@ -869,6 +1156,8 @@ func _x_of_hit(p: Vector3, i: int) -> float:
 
 ## The road under the screen position: [world point, sample index] or null.
 func _road_hit(pos: Vector2) -> Variant:
+	if path == null:
+		return null
 	var r := view.ray(pos)
 	return _road_hit_ray(r[0], r[1])
 
@@ -940,6 +1229,26 @@ func _draw_line() -> void:
 	if _static_dirty:
 		_static_dirty = false
 		_draw_static()
+	var v := PackedVector3Array()
+	var c := PackedColorArray()
+	if heights_on():
+		_line_segments(v, c)
+	else:
+		_seg_cache = []      # no height line on an open track
+	v.append_array(_static_v)
+	c.append_array(_static_c)
+	_line_mesh.clear_surfaces()
+	if v.is_empty():
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = v
+	arrays[Mesh.ARRAY_COLOR] = c
+	_line_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+
+## The height line's corners and colours (kept per spline segment).
+func _line_segments(v: PackedVector3Array, c: PackedColorArray) -> void:
 	var pts := model.points()
 	var nseg := pts.size() - 1
 	var first := 0
@@ -957,19 +1266,9 @@ func _draw_line() -> void:
 		_seg_cache.resize(nseg)
 	for k in range(first, last + 1):
 		_seg_cache[k] = _segment_line(pts, k)
-	var v := PackedVector3Array()
-	var c := PackedColorArray()
 	for s in _seg_cache:
 		v.append_array(s[0])
 		c.append_array(s[1])
-	v.append_array(_static_v)
-	c.append_array(_static_c)
-	_line_mesh.clear_surfaces()
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = v
-	arrays[Mesh.ARRAY_COLOR] = c
-	_line_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
 
 ## The line along spline segment k (a wall: the yellow vertical one), as
@@ -1032,7 +1331,7 @@ func _arrow(v: PackedVector3Array, c: PackedColorArray, herm: Array, x: float) -
 ## visible between them) and rings around the problems.
 func _draw_static() -> void:
 	var kit := MeshKit.new()
-	if piece >= 0 and piece < path.pieces.size():
+	if path != null and piece >= 0 and piece < path.pieces.size():
 		var pc: Dictionary = path.pieces[piece]
 		for i in range(int(pc["i0"]), int(pc["i1"])):
 			if path.step[i] == 1:
@@ -1059,6 +1358,9 @@ func _draw_static() -> void:
 
 ## The points: squares (corners: diamonds) of a constant size on the screen.
 func _draw_points() -> void:
+	_point_mesh.clear_surfaces()
+	if not heights_on():
+		return
 	var kit := MeshKit.new()
 	var pts := model.points()
 	for i in pts.size():
@@ -1088,7 +1390,6 @@ func _draw_points() -> void:
 	for k in _loops():
 		var lp := loop_pos(k)
 		_diamond(kit, lp, POINT_PX * view.pixel_metres(lp) * 1.3, POINT_ON if k == loop else LOOP_MARK)
-	_point_mesh.clear_surfaces()
 	kit.build(_point_mesh)
 
 
