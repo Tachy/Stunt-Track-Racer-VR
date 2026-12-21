@@ -24,7 +24,7 @@ const SHIN := 0.45
 ## Torso: rigid, leaning like the seat back and 0.01 m in front of it, from
 ## y 0.25 (the thighs start below it) to the shoulders' top at y 0.7.
 const TORSO_POS := Vector3(0.0, 0.475, 1.072)
-const TORSO_SIZE := Vector3(0.3, 0.418, 0.2)
+const TORSO_SIZE := Vector3(0.36, 0.418, 0.2)
 const TORSO_TILT_DEG := -12.0
 ## Head with visor, as CarModel drew it before the figure.
 const HEAD_POS := Vector3(0.0, 0.96, 1.0)
@@ -58,10 +58,13 @@ const REST_LEAN_DEG := -65.0
 ## moves across between two pedals (or from the floor onto the clutch): soon
 ## after leaving one, until shortly before landing on the other.
 const FOOT_CROSS_LIFT := 0.05
+## Fingers and thumbs are not drawn farther than this from the camera (m).
+const FINGER_VIEW_RANGE := 12.0
 ## Pole directions for the IK (added to the joint root, x mirrored for the
-## left side): elbows out and a little up, knees up, forward and out (high
-## knees spread clear of the hands at the bottom of the rim).
-const ELBOW_POLE := Vector3(1.0, 0.3, 0.1)
+## left side). Elbow: out and forward; its y is set per frame (down, up only
+## when the wrist is low). Knees: up, forward and out (high knees spread
+## clear of the hands at the bottom of the rim).
+const ELBOW_POLE := Vector3(1.0, 0.0, 0.2)
 const KNEE_POLE := Vector3(0.8, 1.0, -1.0)
 ## Hand: palm (width, thickness, length), its front face's distance from the
 ## knuckles, the finger centre lines (x), finger cross section, the two finger
@@ -239,6 +242,8 @@ func _part(part_name: String, size: Vector3, col: Color) -> MeshInstance3D:
 		_meshes[key] = kit.build()
 	var mi := MeshInstance3D.new()
 	mi.name = part_name
+	if part_name.begins_with("finger_") or part_name.begins_with("thumb_"):
+		mi.visibility_range_end = FINGER_VIEW_RANGE
 	mi.mesh = _meshes[key]
 	add_child(mi)
 	parts[part_name] = mi
@@ -376,7 +381,7 @@ func _pose_arm(i: int, grip: float, off: float, at_lever: float, wheel_deg: floa
 	var hand := Transform3D(hand_b, g)
 	var palm_z := PALM_GAP + PALM.z * 0.5
 	var wrist := hand * Vector3(0.0, r, palm_z + PALM.z * 0.5 + WRIST_GAP)
-	var ik := DriverMotion.two_bone(shoulder, wrist, UPPER_ARM, FOREARM, shoulder + Vector3(ELBOW_POLE.x * sx, ELBOW_POLE.y, ELBOW_POLE.z))
+	var ik := DriverMotion.two_bone(shoulder, wrist, UPPER_ARM, FOREARM, shoulder + Vector3(ELBOW_POLE.x * sx, lerpf(-0.4, 0.5, smoothstep(0.56, 0.47, wrist.y)), ELBOW_POLE.z))
 	var elbow: Vector3 = ik[0]
 	var end: Vector3 = ik[1]
 	_elbow[i] = elbow

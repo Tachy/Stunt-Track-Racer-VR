@@ -4384,6 +4384,13 @@ func test_driver_figure() -> void:
 						feet_ok = false
 	check(problem == "", "no box overlaps another, the cockpit, the rim or a spoke while steering: " + problem)
 	check(hands_ok, "holding hands within 0.06 m of their rim point")
+	# Hands at home (9 and 3 o'clock, wheel straight): elbows hang below the shoulders.
+	var home := CarModel.new().build(Color.RED, false)
+	var home_fig := DriverFigure.new().setup(home, true)
+	for f in 30:
+		home_fig.pose(0.0, 0.0, 0.0, 0.0, 1, dt)
+	check(home_fig._elbow[0].y < CarModel.SHOULDER_L.y and home_fig._elbow[1].y < CarModel.SHOULDER_R.y, "elbows below the shoulders with the hands at home")
+	home.free()
 	check(feet_ok, "feet on their pressed pedal (within 0.05 m)")
 	# Shifts up and down at a few wheel angles, checked every frame.
 	var gear := 1
