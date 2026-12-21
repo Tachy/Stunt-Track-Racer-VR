@@ -383,8 +383,6 @@ const DE := {
 	"Middle mouse + drag": "Mittlere Maus + ziehen",
 	"Move": "Verschieben",
 	"Distance": "Abstand",
-	"Plan (top left)": "Grundriss (oben links)",
-	"Click: camera to the piece, right mouse: move, wheel: zoom": "Klick: Kamera zum Teil, rechte Maus: verschieben, Rad: Zoom",
 	"Save": "Speichern",
 	"R": "R",
 	"W": "W",

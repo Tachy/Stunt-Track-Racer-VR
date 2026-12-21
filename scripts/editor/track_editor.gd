@@ -2,7 +2,7 @@ class_name TrackEditor
 extends Control
 ## Track editor (mouse + keyboard; in VR on a screen panel, VrEditorHost):
 ## one 3D view (HeightEditor3D) for building, deleting and the heights; the
-## plan of the lap top left (PlanNav). Logic in TrackEditorModel; this node
+## Logic in TrackEditorModel; this node
 ## has the toolbar, the files and the keys and turns clicks into pieces.
 ## Building (the lap open; a new track starts in a top view):
 ##   click        start point / end of the start straight / place the
@@ -58,12 +58,11 @@ var _stepped: Array = []
 var _stepped_at := Vector2.ZERO
 
 var _h3d: HeightEditor3D
-var _nav: PlanNav
 ## Where the 3D view goes (VR: VrEditorHost; else the editor's parent) and
 ## how the screen maps to it (VR: the panel; else the desktop camera).
 var world_parent: Node
 var view: EditorView
-## VR: the part of the screen sphere in front for the controls and the plan
+## VR: the part of the screen sphere in front for the controls
 ## (empty: the whole window).
 var ui_rect := Rect2()
 var _bar: HBoxContainer
@@ -125,7 +124,7 @@ func _ready() -> void:
 	Sfx.stop_music()      # the title music is for the menus only
 
 
-## Where the controls (and the plan) go: ui_rect, else the whole window.
+## Where the controls go: ui_rect, else the whole window.
 func _ui() -> Rect2:
 	return ui_rect if ui_rect.has_area() else Rect2(Vector2.ZERO, get_viewport_rect().size)
 
@@ -209,11 +208,6 @@ func _build_bar() -> void:
 	for l in [_info, _status]:     # readable over the 3D view
 		l.add_theme_constant_override("outline_size", 5)
 		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	# the plan of the lap (navigation)
-	_nav = PlanNav.new()
-	# the camera goes there (the plan gives a lap index; a piece not on the shown road: none)
-	_nav.piece_clicked.connect(func(k: int): _h3d.select_piece(_h3d.road_index(k), true))
-	add_child(_nav)
 	_help = EditorHelp.new()
 	add_child(_help)
 
@@ -548,10 +542,8 @@ func _update() -> void:
 	_palette.place_in(Rect2(px, o.y + 44.0, PALETTE_W, maxf(0.0, us.y - 88.0)))
 	_palette.set_acts(PieceTiles.acts(model))
 	_status.position = o + Vector2(12, us.y - 34)
-	# the plan, the help under it down to the status line
-	_nav.position = o + Vector2(10, 72)
-	_nav.size = Vector2(maxf(220.0, us.x * 0.28), maxf(160.0, us.y * 0.34))
-	var help_top := 72.0 + _nav.size.y + 8.0
+	# the help from under the info line down to the status line
+	var help_top := 72.0
 	if _help.visible:
 		# desktop: left of the palette bar (else it would lie over the lower tiles and
 		# take their clicks); VR: the bar is outside the controls' rectangle anyway
@@ -897,10 +889,7 @@ func _open_3d() -> void:
 	_h3d.delete_clicked.connect(_delete_marked)
 	_h3d.block_dragged.connect(_drag_end_block)
 	_h3d.start_dragged.connect(_drag_end_start)
-	_nav.model = model
-	_nav.editor3d = _h3d
-	_update()          # (the plan's size first)
-	_nav.fit()
+	_update()
 
 
 ## The 3D editor (HeightEditor3D).
@@ -909,14 +898,13 @@ func height_editor() -> HeightEditor3D:
 
 
 ## Whether screen point pos is on a control (VR: the pointer stays on the
-## screen sphere there): the top bar, the navigation window, the piece palette,
+## screen sphere there): the top bar, the piece palette,
 ## an open menu or dialog.
 func ui_at(pos: Vector2) -> bool:
 	for w in get_viewport().get_embedded_subwindows():
 		if w.visible and Rect2(Vector2(w.position), Vector2(w.size)).has_point(pos):
 			return true
-	return _bar.get_global_rect().has_point(pos) or _nav.get_global_rect().has_point(pos) \
-			or _palette.covers(pos)
+	return _bar.get_global_rect().has_point(pos) or _palette.covers(pos)
 
 
 ## The palette tile at screen point pos ("" if none): in VR the pointer takes

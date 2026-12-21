@@ -61,7 +61,6 @@ const EDITOR := [
 		["Middle mouse + drag", "Move"],
 		["Mouse wheel", "Distance"],
 		["T", "Straight down (top view)"],
-		["Plan (top left)", "Click: camera to the piece, right mouse: move, wheel: zoom"],
 		["H", "This help on / off"],
 	]],
 ]

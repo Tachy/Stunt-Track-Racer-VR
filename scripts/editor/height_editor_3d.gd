@@ -3,7 +3,7 @@ extends Node3D
 ## The track editor's 3D view (desktop and VR): the track with a
 ## see-through ground and tunnels, the height line and its points drawn on
 ## the road, the camera circling the point or piece clicked last or the
-## piece picked in the navigation window (XrManager's rig: the HMD adds the
+## piece clicked (XrManager's rig: the HMD adds the
 ## head's own movement in VR).
 ##   left click   a point: select it (blue) and drag it (along the lap and up
 ##                / down, on the vertical surface over the plan -
@@ -134,7 +134,7 @@ var _piece_anchor := -1
 ## Problems of the built track: [{pos: plan point, kind, at: path point}].
 var problems: Array = []
 ## Where the camera turns around (the point or piece clicked last, or the
-## piece picked in the navigation window; null: the whole track) and how far
+## piece selected; null: the whole track) and how far
 ## it stays from it.
 var _pivot: Variant = null
 var _focus_dist := FOCUS_DIST
@@ -278,7 +278,7 @@ static func _overlay_material(xray: bool) -> StandardMaterial3D:
 	return mat
 
 
-## Colour of the height line (and of the plan in the navigation window):
+## Colour of the height line:
 ## bright over the 3D track - pale above the ground, ochre to rust below.
 static func line_color(h: float) -> Color:
 	if h < 0.0:
@@ -774,8 +774,7 @@ func _unmark_pieces() -> void:
 		show_open(_preview, _preview_closes, _preview_dir)
 
 
-## Marks piece k (B drawbridge, info line). move_camera (a click in the
-## navigation window): the camera turns around its middle from now on; else
+## Marks piece k (B drawbridge, info line). move_camera (a click on a piece): the camera turns around its middle from now on; else
 ## (a click in the 3D view) it stays where it is.
 func select_piece(k: int, move_camera := false) -> void:
 	piece = k
@@ -1012,7 +1011,7 @@ func mark_point(i: int, span: bool) -> void:
 
 
 ## What the camera turns around: _pivot (the point double-clicked last, or
-## the middle of the piece picked in the navigation window - it stays put
+## the middle of the piece selected with move_camera - it stays put
 ## while that point is dragged); null: the whole track.
 func focus() -> Variant:
 	return _pivot

@@ -4,7 +4,7 @@ extends Node3D
 ## (DOME_RADIUS), a band of DOME_DEG degrees across the view - each pixel a
 ## fixed angle (DEG_PER_PX). The mouse is captured and moves a pointer freely
 ## over that band; its events (and the keys) go on to the editor's viewport.
-## The controls and the plan sit in the middle part (UI_PX); in the height
+## The controls sit in the middle part (UI_PX); in the height
 ## stage the rest of the sphere is clear and a click there goes through to
 ## the 3D track - the mouse ray runs from the eye through the pointer
 ## (EditorView). The sphere is fixed to the XR rig at the seat's eye point:

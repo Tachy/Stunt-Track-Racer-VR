@@ -342,7 +342,7 @@ func case_edit_flow() -> void:
 	var te: TrackEditor = await _track_editor(m)
 	var h := te.height_editor()
 	await _settle(h)
-	# the camera onto piece 3 (as a click in the plan top left does)
+	# the camera onto piece 3
 	h.select_piece(3, true)
 	await _camera_still(h)
 	# a click on piece 3: it is marked with its run-out
@@ -706,10 +706,6 @@ func case_open_lap_marks() -> void:
 		parts += (GapPreview.ribbon(m, m.start, m.start_dir, g, h.place_y(), GapPreview.PLACED)[0] as PackedVector3Array).size()
 	var n := (gp.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() if gp.mesh != null else 0
 	check(rings > 0 and n >= parts + rings, "the crossing rings are drawn in 3D (%d corners, rings %d)" % [n, rings])
-	# the plan: marked pieces red
-	h.mark_range(Vector2i(1, 2))
-	check(te._nav.open_color(1) == HeightEditor3D.PIECE_ON and te._nav.open_color(2) == HeightEditor3D.PIECE_ON
-		and te._nav.open_color(0) == GapPreview.PLACED, "plan: the marked pieces red")
 	h.mark_range(Vector2i(-1, -1))
 	# Del with nothing marked: the lap is open - pieces only
 	_push_key(KEY_DELETE)
@@ -731,8 +727,6 @@ func case_open_lap_marks() -> void:
 	check(hit != null and absf(h.cursor_depth - from.distance_to(hit)) < 0.5,
 		"pointer depth on the placing plane (%.1f / %s)" % [h.cursor_depth, from.distance_to(hit) if hit != null else -1.0])
 	h.track_cursor = false
-	# the plan of the PlanNav: a crossing circle (drawn without errors)
-	te._nav.queue_redraw()
 	await _frames(5)
 	XrManager.save_screenshot("user://screenshots/editor_open_lap_marks.png")
 	te.queue_free()
