@@ -6,7 +6,7 @@ extends Node3D
 ##     res://tests/editor_scene_check.tscn -- --no-xr [--case=<name>]
 ## Without --case every case runs.
 
-const CASES := ["new_track", "gap_cut", "loaded_gap", "frame_with_road", "edit_flow", "new_track_build", "move_flow", "official_roundtrip", "drag_history", "open_lap_marks", "click_focus", "piece_marks"]
+const CASES := ["new_track", "gap_cut", "loaded_gap", "frame_with_road", "edit_flow", "new_track_build", "move_flow", "official_roundtrip", "drag_history", "open_lap_marks", "click_focus", "piece_marks", "palette"]
 
 var _fails: Array = []
 
@@ -46,6 +46,8 @@ func _ready() -> void:
 				await case_click_focus()
 			"piece_marks":
 				await case_piece_marks()
+			"palette":
+				await case_palette()
 		if _fails.is_empty():
 			print("OK ", c)
 		else:
@@ -888,5 +890,110 @@ func case_piece_marks() -> void:
 		await _wait_double()
 		_push_click(sp)
 		check(h.pieces_marked.x < 0, "a click again takes it off (%s)" % h.pieces_marked)
+	te.queue_free()
+	await _frames(2)
+
+
+## The palette bar in the whole editor: loops and corkscrews by click (sizes
+## from the dropdowns), undo / redo, the normal tile places nothing, the hover
+## turns a miniature, a closed lap dims the tiles and a click flashes a hint;
+## each miniature's origin projects onto its tile's centre.
+func case_palette() -> void:
+	var te: TrackEditor = await _track_editor(null)
+	var m := te.model
+	var h := te.height_editor()
+	var pal: PiecePalette = te._palette
+	await _frames(3)
+	check(pal.minis.size() == 5, "five miniatures (%d)" % pal.minis.size())
+	# a new track: start and start straight
+	_push_click(get_viewport().get_visible_rect().size * 0.5)
+	await _frames(2)
+	var ps: Variant = _plan_screen(h, m.start + Vector2(0, -80))
+	if _on_screen(te, ps):
+		_push_click(ps)
+	await _frames(3)
+	check(m.start_dir != Vector2.ZERO and m.pieces.size() == 1, "start straight built (%d)" % m.pieces.size())
+	await _wait_double()
+	check(pal.tile_rect("loop_r").has_area(), "tile squares laid out")
+	# the miniatures stand on their tiles (desktop projection)
+	for kind in PieceTiles.KINDS:
+		var o: Vector3 = pal.mini_spot(kind).origin
+		var sp: Vector2 = h.view.camera.unproject_position(o)
+		check(sp.distance_to(pal.tile_rect(kind).get_center()) <= 5.0, "%s spot projects on its tile (%.1f px off)" % [kind, sp.distance_to(pal.tile_rect(kind).get_center())])
+	# loop right, default size
+	var n := m.pieces.size()
+	_push_click(pal.tile_rect("loop_r").get_center())
+	await _frames(2)
+	check(m.pieces.size() > n and m.pieces[-1].get("t", "S") == "O" and m.pieces[-1].get("side", 0) == 1,
+		"loop_r: a loop on the right (%s)" % [m.pieces[-1]])
+	var after_loop := m.pieces.size()
+	check(after_loop == n + 1 or after_loop == n + 2, "only the loop (+ maybe a bridge) placed (%d -> %d)" % [n, after_loop])
+	await _wait_double()
+	# loop radius 20 through the dropdown, loop left
+	var i20: int = PieceTiles.loop_sizes().find(20.0)
+	pal.loop_menu.select(i20)
+	pal.loop_menu.item_selected.emit(i20)
+	_push_click(pal.tile_rect("loop_l").get_center())
+	await _frames(2)
+	var lp: Dictionary = m.pieces[-1]
+	check(lp.get("t", "S") == "O" and lp.get("side", 0) == -1 and absf(TrackEditorModel.loop_radius(lp) - 20.0) < 0.01,
+		"loop_l with radius 20 (%s)" % [lp])
+	await _wait_double()
+	# corkscrew 140, right
+	var i140: int = PieceTiles.cork_sizes().find(140.0)
+	pal.cork_menu.select(i140)
+	pal.cork_menu.item_selected.emit(i140)
+	_push_click(pal.tile_rect("cork_r").get_center())
+	await _frames(2)
+	var kp: Dictionary = m.pieces[-1]
+	check(kp.get("t", "S") == "K" and absf(float(kp.get("l", 0.0)) - 140.0) < 0.01, "cork_r length 140 (%s)" % [kp])
+	var with_cork := m.pieces.duplicate(true)
+	_push_key(KEY_Z, false, true)
+	await _frames(2)
+	check(m.pieces.size() < with_cork.size() and m.pieces[-1].get("t", "S") != "K", "Ctrl+Z: the corkscrew is gone")
+	_push_key(KEY_Y, false, true)
+	await _frames(2)
+	check(m.pieces == with_cork, "Ctrl+Y: back")
+	# ui_at, the normal tile places nothing
+	check(te.ui_at(pal.tile_rect("normal").get_center()), "ui_at on a tile")
+	var snap := m.pieces.duplicate(true)
+	_push_click(pal.tile_rect("normal").get_center())
+	await _frames(2)
+	check(m.pieces == snap, "normal tile: nothing changed")
+	await _wait_double()
+	# hover turns the miniature
+	var mini: PieceMini = pal.minis["loop_l"]
+	var yaw0 := mini.body.rotation.y
+	_push_move(pal.tile_rect("loop_l").get_center())
+	await get_tree().create_timer(0.5).timeout
+	check(pal.hovered() == "loop_l", "hovered: %s" % pal.hovered())
+	check(absf(angle_difference(mini.body.rotation.y, yaw0)) > 0.05, "hover: the miniature turned (%.3f -> %.3f)" % [yaw0, mini.body.rotation.y])
+	_push_move(Vector2(300, 400))
+	await get_tree().create_timer(4.0).timeout
+	check(absf(angle_difference(mini.body.rotation.y, mini.rest_yaw)) < 0.01, "off: back at rest (%.3f)" % mini.body.rotation.y)
+	# dimming
+	pal.set_acts(false)
+	check(pal.modulate.a < 1.0, "set_acts(false) dims")
+	pal.set_acts(true)
+	check(is_equal_approx(pal.modulate.a, 1.0), "set_acts(true) restores")
+	await _frames(3)
+	get_viewport().get_texture().get_image().save_png("user://screenshots/palette_check.png")
+	# close the lap: the tiles do not act, a click flashes the hint
+	while m.pieces.size() > 1:
+		_push_key(KEY_Z, false, true)
+		await _frames(1)
+	for p in [TrackEditorModel.curve("L", 90, 55), TrackEditorModel.curve("L", 90, 55), TrackEditorModel.straight(120), TrackEditorModel.curve("L", 90, 55), TrackEditorModel.curve("L", 90, 55)]:
+		m.place(m.group_for(p))
+	var cg := m.closing_group()
+	check(not cg.is_empty(), "a closing group exists")
+	te._place(cg, true)
+	await _frames(2)
+	check(m.closed, "the lap is closed")
+	var closed_pieces := m.pieces.duplicate(true)
+	await _wait_double()
+	_push_click(pal.tile_rect("loop_r").get_center())
+	await _frames(2)
+	check(m.pieces == closed_pieces, "closed: a click changes nothing")
+	check(te._status.text == Lang.t("TILES NEED AN OPEN END"), "closed: the hint (%s)" % te._status.text)
 	te.queue_free()
 	await _frames(2)

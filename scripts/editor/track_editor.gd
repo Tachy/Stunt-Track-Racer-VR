@@ -30,6 +30,8 @@ signal leave
 const RADIUS_STICK_PX := 9.0
 ## A curve stepped with Q / E is kept while the mouse stays this near (plan m).
 const STEP_KEEP := 10.0
+## Width of the palette bar (px).
+const PALETTE_W := 190.0
 const MENU_BUTTON := Color("#a83a32")   # leave the editor
 const HELP_BUTTON := Color("#3d8a4a")   # help on / off
 const FLASH_MS := 3000                  # a message in the status line stays this long
@@ -55,6 +57,8 @@ var view: EditorView
 ## (empty: the whole window).
 var ui_rect := Rect2()
 var _bar: HBoxContainer
+## The piece palette (loops and corkscrews by click), a direct child at the viewport origin.
+var _palette: PiecePalette
 var _help: EditorHelp
 
 var _name_edit: LineEdit
@@ -103,6 +107,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_ALL
 	_build_bar()
+	_build_palette()
 	_open_3d()
 	XrManager.set_fade(0.0)
 	Sfx.stop_music()      # the title music is for the menus only
@@ -120,6 +125,24 @@ func _fit_window() -> void:
 	size = get_viewport_rect().size
 	if _status:
 		_update()
+
+
+## The palette bar at the right edge of the controls.
+func _build_palette() -> void:
+	_palette = PiecePalette.new()
+	add_child(_palette)
+	_palette.tile_pressed.connect(_on_tile)
+
+
+## A tile was clicked: a loop or corkscrew goes to the open end; the normal tile
+## is the mode of the field (nothing to do).
+func _on_tile(kind: String) -> void:
+	if not PieceTiles.acts(model):
+		_flash(Lang.t("TILES NEED AN OPEN END"))
+		return
+	if kind == "normal":
+		return
+	_place(_palette.tiles.group(kind, model))
 
 
 ## Button of the top bar; tint = background colour (default theme if clear).
@@ -508,6 +531,10 @@ func _update() -> void:
 	var us := _ui().size
 	_bar.position = o + Vector2(10, 8)
 	_info.position = o + Vector2(12, 44)
+	# desktop: at the right edge; VR: right of the controls' rectangle
+	var px := ui_rect.end.x + 20.0 if ui_rect.has_area() else o.x + us.x - PALETTE_W - 10.0
+	_palette.place_in(Rect2(px, o.y + 44.0, PALETTE_W, maxf(0.0, us.y - 88.0)))
+	_palette.set_acts(PieceTiles.acts(model))
 	_status.position = o + Vector2(12, us.y - 34)
 	# the plan, the help under it down to the status line
 	_nav.position = o + Vector2(10, 72)
@@ -844,6 +871,9 @@ func _open_3d() -> void:
 	_h3d.setup(model, view, track_name)
 	# deferred: the parent may still be setting up its children (VR host)
 	(world_parent if world_parent != null else get_parent()).add_child.call_deferred(_h3d)
+	if _palette != null and _palette.view == null:
+		# deferred as well: the palette's miniatures join the same world parent
+		_palette.setup.call_deferred(world_parent if world_parent != null else get_parent(), view)
 	_h3d.dragged.connect(func(): _info.text = _info_text())
 	_h3d.edited.connect(_update)
 	_h3d.selected.connect(_update)
@@ -869,7 +899,8 @@ func ui_at(pos: Vector2) -> bool:
 	for w in get_viewport().get_embedded_subwindows():
 		if w.visible and Rect2(Vector2(w.position), Vector2(w.size)).has_point(pos):
 			return true
-	return _bar.get_global_rect().has_point(pos) or _nav.get_global_rect().has_point(pos)
+	return _bar.get_global_rect().has_point(pos) or _nav.get_global_rect().has_point(pos) \
+			or _palette.covers(pos)
 
 
 func _close_3d() -> void:
@@ -881,3 +912,7 @@ func _close_3d() -> void:
 
 func _exit_tree() -> void:
 	_close_3d()
+	if _palette != null:
+		for mini in _palette.minis.values():
+			if is_instance_valid(mini):
+				mini.queue_free()
