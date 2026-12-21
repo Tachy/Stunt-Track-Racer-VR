@@ -30,10 +30,7 @@ static func build(pieces: Array, size: float, lead_out := LEAD) -> PieceMini:
 	var mini := PieceMini.new()
 	mini.body = Node3D.new()
 	mini.add_child(mini.body)
-	var all := [TrackEditorModel.straight(LEAD)] + pieces
-	if lead_out > 0.0:
-		all.append(TrackEditorModel.straight(lead_out))
-	var path := TrackPath.new({"name": "mini", "base": BASE, "pieces": all, "heights": [], "open": true})
+	var path := path_of(pieces, lead_out)
 	var road := TrackNode.new().build(path, true)
 	mini.body.add_child(road)
 	var box := _bounds(path)
@@ -46,6 +43,15 @@ static func build(pieces: Array, size: float, lead_out := LEAD) -> PieceMini:
 	mini._extent = AABB(-box.size * 0.5 * k, box.size * k)
 	mini.body.rotation.y = mini.rest_yaw
 	return mini
+
+
+## The open path a miniature is built from: a LEAD straight, the pieces, then
+## lead_out metres of straight (none if 0).
+static func path_of(pieces: Array, lead_out := LEAD) -> TrackPath:
+	var all := [TrackEditorModel.straight(LEAD)] + pieces
+	if lead_out > 0.0:
+		all.append(TrackEditorModel.straight(lead_out))
+	return TrackPath.new({"name": "mini", "base": BASE, "pieces": all, "heights": []}, true)
 
 
 ## The box around the road deck: its edges and the wall tops, taken from the

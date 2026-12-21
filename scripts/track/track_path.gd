@@ -54,9 +54,10 @@ const WAVE_REACH := 20.0        # a wave fades out over this many metres each wa
 const WALL_STEEP_SLOPE := 2.7475
 
 var def: Dictionary
-## An open path (def "open": true, the editor's piece miniatures): the pieces
-## as they are, no closure error spread along them and no road from the last
-## sample back to the first. Laps are never open.
+## An open path (the editor's piece miniatures; TrackPath.new(def, true)): the
+## pieces as they are, no closure error spread along them, a last sample at
+## the end of the last piece and nothing (road, tangent, banking) taken across
+## from the last sample to the first. Laps are never open.
 var open := false
 var pieces: Array = []
 var total_length := 0.0
@@ -131,9 +132,9 @@ var base_y := PackedFloat32Array()
 
 
 
-func _init(track_def: Dictionary) -> void:
+func _init(track_def: Dictionary, is_open := false) -> void:
 	def = track_def
-	open = bool(def.get("open", false))
+	open = is_open
 	_layout()
 	_sample()
 	_finish_frames()
@@ -331,6 +332,8 @@ func _sample() -> void:
 			half_width.append(HALF_WIDTH)
 			loop_mask.append(1 if is_stunt(p) else 0)
 		p["i1"] = s_arr.size()
+	if open and pieces.size() > 0:
+		_sample_end(pieces[pieces.size() - 1])
 	n = s_arr.size()
 	_apply_banking()
 	_roll_corkscrews()
@@ -351,11 +354,32 @@ func _sample() -> void:
 			step_after[lip] = float(spline[k + 1][1])
 	_apply_waves()
 	steep.resize(n)
-	for i in n:
+	steep.fill(0)
+	for i in (n - 1 if open else n):
 		var j := (i + 1) % n
 		var d := Vector2(center[j].x - center[i].x, center[j].z - center[i].z).length()
 		var is_steep := absf(center[j].y - center[i].y) > 0.33 * maxf(d, 0.01)
 		steep[i] = 1 if is_steep and loop_mask[i] == 0 and loop_mask[j] == 0 and step[i] == 0 else 0
+
+
+## An open path's last sample: the end (u = 1) of its last piece p.
+func _sample_end(p: Dictionary) -> void:
+	var m := maxi(1, ceili(float(p["length"]) / STEP))
+	var pd := _piece_pos(p, 1.0)
+	var dir2: Vector2 = pd[1]
+	var x := sample_x(p, m, m)
+	var rf := Vector3(dir2.rotated(PI * 0.5).x, 0.0, dir2.rotated(PI * 0.5).y)
+	s_arr.append(sample_s(p, m, m))
+	center.append(Vector3(pd[0].x, piece_height(p, 1.0, x), pd[0].y))
+	right_flat.append(rf)
+	right.append(rf)
+	piece_of.append(pieces.size() - 1)
+	px.append(x)
+	road.append(1)
+	bridge_zone.append(0)
+	half_width.append(HALF_WIDTH)
+	loop_mask.append(1 if is_stunt(p) else 0)
+	p["i1"] = s_arr.size()
 
 
 ## The wall in step segment i: [t (where in the segment, 0..1), height of
@@ -407,14 +431,15 @@ func _apply_banking() -> void:
 		for i in range(i0, i1):
 			bank[i] += b
 			limit[i] = maxf(limit[i], absf(b))
-		# held on into the straight before / after it
+		# held on into the straight before / after it (an open path: none
+		# before its first piece or after its last)
 		var before: Dictionary = pieces[(pi_ - 1 + pieces.size()) % pieces.size()]
 		var after: Dictionary = pieces[(pi_ + 1) % pieces.size()]
 		var hold_in := 0
 		var hold_out := 0
-		if before["type"] == "S":
+		if before["type"] == "S" and not (open and pi_ == 0):
 			hold_in = int(round(minf(float(before["bank_in"]), float(before["length"])) / STEP))
-		if after["type"] == "S":
+		if after["type"] == "S" and not (open and pi_ == pieces.size() - 1):
 			hold_out = int(round(minf(float(after["bank_out"]), float(after["length"])) / STEP))
 		for k in range(1, maxi(hold_in, hold_out) + ramp + 1):
 			for side in 2:
@@ -422,7 +447,10 @@ func _apply_banking() -> void:
 				if k > hold + ramp:
 					continue
 				var f := 1.0 if k <= hold else smoothstep(0.0, 1.0, 1.0 - float(k - hold) / ramp)
-				var i := (i0 - k + n) % n if side == 0 else (i1 - 1 + k) % n
+				var i := i0 - k if side == 0 else i1 - 1 + k
+				if open and (i < 0 or i >= n):
+					continue      # no banking across the ends of an open path
+				i = posmod(i, n)
 				bank[i] += b * f
 				limit[i] = maxf(limit[i], absf(b))
 	for i in n:
@@ -438,13 +466,14 @@ func _roll_corkscrews() -> void:
 		if p["type"] != "K":
 			continue
 		var i0: int = p["i0"]
-		var m := int(p["i1"]) - i0
+		var m := maxi(1, ceili(float(p["length"]) / STEP))
 		var shape: Corkscrew = p["shape"]
-		for k in m:
+		# (i1 - i0 is m, one more if the piece ends an open path: u = 1 there)
+		for k in int(p["i1"]) - i0:
 			var i := i0 + k
 			var l := shape.lift(shape.u_at(float(k) / m), p["side"])
 			var rf := right_flat[i]
-			var f := (center[(i + 1) % n] - center[(i - 1 + n) % n]).normalized()
+			var f := (center[_next(i)] - center[_prev(i)]).normalized()
 			var tilt := -asin(clampf(right[i].y, -1.0, 1.0))
 			right[i] = f.cross(Vector3.UP * l.x + rf * l.y).normalized().rotated(f, tilt)
 
@@ -517,6 +546,8 @@ func _detect_decks() -> void:
 		if p["type"] != "K":
 			continue
 		for i in range(int(p["i0"]), int(p["i1"])):
+			if open and i == n - 1:
+				break
 			var j := (i + 1) % n
 			if deck[i] == 0 and deck[j] == 1:
 				_add_haunch(j, 1, grid, cell)
@@ -528,11 +559,14 @@ func _detect_decks() -> void:
 ## HAUNCH samples in direction d - unless a road passes underneath there.
 func _add_haunch(i: int, d: int, grid: Dictionary, cell: float) -> void:
 	for k in range(0, HAUNCH + 1):
-		var q := (i + d * k + n) % n
+		var q := i + d * k
+		if open and (q < 0 or q >= n):
+			return
+		q = posmod(q, n)
 		if k > 0 and deck[q] == 0 or pieces[piece_of[q]]["type"] != "K" and k > 0 or _road_below(q, grid, cell):
 			return
 	for k in HAUNCH:
-		var q := (i + d * k + n) % n
+		var q := posmod(i + d * k, n)
 		haunch[q] = maxf(haunch[q], 1.0 - float(k) / HAUNCH)
 
 
@@ -561,8 +595,9 @@ func _finish_frames() -> void:
 	up.resize(n)
 	for i in n:
 		# one-sided next to a vertical wall (the wall is no slope)
-		var a := i if step[(i - 1 + n) % n] == 1 else (i - 1 + n) % n
-		var b := i if step[i] == 1 else (i + 1) % n
+		# (an open path: one-sided at its first and last sample)
+		var a := i if step[_prev(i)] == 1 else _prev(i)
+		var b := i if step[i] == 1 else _next(i)
 		var f := (center[b] - center[a]).normalized() if a != b else forward[i]
 		var u3 := right[i].cross(f).normalized()
 		forward[i] = f
@@ -570,6 +605,16 @@ func _finish_frames() -> void:
 		right[i] = f.cross(u3).normalized()
 		if pieces[piece_of[i]]["type"] == "K":
 			right_flat[i] = right[i]
+
+
+## The sample after (before) i along the lap; an open path ends at its last
+## (first) sample: i itself there.
+func _next(i: int) -> int:
+	return mini(i + 1, n - 1) if open else (i + 1) % n
+
+
+func _prev(i: int) -> int:
+	return maxi(i - 1, 0) if open else (i - 1 + n) % n
 
 
 func tunnel_half_width(i: int) -> float:
@@ -659,20 +704,20 @@ func ground_holes() -> Array:
 	var holes := []
 	for e in excavations:
 		holes.append_array(e.ground_holes())
-	var open := func(k: int) -> bool: return cut[k] == 1 or ground_road[k] == 1
+	var is_open_ground := func(k: int) -> bool: return cut[k] == 1 or ground_road[k] == 1
 	var start := 0
-	while start < n and open.call(start):
+	while start < n and is_open_ground.call(start):
 		start += 1
 	if start >= n:
 		return holes
 	var i := 0
 	while i < n:
 		var k := (start + i) % n
-		if not open.call(k):
+		if not is_open_ground.call(k):
 			i += 1
 			continue
 		var run := [(k - 1 + n) % n]
-		while i < n and open.call((start + i) % n):
+		while i < n and is_open_ground.call((start + i) % n):
 			run.append((start + i) % n)
 			i += 1
 		run.append((start + i) % n)
