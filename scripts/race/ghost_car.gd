@@ -66,8 +66,10 @@ func show_at(t: float, eye: Vector3, dt: float) -> void:
 		_comp[w] = 0.0 if st["airborne"] else RESTING
 	var steer := float(st["steer"]) * deg_to_rad(RemoteDriver.STEER_WIRE_DEG)
 	_model.update_wheels(_comp, steer, _spin, _rest, dt)
-	# the recording has no clutch and no gear: the driver never shifts
-	_model.drive(CarModel.wheel_deg_for(steer, max_steer_deg, wheel_range_deg), float(st["throttle"]), float(st["brake"]), 0.0, 0, dt)
+	# the recording has no clutch and no gear: the driver never shifts;
+	# hidden (close to the eyes), the driver is not posed
+	if visible:
+		_model.drive(CarModel.wheel_deg_for(steer, max_steer_deg, wheel_range_deg), float(st["throttle"]), float(st["brake"]), 0.0, 0, dt)
 	_model.set_boost(st["boosting"])
 
 
