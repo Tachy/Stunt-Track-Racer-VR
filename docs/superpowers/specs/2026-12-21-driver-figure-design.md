@@ -43,7 +43,13 @@ pedals - in the game's boxy style.
   grip, see below). Beyond that they go hand over hand: a hand follows the
   wheel up to about 90 deg from its home side, then lets go and grips again
   there; the other hand holds meanwhile (never both off). Back inside the
-  range the hands re-grip onto the standard grip, one at a time. Steering
+  range the hands re-grip onto the standard grip, one at a time. Hysteresis
+  (DriverMotion GRIP_RANGE_DEG 135 / GRIP_BACK_DEG 128): the hands leave the
+  standard grip only past +-135 deg and, once out of it, re-grip onto it
+  only when the wheel is back within +-128 deg; in between a hand in the
+  standard grip keeps it and a hand out of it goes on hand over hand. So a
+  wheel resting on the limit (noise, or the player holding it there) gives
+  one hand-over-hand change, not a flicker of re-grips. Steering
   wheel range: Settings.wheel_range_deg (900 deg, 1:1) on the own car; other
   cars turn their wheel by their steer value over the same range.
 - Gear change: the right hand leaves the wheel, moves to the lever, pushes
@@ -108,6 +114,8 @@ pedals - in the game's boxy style.
   comes back into -135..+135 deg from a larger turn, the standard grip applies
   again: the hands re-grip back to 9 and 3 o'clock of the wheel (one at a
   time) so that inside the range they are always in the standard position.
+  Builder's choice: the return happens once the wheel is back within
+  +-128 deg (hysteresis, see "Grip points").
 - The hands' palms continue the forearms in a line as far as possible
   (tilted somewhat down and towards the driver).
 - Thumb grip (user): within that range the lower hand (the one the turn

@@ -20,8 +20,11 @@ extends RefCounted
 ## Beyond the range the hands go hand over hand: a holding hand turns with the
 ## wheel up to REGRIP_DEG from its home side, then lets go and grips again
 ## there (the other hand holds; never both off). When it may not let go yet
-## (the other hand is off) the rim slides through it. Back inside the range,
-## a hand that is not in the standard grip re-grips onto it (one at a time).
+## (the other hand is off) the rim slides through it. Back within
+## GRIP_BACK_DEG (a little inside the range, so that a wheel resting on the
+## limit does not make the hands flicker between the two), a hand that is not
+## in the standard grip re-grips onto it (one at a time); in between, a hand
+## in the standard grip keeps it and the other one goes on hand over hand.
 ##
 ## Shift: the right hand reaches the lever in the first SHIFT_REACH of the
 ## shift phase, the lever moves out and back in the middle (lever_push) and
@@ -31,11 +34,15 @@ extends RefCounted
 ## the left hand holds (inside the range: in its standard grip) and the right
 ## one holds within SHIFT_BACK_LOW / _HIGH of home (else it re-grips there
 ## first). The hand comes back onto its standard grip (beyond the range: at
-## its home side; far round, short of it, then it re-grips onto it).
+## its home side; far round, short of it, then it re-grips onto it); it
+## takes the rim where it comes down, even if that point has moved on.
 
 ## Wheel angle (deg, either way) within which the hands keep the standard
 ## grip; no hand gets farther than this from its home side.
 const GRIP_RANGE_DEG := 135.0
+## Hysteresis: out of the standard grip, the hands take it again only once the
+## wheel is back within this (deg).
+const GRIP_BACK_DEG := 128.0
 ## Out of the standard grip: how far (deg) a holding hand turns with the wheel
 ## from its home side before it grips again there (or the rim slides).
 const REGRIP_DEG := 90.0
@@ -280,18 +287,25 @@ func _holds_r() -> bool:
 ## A holding hand after the wheel turned by dw: returns [dev, std]. In the
 ## standard grip inside the range it turns with the wheel; otherwise it turns
 ## with it up to REGRIP_DEG from home, past that the rim slides through
-## it. Reaching its standard grip inside the range it takes it.
+## it. Reaching its standard grip within GRIP_BACK_DEG it takes it.
 func _hold(dev: float, std: bool, dw: float) -> Array:
-	var inside := absf(_wheel) <= GRIP_RANGE_DEG
-	if std and inside:
+	if std and absf(_wheel) <= GRIP_RANGE_DEG:
 		return [-_wheel, true]
-	# After a jump of the wheel (more than half a turn past the hand) the hand
-	# is at the same place on the turned wheel, a full turn round.
-	var want := wrapf(dev - dw, -180.0, 180.0) if absf(dev - dw) > 180.0 else dev - dw
+	# After a jump of the wheel by more than half a turn the hand is at the
+	# same place on the turned wheel, a full turn round (only then: a hand far
+	# round may well be more than half a turn from where it would be carried).
+	var want := wrapf(dev - dw, -180.0, 180.0) if absf(dw) > 180.0 else dev - dw
 	var held := clampf(want, minf(-REGRIP_DEG, dev), maxf(REGRIP_DEG, dev))
-	if inside and absf(held + _wheel) < SNAP_DEG:
+	if _back_inside() and absf(held + _wheel) < SNAP_DEG:
 		return [-_wheel, true]
 	return [held, false]
+
+
+## The wheel is back within GRIP_BACK_DEG: hands out of the standard grip
+## take it again (a re-grip). Between that and GRIP_RANGE_DEG a hand in the
+## standard grip keeps it, the other one goes on hand over hand.
+func _back_inside() -> bool:
+	return absf(_wheel) <= GRIP_BACK_DEG
 
 
 ## Where hand side's re-grip lands (dev) for a LAND_* mode: at its home side,
@@ -375,7 +389,7 @@ func _right_far_round() -> bool:
 ## shift waits for it to re-grip there (the right hand comes back to its
 ## standard grip, which the left one may be near).
 func _left_off_standard() -> bool:
-	return absf(_wheel) <= GRIP_RANGE_DEG and not _std_l
+	return _back_inside() and not _std_l
 
 
 func _begin_shift() -> void:
@@ -413,10 +427,13 @@ func _advance_shift(dt: float, dw: float) -> void:
 	var target := clampf(-_wheel, -SHIFT_BACK_LOW, SHIFT_BACK_HIGH) if inside else 0.0
 	target = _clear_of_other(1, target, PASS_DEG)
 	if p >= 1.0:
+		# Back on the rim where it is (the target may have moved on while the
+		# hand came down; a re-grip does the rest).
 		_shift_t = -1.0
 		off_r = 0.0
-		dev_r = target
-		_std_r = inside and target == -_wheel
+		_std_r = inside and absf(dev_r + _wheel) < SNAP_DEG
+		if _std_r:
+			dev_r = -_wheel
 		return
 	if p < SHIFT_REACH:
 		off_r = lerpf(_shift_off0, 1.0, p / SHIFT_REACH)
@@ -460,7 +477,7 @@ func _guard_lift(side: int) -> void:
 	var mode := _lift_mode_l if side == 0 else _lift_mode_r
 	if mode == LAND_BESIDE or not (_holds_r() if side == 0 else _lift_l < 0.0):
 		return
-	var target := _lift_target(side, mode, 0.0)
+	var target := _lift_target(side, mode, _lift_beside_l if side == 0 else _lift_beside_r)
 	var other := dev_r if side == 0 else dev_l
 	var dev := dev_l if side == 0 else dev_r
 	var best := _clear_of_other(side, target, PASS_DEG * 0.75)
@@ -551,11 +568,21 @@ func _start_lifts() -> void:
 	# A waiting shift lets the hands re-grip onto their standard grips (the
 	# left one first), then the right one within reach of the lever (see
 	# _right_far_round).
-	if _shift_wait and not _left_off_standard():
-		if _right_far_round():
-			_let_go(1, LAND_AT, clampf(dev_r, -SHIFT_BACK_LOW, SHIFT_BACK_HIGH))
-		return
-	if absf(_wheel) <= GRIP_RANGE_DEG:
+	if _shift_wait:
+		if not _left_off_standard():
+			if _right_far_round():
+				_let_go(1, LAND_AT, clampf(dev_r, -SHIFT_BACK_LOW, SHIFT_BACK_HIGH))
+			return
+		# Only the left hand onto its standard grip (the right one is going
+		# to the lever): straight there if its way is free, else beside the
+		# right hand.
+		var stop_l := _glide_stop(true)
+		if stop_l == INF:
+			_let_go(0, LAND_STD)
+			return
+		if _try_beside(true, stop_l):
+			return
+	if _back_inside():
 		var d_l := -1.0 if _std_l else absf(dev_l + _wheel)
 		var d_r := -1.0 if _std_r else absf(dev_r + _wheel)
 		if d_l < 0.0 and d_r < 0.0:
@@ -573,8 +600,10 @@ func _start_lifts() -> void:
 					return
 		_let_go(0 if go_l else 1, LAND_STD)
 		return
-	var a_l := absf(dev_l)
-	var a_r := absf(dev_r)
+	# (Between GRIP_BACK_DEG and GRIP_RANGE_DEG a hand in the standard grip
+	# keeps it.)
+	var a_l := -1.0 if _std_l else absf(dev_l)
+	var a_r := -1.0 if _std_r else absf(dev_r)
 	var half := REGRIP_DEG * 0.5
 	var limit := REGRIP_DEG - 1e-6
 	var go_l := a_l >= limit or (a_l > half and a_r > half and a_l >= a_r)
@@ -583,7 +612,7 @@ func _start_lifts() -> void:
 		return
 	var first_l := go_l and (not go_r or a_l >= a_r)
 	# The other one first if only its way home is free of the first's hand.
-	if _glide_stop(first_l, 0.0) != INF and _glide_stop(not first_l, 0.0) == INF:
+	if not (_std_r if first_l else _std_l) and _glide_stop(first_l, 0.0) != INF and _glide_stop(not first_l, 0.0) == INF:
 		first_l = not first_l
 	_let_go(0 if first_l else 1, LAND_HOME)
 
