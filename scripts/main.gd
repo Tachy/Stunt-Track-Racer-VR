@@ -37,7 +37,6 @@ extends Node
 ##                       an official one by its id)
 ##   --admin             (track editor) official tracks are saved back to
 ##                       server/official (run from the project only)
-##   --editor-heights    (with --editor) straight into the 3D height stage
 ##   --editor-vr-screen  (with --editor) the VR screen panel on the desktop
 
 var current: Node

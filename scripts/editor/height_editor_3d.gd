@@ -1,13 +1,17 @@
 class_name HeightEditor3D
 extends Node3D
-## The track editor's height stage in 3D (desktop and VR): the track with a
+## The track editor's 3D view (desktop and VR): the track with a
 ## see-through ground and tunnels, the height line and its points drawn on
 ## the road, the camera circling the point double-clicked last or the piece
 ## picked in the navigation window (XrManager's rig: the HMD adds the head's
 ## own movement in VR).
 ##   left click   a point: select it (blue) and drag it (along the lap and up
 ##                / down, on the vertical surface over the plan -
-##                HeightRibbon); the road: mark its piece. The camera stays.
+##                HeightRibbon); the road: mark its piece with its run-out
+##                (red; Shift: a stretch up to it, beside the road: none).
+##                The camera stays. An open track: beside the road, on a new
+##                track everywhere and while the suggestion closes the gap
+##                (green) placed_click - TrackEditor places.
 ##   Shift+click  a point: all points from the one marked last up to it
 ##                (as in the plan); Ctrl+click: marked too / no longer
 ##                (blue). Dragging a
@@ -15,7 +19,8 @@ extends Node3D
 ##                distances and heights to each other stay).
 ##   double click a point: the camera turns around it from now on;
 ##                the road: a new point there (not selected)
-##   right click  a point: delete it; dragged: turn the camera
+##   right click  a point: delete it; a marked piece: delete_clicked (the
+##                marked go); dragged: turn the camera
 ##   middle mouse dragged: moves the camera and the point it turns around
 ##   W            a wave on the edge of the road under the mouse (TrackPath
 ##                "waves"); a click on its orange mark selects it and drags
@@ -44,6 +49,8 @@ signal edited
 signal selected
 ## A left click on an open track that met the placing plane (plan point).
 signal placed_click(at: Vector2)
+## A right click (not turning) on one of the marked pieces.
+signal delete_clicked
 
 const WALL_LINE := Color("#ffd400")     # vertical walls and their lower points
 const POINT_ON := Color("#4fd8ff")      # selected point
@@ -78,6 +85,7 @@ const PITCH_MAX := PITCH_TOP
 const EMPTY_AREA := 400.0               # nothing placed yet: this much around the start (m)
 const GRID_STEP := 50.0                 # ground grid without a road (plan metres)
 const GRID_REACH := 1500.0
+const GRID_MARGIN := 200.0              # the grid is laid anew this near its edge
 const GRID_COLOR := Color(1, 1, 1, 0.22)
 
 var model: TrackEditorModel
@@ -103,7 +111,11 @@ var _wave_drag := false           # the selected wave follows the mouse
 var hold: Array = []
 var _hold_drag := false
 var loop := -1                    # selected loop (piece index; -1: none)
-var piece := -1                   # selected piece
+var piece := -1                   # selected piece (index into path.pieces)
+## Marked pieces, lap index (TrackEditorModel.piece_at) first and last (x < 0:
+## none), and the piece Shift+click marks a stretch from.
+var pieces_marked := Vector2i(-1, -1)
+var _piece_anchor := -1
 ## Problems of the built track: [{pos: plan point, kind, at: path point}].
 var problems: Array = []
 ## Where the camera turns around (the point double-clicked last or the piece
@@ -151,10 +163,13 @@ var _shown_plan: Array = []
 var _shown_gone: Variant = null
 ## model.frame_key() the camera and the shown world are placed for.
 var _frame := Vector3.ZERO
+## Plan point the ground grid (nothing closed built) is laid around.
+var _grid_center := Vector2.ZERO
 # the open parts: flat ribbons, and what was asked to be shown last
 var _open: GapPreview
 var _preview: Array = []
 var _preview_closes := false
+var _preview_dir := Vector2.ZERO
 var _job := -1
 var _job_full := false
 var _job_out: Dictionary = {}
@@ -199,6 +214,22 @@ func setup(m: TrackEditorModel, v: EditorView, track_name: String) -> void:
 	_retarget()
 	if path == null:
 		top_view()
+
+
+## The see-through ground and grid (nothing closed built) reach the open
+## parts: laid anew around them once they come within GRID_MARGIN of the edge.
+func _ground_covers() -> bool:
+	if path != null:
+		return true
+	var b := _open_bounds()
+	var c := model.plan_to_path(_grid_center)
+	for k in 8:
+		var v := b.get_endpoint(k)
+		# (the grid is square in the plan, the bounds in path coordinates: the
+		# circle inside the square)
+		if Vector2(v.x - c.x, v.z - c.y).length() > GRID_REACH - GRID_MARGIN:
+			return false
+	return true
 
 
 static func _overlay_material(xray: bool) -> StandardMaterial3D:
@@ -295,23 +326,26 @@ func _take(out: Dictionary) -> void:
 	_shown_plan = plan
 	_line_dirty = true
 	_static_dirty = true
-	show_open(_preview, _preview_closes)
+	show_open(_preview, _preview_closes, _preview_dir)
 
 
-## Nothing closed built yet: the see-through ground with a grid at y = 0.
+## Nothing closed built yet: the see-through ground with a grid at y = 0,
+## around the open parts.
 func _take_empty() -> void:
 	var node := Node3D.new()
 	node.name = "Track3D"
-	EnvironmentBuilder.build(node, 0, _open_bounds(), [], TrackNode.SEE_THROUGH_ALPHA)
+	var b := _open_bounds()
+	EnvironmentBuilder.build(node, 0, b, [], TrackNode.SEE_THROUGH_ALPHA)
+	_grid_center = (model.path_to_plan(b.get_center()) / GRID_STEP).round() * GRID_STEP
 	node.add_child(_grid())
 	var no_boxes: Array[AABB] = []
 	_take({"node": node, "path": null, "boxes": no_boxes, "frame": model.frame_key()})
 
 
-## Grid lines on the ground every GRID_STEP plan metres around the start.
+## Grid lines on the ground every GRID_STEP plan metres around _grid_center.
 func _grid() -> MeshInstance3D:
 	var verts := PackedVector3Array()
-	var c := (model.start / GRID_STEP).round() * GRID_STEP
+	var c := _grid_center
 	var k := GRID_REACH
 	var t := -k
 	while t <= k:
@@ -366,7 +400,9 @@ func _follow_frame() -> void:
 	_yaw = atan2(d.x, d.z)
 	if _content:
 		_content.transform = t * _content.transform
-	show_open(_preview, _preview_closes)
+	_static_dirty = true       # (drawn through _content's transform)
+	_line_dirty = true
+	show_open(_preview, _preview_closes, _preview_dir)
 
 
 ## Pieces at the head of the model that are on the shown road (built_for).
@@ -395,6 +431,87 @@ func _gone() -> PackedInt32Array:
 	return out
 
 
+## Lap index (TrackEditorModel.piece_at) of piece i of the shown road; -1 if
+## that piece is no longer in the model.
+func _lap_index(i: int) -> int:
+	if i < _road_prefix():
+		return i
+	var old_n: int = (built_for.get("pieces", []) as Array).size()
+	var first_tail := old_n - model.tail.size()
+	if model.has_gap() and _tail_on_road() and i >= first_tail:
+		return model.pieces.size() + i - first_tail
+	return -1
+
+
+## Piece of the shown road for lap index k (-1: not on it - a flat ribbon).
+func road_index(k: int) -> int:
+	if k < _road_prefix():
+		return k
+	var n := model.pieces.size()
+	if k >= n and model.has_gap() and _tail_on_road():
+		return (built_for.get("pieces", []) as Array).size() - model.tail.size() + k - n
+	return -1
+
+
+## Lap index of the piece under the screen position (-1: none): on the shown
+## road, else (the lap open) on a flat ribbon at the placing plane.
+func _lap_piece_at(pos: Vector2) -> int:
+	var hit: Variant = _road_hit(pos)
+	if hit != null:
+		var k := _lap_index(path.piece_of[hit[1]])
+		if k >= 0:
+			return k
+	if model.closed and path != null:
+		return -1
+	var at: Variant = _plan_at(pos)
+	if at == null:
+		return -1
+	var j := model.piece_at(at)
+	# a piece on the road counts by the road only (not by the plane under it)
+	return j if j >= 0 and (path == null or road_index(j) < 0) else -1
+
+
+## Marks the piece of lap index k with its run-out (TrackEditorModel.group_range);
+## span: the stretch from the piece marked last up to it. k < 0: none.
+func mark_pieces(k: int, span := false) -> void:
+	var count := model.pieces.size() + model.tail.size()
+	if k < 0 or k >= count:
+		mark_range(Vector2i(-1, -1))
+		return
+	var r := model.group_range(k)
+	if span and _piece_anchor >= 0 and _piece_anchor < count:
+		var a := model.group_range(_piece_anchor)
+		mark_range(Vector2i(mini(a.x, r.x), maxi(a.y, r.y)), _piece_anchor)
+	else:
+		mark_range(r, k)
+
+
+## Marks the pieces r.x .. r.y (lap index; x < 0: none); Shift+click marks a
+## stretch from `anchor` (default: r.x).
+func mark_range(r: Vector2i, anchor := -2) -> void:
+	pieces_marked = r if r.x >= 0 else Vector2i(-1, -1)
+	_piece_anchor = -1 if r.x < 0 else (anchor if anchor >= -1 else r.x)
+	_static_dirty = true
+	_line_dirty = true
+	show_open(_preview, _preview_closes, _preview_dir)
+	selected.emit()
+
+
+func _piece_marked(k: int) -> bool:
+	return pieces_marked.x >= 0 and k >= pieces_marked.x and k <= pieces_marked.y
+
+
+## Cursor key direction on the screen (x right, y down) as a plan axis
+## (marked pieces are moved by the plan grid): the axis nearest to it as the
+## camera looks now.
+func plan_step(screen_dir: Vector2) -> Vector2:
+	var f := Vector2(-sin(_yaw), -cos(_yaw))       # screen up, in path coordinates
+	var r := Vector2(-f.y, f.x)                    # screen right
+	var d := r * screen_dir.x - f * screen_dir.y
+	var w := model.path_to_plan(Vector3(d.x, 0.0, d.y)) - model.path_to_plan(Vector3.ZERO)
+	return Vector2(signf(w.x), 0.0) if absf(w.x) >= absf(w.y) else Vector2(0.0, signf(w.y))
+
+
 ## Height of the placing plane: with the lap open and a road shown, the road's
 ## centre height where the first deleted piece began; else the base height.
 func place_y() -> float:
@@ -419,34 +536,65 @@ func _plan_at(pos: Vector2) -> Variant:
 ## The open parts as flat ribbons: head and tail pieces not on the shown road
 ## (a new track, a loaded gap, pieces drawn into the gap), `preview` after the
 ## head (green when it closes the lap) and the gap's anchor. Kept and drawn
-## anew when the model or the road changes.
-func show_open(preview: Array, closes: bool) -> void:
+## anew when the model or the road changes. Marked pieces in PIECE_ON.
+## first_dir: the direction of the start straight while it is not placed yet.
+func show_open(preview: Array, closes: bool, first_dir := Vector2.ZERO) -> void:
 	_preview = preview
 	_preview_closes = closes
+	_preview_dir = first_dir
 	var parts := []
 	if not model.closed:
 		var y := place_y()
 		var k := _road_prefix()
 		if k < model.pieces.size():
 			var pose: Array = model.poses()[k]
-			parts.append({"pos": pose[0], "dir": pose[1], "group": model.pieces.slice(k), "y": y, "col": GapPreview.PLACED})
+			_chain_parts(parts, pose[0], pose[1], model.pieces.slice(k), k, y)
 		if model.has_gap():
-			parts.append({"pos": model.tail_pos, "dir": model.tail_dir, "group": [] if _tail_on_road() else model.tail,
-				"y": y, "col": GapPreview.PLACED, "anchor": true})
+			parts.append({"pos": model.tail_pos, "dir": model.tail_dir, "group": [], "y": y,
+				"col": GapPreview.PLACED, "anchor": true})
+			if not _tail_on_road():
+				_chain_parts(parts, model.tail_pos, model.tail_dir, model.tail, model.pieces.size(), y)
 		if not preview.is_empty():
 			var e := model.end_pose()
-			parts.append({"pos": e[0], "dir": e[1], "group": preview, "y": y,
-				"col": GapPreview.CLOSING if closes else GapPreview.SUGGEST})
+			var dir: Vector2 = e[1] if e[1] != Vector2.ZERO else first_dir
+			if dir != Vector2.ZERO:
+				parts.append({"pos": e[0], "dir": dir, "group": preview, "y": y,
+					"col": GapPreview.CLOSING if closes else GapPreview.SUGGEST})
 	_open.show_parts(parts)
+
+
+## The pieces of `group` (lap index `first` on) from pose pos / dir as flat
+## ribbons: one part per run of marked / not marked pieces.
+func _chain_parts(parts: Array, pos: Vector2, dir: Vector2, group: Array, first: int, y: float) -> void:
+	var run := []
+	var run_on := false
+	var at := pos
+	var heading := dir
+	for j in group.size():
+		var on := _piece_marked(first + j)
+		if not run.is_empty() and on != run_on:
+			parts.append({"pos": pos, "dir": dir, "group": run, "y": y, "col": PIECE_ON if run_on else GapPreview.PLACED})
+			run = []
+			pos = at
+			dir = heading
+		run_on = on
+		run.append(group[j])
+		var e := TrackEditorModel.advance(at, heading, group[j])
+		at = e[0]
+		heading = e[1]
+	if not run.is_empty():
+		parts.append({"pos": pos, "dir": dir, "group": run, "y": y, "col": PIECE_ON if run_on else GapPreview.PLACED})
 
 
 ## The model changed outside (keys, undo): line, road and camera follow.
 func changed() -> void:
 	_follow_frame()
+	if not _ground_covers():
+		_take_empty()      # a new track grew towards the edge of the ground
 	rebuild(true)
 	_line_dirty = true
 	_static_dirty = true
-	show_open(_preview, _preview_closes)
+	show_open(_preview, _preview_closes, _preview_dir)
 	_retarget()
 
 
@@ -531,13 +679,22 @@ func select_point(i: int, move_camera := false) -> void:
 	marked = [i] if i >= 0 else []
 	_mark_anchor = i
 	if i >= 0:
+		_unmark_pieces()
 		piece = _piece_at_x(float(model.points()[i][0]))
 		if move_camera:
-			_pivot = point_pos(i)
+			_pivot = _to_view(point_pos(i))
 			_retarget()
 	_line_dirty = true
 	_static_dirty = true
 	selected.emit()
+
+
+## No pieces marked any more (a point, wave, hold or loop is selected).
+func _unmark_pieces() -> void:
+	if pieces_marked.x >= 0:
+		pieces_marked = Vector2i(-1, -1)
+		_piece_anchor = -1
+		show_open(_preview, _preview_closes, _preview_dir)
 
 
 ## Marks piece k (B drawbridge, info line). move_camera (a click in the
@@ -576,6 +733,7 @@ func select_hold(h: Array) -> void:
 	point = -1
 	marked = []
 	if not h.is_empty():
+		_unmark_pieces()
 		piece = h[0]
 	_line_dirty = true
 	_static_dirty = true
@@ -641,6 +799,7 @@ func select_loop(k: int) -> void:
 	point = -1
 	marked = []
 	if k >= 0:
+		_unmark_pieces()
 		piece = k
 	_line_dirty = true
 	_static_dirty = true
@@ -685,6 +844,7 @@ func select_wave(k: int) -> void:
 	point = -1
 	marked = []
 	if k >= 0:
+		_unmark_pieces()
 		piece = _piece_at_x(float(model.waves[k][0]))
 	_line_dirty = true
 	_static_dirty = true
@@ -754,6 +914,7 @@ func mark_point(i: int, span: bool) -> void:
 	var last := model.points().size() - 1
 	if i <= 0 or i >= last:
 		return
+	_unmark_pieces()
 	marked = marked.filter(func(j): return j > 0 and j < last)
 	if span and _mark_anchor > 0 and _mark_anchor < last:
 		for j in range(mini(_mark_anchor, i), maxi(_mark_anchor, i) + 1):
@@ -972,6 +1133,8 @@ func handle(event: InputEvent) -> bool:
 						rebuild(true)
 						_line_dirty = true
 						edited.emit()
+					if i < 0 and wk < 0 and hk.is_empty() and _piece_marked(_lap_piece_at(mb.position)):
+						delete_clicked.emit()      # the marked pieces go (TrackEditor)
 				_right_down = false
 				_turning = false
 		MOUSE_BUTTON_MIDDLE:
@@ -986,8 +1149,18 @@ func handle(event: InputEvent) -> bool:
 
 func _left_click(pos: Vector2, double: bool, shift := false, ctrl := false) -> void:
 	if not model.closed:
+		# a gap open: a click on a piece marks it (only those next to the gap
+		# can go); beside the road, and on a new track, it places - and while
+		# the suggestion closes the gap (green) a plain click takes it, also
+		# over the road around the anchor (Shift+click still marks there)
+		var k := _lap_piece_at(pos) if model.has_gap() and (shift or not _preview_closes) else -1
+		if k >= 0:
+			mark_pieces(k, shift)
+			return
 		var at: Variant = _plan_at(pos)
 		if at != null:
+			if pieces_marked.x >= 0:
+				mark_pieces(-1)
 			placed_click.emit(at)
 		return
 	var i := _point_at(pos)
@@ -1027,9 +1200,7 @@ func _left_click(pos: Vector2, double: bool, shift := false, ctrl := false) -> v
 			select_point(i, true)      # the camera turns around it now
 		return
 	var hit: Variant = _road_hit(pos)
-	if hit == null or not heights_on():
-		return
-	if double:
+	if hit != null and double and heights_on():
 		var x := _x_of_hit(hit[0], hit[1])
 		var j := model.add_point(x, HeightSpline.height(model.points(), x))
 		if j >= 0:
@@ -1043,7 +1214,11 @@ func _left_click(pos: Vector2, double: bool, shift := false, ctrl := false) -> v
 			rebuild(true)
 			edited.emit()
 		return
-	select_piece(path.piece_of[hit[1]])
+	# the road: its piece is marked (selected too, for B and the info line)
+	var k := _lap_piece_at(pos)
+	if k >= 0 and heights_on():
+		select_piece(k)
+	mark_pieces(k, shift)
 
 
 func _start_drag(i: int, pos: Vector2) -> void:
@@ -1160,12 +1335,14 @@ func _x_of_hit(p: Vector3, i: int) -> float:
 	return lerpf(path.px[i], xj, u)
 
 
-## The road under the screen position: [world point, sample index] or null.
+## The road under the screen position: [point in path coordinates (the
+## frame the shown road was built in), sample index] or null.
 func _road_hit(pos: Vector2) -> Variant:
 	if path == null:
 		return null
 	var r := view.ray(pos)
-	return _road_hit_ray(r[0], r[1])
+	var to_path := _content.transform.affine_inverse() if _content else Transform3D.IDENTITY
+	return _road_hit_ray(to_path * (r[0] as Vector3), to_path.basis * (r[1] as Vector3))
 
 
 static func road_boxes(p: TrackPath) -> Array[AABB]:
@@ -1199,6 +1376,9 @@ func _road_hit_ray(from: Vector3, dir: Vector3) -> Variant:
 		# no road: gaps, and the vertical walls of pits and jumps (the
 		# segment across a wall would stand in the wall and hide its foot point)
 		if path.road[i] == 0 or path.step[i] == 1:
+			continue
+		# nor the pieces cut out of the shown road (a gap)
+		if _shown_gone != null and (_shown_gone as PackedInt32Array).has(path.piece_of[i]):
 			continue
 		var j := (i + 1) % path.n
 		var li := path.center[i] - path.right[i] * path.half_width[i]
@@ -1333,24 +1513,23 @@ func _arrow(v: PackedVector3Array, c: PackedColorArray, herm: Array, x: float) -
 	c.append_array(_six(col))
 
 
-## The selected piece (red strips along both road edges, the line stays
-## visible between them) and rings around the problems.
+## The selected and the marked pieces on the shown road (red strips along
+## both road edges, the line stays visible between them) and rings around the
+## problems; through _content's transform (the road may be built in an older
+## frame).
 func _draw_static() -> void:
 	var kit := MeshKit.new()
-	if path != null and piece >= 0 and piece < path.pieces.size():
-		var pc: Dictionary = path.pieces[piece]
-		for i in range(int(pc["i0"]), int(pc["i1"])):
-			if path.step[i] == 1:
-				continue     # across a wall (pit, jump): the strips break off there
-			var j := mini(i + 1, path.n - 1)
-			var lift_i := path.up[i] * 0.12
-			var lift_j := path.up[j] * 0.12
-			for side: float in [-1.0, 1.0]:
-				var a_i := path.center[i] + path.right[i] * side * path.half_width[i] + lift_i
-				var a_j := path.center[j] + path.right[j] * side * path.half_width[j] + lift_j
-				var b_i := a_i - path.right[i] * side * 1.6
-				var b_j := a_j - path.right[j] * side * 1.6
-				kit.quad(a_i, a_j, b_j, b_i, PIECE_ON)
+	if path != null:
+		var on := {}
+		if piece >= 0 and piece < path.pieces.size():
+			on[piece] = true
+		if pieces_marked.x >= 0:
+			for k in range(pieces_marked.x, pieces_marked.y + 1):
+				var ri := road_index(k)
+				if ri >= 0 and ri < path.pieces.size():
+					on[ri] = true
+		for k in on:
+			_piece_strips(kit, k)
 	for o in problems:
 		var at: Vector3 = o["at"]
 		var ring := PackedVector3Array()
@@ -1359,7 +1538,26 @@ func _draw_static() -> void:
 			ring.append(at + Vector3(cos(a), 0.0, sin(a)) * TrackPath.ROAD_WIDTH * 1.2 + Vector3.UP * 1.0)
 		kit.tube(ring, 0.5, 4, PROBLEM_CROSSING if o["kind"] == "crossing" else PROBLEM_STEEP, true)
 	_static_v = kit.verts
+	if _content and _content.transform != Transform3D.IDENTITY:
+		_static_v = _content.transform * _static_v
 	_static_c = kit.colors
+
+
+## Red strips along both edges of piece k of the shown road.
+func _piece_strips(kit: MeshKit, k: int) -> void:
+	var pc: Dictionary = path.pieces[k]
+	for i in range(int(pc["i0"]), int(pc["i1"])):
+		if path.step[i] == 1:
+			continue     # across a wall (pit, jump): the strips break off there
+		var j := mini(i + 1, path.n - 1)
+		var lift_i := path.up[i] * 0.12
+		var lift_j := path.up[j] * 0.12
+		for side: float in [-1.0, 1.0]:
+			var a_i := path.center[i] + path.right[i] * side * path.half_width[i] + lift_i
+			var a_j := path.center[j] + path.right[j] * side * path.half_width[j] + lift_j
+			var b_i := a_i - path.right[i] * side * 1.6
+			var b_j := a_j - path.right[j] * side * 1.6
+			kit.quad(a_i, a_j, b_j, b_i, PIECE_ON)
 
 
 ## The points: squares (corners: diamonds) of a constant size on the screen.
