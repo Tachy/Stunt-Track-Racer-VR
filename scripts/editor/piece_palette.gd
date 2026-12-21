@@ -1,0 +1,371 @@
+class_name PiecePalette
+extends Control
+## The piece palette of the track editor: a column of tiles at the right
+## (normal, loop left / right, corkscrew left / right). Each tile is a square
+## with a real 3D road miniature (PieceMini) standing in it; under the loop
+## and the corkscrew pair a dropdown chooses their size. The squares stay
+## clear in 2D (only a frame and a caption): on the desktop the 2D UI is drawn
+## over the 3D view, so a filled square would hide the miniature.
+## The miniatures live in the 3D world (world_parent) and are moved each frame
+## to their tile: desktop in front of the camera on the ray through the tile's
+## centre; VR on the screen sphere's direction of the tile, a bit in front of
+## the sphere (real depth, stereo).
+## Drawn over the rest: the miniatures' materials go into the transparent pass
+## after the VR screen sphere (render_priority above its 20, which is drawn
+## without depth test) and write and test depth among themselves, so a
+## miniature hides its own far side, but not what is behind it on the sphere.
+## Coordinates: place_in's rect and all positions are those of the palette's
+## parent (the editor, which fills its viewport), i.e. viewport pixels.
+
+signal tile_pressed(kind: String)
+
+## Desktop: distance of a miniature in front of the camera (m).
+const DESK_DEPTH := 1.0
+## VR: a miniature stands at this part of the sphere's radius (in front of it).
+const MINI_DEPTH_FACTOR := 0.95
+## Part of the tile's side a miniature spans.
+const FILL := 0.8
+## The miniatures lean their top towards the viewer (rad): seen at a slant from above.
+const TILT := 0.6
+## Space between the column's parts and the height of a dropdown (px).
+const GAP := 8.0
+const DROP_H := 32.0
+## Render priority of the miniatures: after the VR screen sphere (20).
+const MINI_PRIORITY := 21
+## How much a miniature fades while the tiles do not act.
+const DIM_FADE := 0.6
+## How much the 2D parts fade then.
+const DIM_ALPHA := 0.45
+const CAPTION_SIZE := 12
+const FRAME_COLOR := Color(1, 1, 1, 0.35)
+const LIT_COLOR := Color(1.0, 0.82, 0.2)
+
+static var _on_top_shader: Shader
+
+var tiles := PieceTiles.new()
+var view: EditorView
+## The miniature of each tile kind.
+var minis := {}
+var loop_menu: OptionButton
+var cork_menu: OptionButton
+
+var _world: Node3D
+var _rect := Rect2()
+var _squares := {}
+## Per kind: scale factor that fits the pedestal in too, and the lift (mini units) that centres it.
+var _fit := {}
+var _lift := {}
+var _acts := true
+var _hover := ""
+
+
+func _init() -> void:
+	name = "PiecePalette"
+	mouse_filter = Control.MOUSE_FILTER_STOP     # clicks on the bar do not reach the field
+	process_priority = 200                       # after the camera and the VR sphere have moved
+	loop_menu = _menu(PieceTiles.loop_sizes(), tiles.loop_r, "RADIUS %d M")
+	loop_menu.item_selected.connect(_on_loop)
+	cork_menu = _menu(PieceTiles.cork_sizes(), tiles.cork_len, "LENGTH %d M")
+	cork_menu.item_selected.connect(_on_cork)
+
+
+## A dropdown of sizes (metres), the current one selected.
+func _menu(sizes: Array, current: float, label: String) -> OptionButton:
+	var m := OptionButton.new()
+	m.focus_mode = Control.FOCUS_NONE
+	for s in sizes:
+		m.add_item(_size_text(label, s))
+	m.select(maxi(0, sizes.find(current)))
+	add_child(m)
+	return m
+
+
+## The text of a dropdown entry (literal keys, so the translation check finds them).
+static func _size_text(label: String, s: float) -> String:
+	if label == "RADIUS %d M":
+		return Lang.t("RADIUS %d M") % roundi(s)
+	return Lang.t("LENGTH %d M") % roundi(s)
+
+
+## The caption of a tile.
+static func _caption(kind: String) -> String:
+	match kind:
+		"loop_l":
+			return Lang.t("LOOP LEFT")
+		"loop_r":
+			return Lang.t("LOOP RIGHT")
+		"cork_l":
+			return Lang.t("CORKSCREW LEFT")
+		"cork_r":
+			return Lang.t("CORKSCREW RIGHT")
+	return Lang.t("CURVES AND STRAIGHTS")
+
+
+## Builds the five miniatures under world_parent; view tells where the screen is.
+func setup(world_parent: Node3D, v: EditorView) -> void:
+	_world = world_parent
+	view = v
+	for kind in PieceTiles.KINDS:
+		_make(kind)
+
+
+## Builds the miniature of kind (once; again only when its size changes).
+func _make(kind: String) -> void:
+	var mini := PieceMini.build(tiles.pieces(kind), 1.0)
+	mini.name = "Mini_" + kind
+	_on_top(mini)
+	var e := mini.extent()
+	var pedestal := PieceMini.BASE * mini.body.scale.x     # the support walls below the deck
+	_fit[kind] = 1.0 / maxf(1.0, e.size.y + pedestal)
+	_lift[kind] = pedestal * 0.5
+	_world.add_child(mini)
+	minis[kind] = mini
+	_dim(mini)
+
+
+## Throws the miniatures of kinds away and builds them anew (a size changed).
+func _rebuild(kinds: Array) -> void:
+	for kind in kinds:
+		var old: PieceMini = minis.get(kind)
+		if old != null:
+			if old.is_inside_tree():
+				old.get_parent().remove_child(old)
+				old.queue_free()
+			else:
+				old.free()
+		if _world != null:
+			_make(kind)
+
+
+func _on_loop(i: int) -> void:
+	tiles.loop_r = PieceTiles.loop_sizes()[i]
+	_rebuild(["loop_l", "loop_r"])
+
+
+func _on_cork(i: int) -> void:
+	tiles.cork_len = PieceTiles.cork_sizes()[i]
+	_rebuild(["cork_l", "cork_r"])
+
+
+## The side of a square in r: five squares, two dropdowns and the gaps fit.
+func _layout_side(r: Rect2) -> float:
+	return maxf(0.0, minf(r.size.x, (r.size.y - 2.0 * DROP_H - 6.0 * GAP) / 5.0))
+
+
+## Lays the tiles out top-down in r (one column; a tile is a square for the
+## miniature, the loop and the corkscrew pair have a dropdown under them).
+func place_in(r: Rect2) -> void:
+	_rect = r
+	position = r.position
+	size = r.size
+	var s := _layout_side(r)
+	var x := r.position.x + (r.size.x - s) * 0.5
+	var y := r.position.y
+	for part in ["normal", "loop_l", "loop_r", loop_menu, "cork_l", "cork_r", cork_menu]:
+		if part is String:
+			_squares[part] = Rect2(x, y, s, s)
+			y += s + GAP
+		else:
+			var m := part as OptionButton
+			m.position = Vector2(x, y) - r.position
+			m.size = Vector2(s, DROP_H)
+			y += DROP_H + GAP
+	queue_redraw()
+
+
+## The square of a tile (viewport pixels).
+func tile_rect(kind: String) -> Rect2:
+	return _squares.get(kind, Rect2())
+
+
+## The tile at pos, "" if none.
+func tile_at(pos: Vector2) -> String:
+	for kind in PieceTiles.KINDS:
+		if (_squares.get(kind, Rect2()) as Rect2).has_point(pos):
+			return kind
+	return ""
+
+
+## Whether pos is on the bar (an open dropdown list is an embedded window: ui_at sees it).
+func covers(pos: Vector2) -> bool:
+	return visible and _rect.has_point(pos)
+
+
+## The tile under the mouse ("" if none).
+func hovered() -> String:
+	return _hover
+
+
+## Tiles act (an open end) or are drawn dimmed.
+func set_acts(on: bool) -> void:
+	if on == _acts:
+		return
+	_acts = on
+	modulate.a = 1.0 if on else DIM_ALPHA
+	for kind in minis:
+		_dim(minis[kind])
+	queue_redraw()
+
+
+## Fades and darkens a miniature while the tiles do not act (the road's own
+## material by its instance uniform "fade", others by the instance's transparency).
+func _dim(mini: PieceMini) -> void:
+	var fade := 0.0 if _acts else DIM_FADE
+	for gi in _geometry(mini):
+		var mi := gi as MeshInstance3D
+		var m: Material = mi.get_active_material(0) if mi != null and mi.mesh != null and mi.mesh.get_surface_count() > 0 else null
+		if m is ShaderMaterial and (m as ShaderMaterial).shader == _on_top_shader:
+			(gi as GeometryInstance3D).set_instance_shader_parameter("fade", fade)
+		else:
+			(gi as GeometryInstance3D).transparency = fade
+
+
+## Where the miniature of kind stands (its body centred there; the pedestal
+## lift is added in _process): desktop on the ray through the tile's centre,
+## DESK_DEPTH in front of the camera, facing it (squashed against the slant
+## of the image plane off the window's middle); VR in the tile's direction from the
+## sphere's centre at MINI_DEPTH_FACTOR of its radius, facing the centre.
+## Scaled so the miniature spans FILL of the tile; leaning back by TILT.
+func mini_spot(kind: String) -> Transform3D:
+	var sq: Rect2 = _squares.get(kind, Rect2())
+	var c := sq.get_center()
+	var fit: float = _fit.get(kind, 1.0)
+	if view.dome == null:
+		var r := view.ray(c)
+		var dir: Vector3 = r[1]
+		var at: Vector3 = (r[0] as Vector3) + dir * DESK_DEPTH
+		# Facing the ray, as if the camera looked straight at it. Off the
+		# window's middle (angle a) the image plane is slanted to the ray, so
+		# the image comes out stretched by 1 / cos(a) towards the middle
+		# (about 1.5 times at the right edge): the miniature is squashed by
+		# cos(a) along that direction to make up for it. Across, a pixel
+		# covers pixel_metres * cos(a) there (the depth along the view).
+		var cb := EditorView._xf(view.camera).basis.orthonormalized()
+		var ca := dir.dot(-cb.z)
+		var k := sq.size.x * FILL * view.pixel_metres(at) * ca * fit
+		var b := Basis.looking_at(dir, cb.y) * Basis(Vector3.RIGHT, TILT)
+		var rad := -cb.z - dir * ca
+		if rad.length_squared() > 1e-8:
+			rad = rad.normalized()
+			var squash := func(v: Vector3) -> Vector3: return v + rad * (rad.dot(v) * (ca - 1.0))
+			b = Basis(squash.call(b.x), squash.call(b.y), squash.call(b.z))
+		return Transform3D(b, at).scaled_local(Vector3.ONE * k)
+	var t := EditorView._xf(view.dome)
+	var d := (view.sphere_point(c) - t.origin).normalized()
+	var depth := view.radius * MINI_DEPTH_FACTOR
+	var kv := sq.size.x * FILL * deg_to_rad(view.deg_per_px) * depth * fit
+	var b := Basis.looking_at(d, t.basis.y.normalized()) * Basis(Vector3.RIGHT, TILT)
+	return Transform3D(b, t.origin + d * depth).scaled_local(Vector3.ONE * kv)
+
+
+func _process(dt: float) -> void:
+	if view == null:
+		return
+	var shown := is_visible_in_tree()
+	for kind in minis:
+		var mini: PieceMini = minis[kind]
+		mini.visible = shown and not _under_list(kind)
+		if not mini.visible or not mini.is_inside_tree():
+			continue
+		mini.global_transform = mini_spot(kind) * Transform3D(Basis.IDENTITY, Vector3(0, _lift[kind], 0))
+		mini.spin(dt, kind == _hover)
+
+
+## Whether an open dropdown list lies over the tile (in VR the miniature would
+## be drawn over it).
+func _under_list(kind: String) -> bool:
+	for m in [loop_menu, cork_menu]:
+		var pop: PopupMenu = (m as OptionButton).get_popup()
+		if pop.visible and Rect2(Vector2(pop.position), Vector2(pop.size)).intersects(_squares.get(kind, Rect2())):
+			return true
+	return false
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		_set_hover(tile_at((event as InputEventMouseMotion).position + position))
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			var kind := tile_at(mb.position + position)
+			if kind != "":
+				tile_pressed.emit(kind)
+		accept_event()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_MOUSE_EXIT:
+		_set_hover("")
+
+
+func _set_hover(kind: String) -> void:
+	if kind != _hover:
+		_hover = kind
+		queue_redraw()
+
+
+## Frames and captions; the inside of a square stays clear for the miniature.
+## The normal tile is always lit, the others while the mouse is over them.
+func _draw() -> void:
+	var font := get_theme_default_font()
+	for kind in PieceTiles.KINDS:
+		var sq: Rect2 = _squares.get(kind, Rect2())
+		if not sq.has_area():
+			continue
+		var local := Rect2(sq.position - position, sq.size)
+		var lit: bool = kind == "normal" or kind == _hover
+		draw_rect(local, LIT_COLOR if lit else FRAME_COLOR, false, 3.0 if lit else 1.5)
+		var at := local.position + Vector2(0, CAPTION_SIZE + 4)
+		draw_string_outline(font, at, _caption(kind), HORIZONTAL_ALIGNMENT_CENTER, local.size.x, CAPTION_SIZE, 4, Color(0, 0, 0, 0.8))
+		draw_string(font, at, _caption(kind), HORIZONTAL_ALIGNMENT_CENTER, local.size.x, CAPTION_SIZE, Color.WHITE)
+
+
+## The geometry below n.
+static func _geometry(n: Node) -> Array:
+	var out := []
+	for ch in n.get_children():
+		if ch is GeometryInstance3D:
+			out.append(ch)
+		out.append_array(_geometry(ch))
+	return out
+
+
+## Puts the miniature's materials into the transparent pass after the VR
+## screen sphere: the road's own (opaque) material becomes a copy that is
+## drawn there with alpha 1 and still writes and tests depth (the miniature
+## hides its own far side); see-through parts come after it.
+static func _on_top(mini: PieceMini) -> void:
+	for gi in _geometry(mini):
+		var g := gi as GeometryInstance3D
+		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if g.material_override != null:
+			g.material_override = _on_top_material(g.material_override)
+		elif g is MeshInstance3D and (g as MeshInstance3D).mesh != null:
+			var mi := g as MeshInstance3D
+			for s in mi.mesh.get_surface_count():
+				var m := mi.get_active_material(s)
+				if m != null:
+					mi.set_surface_override_material(s, _on_top_material(m))
+
+
+static func _on_top_material(m: Material) -> Material:
+	if m == MeshKit.material():
+		if _on_top_shader == null:
+			_on_top_shader = Shader.new()
+			_on_top_shader.code = MeshKit.SHADER \
+				.replace("render_mode cull_disabled,", "render_mode blend_mix, depth_draw_always, cull_disabled,") \
+				.replace("varying vec3 v_albedo;", "varying vec3 v_albedo;\ninstance uniform float fade = 0.0;") \
+				.replace("ALBEDO = v_albedo;", "ALBEDO = v_albedo * (1.0 - 0.5 * fade);") \
+				.replace("SPECULAR = 0.0;", "SPECULAR = 0.0;\n\tALPHA = 1.0 - fade;")
+		var top := ShaderMaterial.new()
+		top.shader = _on_top_shader
+		top.render_priority = MINI_PRIORITY
+		return top
+	var d := m.duplicate() as Material
+	if d is BaseMaterial3D and (d as BaseMaterial3D).transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
+		(d as BaseMaterial3D).transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		(d as BaseMaterial3D).depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
+		d.render_priority = MINI_PRIORITY
+	else:
+		d.render_priority = MINI_PRIORITY + 1
+	return d
