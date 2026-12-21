@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_lever", "test_driver_feet",
 	]
 	for t in tests:
 		_current = t
@@ -4015,3 +4015,208 @@ func test_driver_pedals() -> void:
 	f = DriverMotion.foot_targets(0.3, 0.5, 1.0, p)
 	check(f["right"].is_equal_approx(p["brake"][0].lerp(p["brake"][1], 0.5)), "brake pressed more: foot on the brake")
 	check(f["left"].is_equal_approx(p["clutch"][1]), "clutch pressed")
+
+
+## Drives a DriverMotion through frames of [wheel_deg, gear] at dt and measures
+## each hand from outside: its unwrapped deviation from home (summed per-frame
+## world angle changes), whether both hands were off at once, and the worst
+## "pop" of off (rate above 1 / 0.07 s) or of the world angle (beyond the
+## wheel's own change + 1200 deg/s of blend).
+## w0: the wheel angle of the call before the first frame (hands then near home).
+func _drive_hands(m: DriverMotion, w0: float, frames: Array, dt: float) -> Dictionary:
+	var res := {"both_off": false, "worst_dev": 0.0, "off_pop": 0.0, "angle_pop": 0.0}
+	var homes := [DriverMotion.HOME_L, DriverMotion.HOME_R]
+	var w := w0
+	var world := [DriverMotion.world_deg(m.grip_l, w), DriverMotion.world_deg(m.grip_r, w)]
+	var unwrapped := [homes[0] + rad_to_deg(angle_difference(deg_to_rad(homes[0]), deg_to_rad(world[0]))),
+		homes[1] + rad_to_deg(angle_difference(deg_to_rad(homes[1]), deg_to_rad(world[1])))]
+	var off := [m.off_l, m.off_r]
+	for f in frames:
+		var nw: float = f[0]
+		m.update(nw, f[1], dt)
+		var now_world := [DriverMotion.world_deg(m.grip_l, nw), DriverMotion.world_deg(m.grip_r, nw)]
+		var now_off := [m.off_l, m.off_r]
+		if m.off_l > 0.0 and m.off_r > 0.0:
+			res["both_off"] = true
+		for i in 2:
+			var step := rad_to_deg(angle_difference(deg_to_rad(world[i]), deg_to_rad(now_world[i])))
+			unwrapped[i] += step
+			res["worst_dev"] = maxf(res["worst_dev"], absf(unwrapped[i] - homes[i]))
+			res["off_pop"] = maxf(res["off_pop"], absf(now_off[i] - off[i]) - dt / 0.07)
+			res["angle_pop"] = maxf(res["angle_pop"], absf(step) - absf(nw - w) - 1200.0 * dt)
+		world = now_world
+		off = now_off
+		w = nw
+	return res
+
+
+## Frames of a wheel sweep from w0 through the given angles at rate deg/s.
+func _sweep(w0: float, points: Array, rate: float, dt: float, gear := 1) -> Array:
+	var frames := []
+	var w := w0
+	for p in points:
+		while absf(w - p) > 1e-6:
+			w = move_toward(w, p, rate * dt)
+			frames.append([w, gear])
+	return frames
+
+
+func test_driver_fast_wheel() -> void:
+	var dt := 1.0 / 90.0
+	for rate in [900.0, 1800.0]:
+		var m := DriverMotion.new()
+		m.update(0.0, 1, dt)
+		var r := _drive_hands(m, 0.0, _sweep(0.0, [450.0, -450.0, 450.0], rate, dt), dt)
+		check(not r["both_off"], "%d deg/s: never both hands off" % rate)
+		check(r["worst_dev"] <= DriverMotion.REGRIP_DEG + 1.0, "%d deg/s: unwrapped deviation within REGRIP_DEG + 1 (worst %f)" % [rate, r["worst_dev"]])
+		check(r["off_pop"] <= 1e-6 and r["angle_pop"] <= 1e-6, "%d deg/s: no pops (off %f, angle %f)" % [rate, r["off_pop"], r["angle_pop"]])
+	# One-frame jumps of 300 deg the long way round.
+	var j := DriverMotion.new()
+	j.update(0.0, 1, dt)
+	var frames := [[300.0, 1], [600.0, 1]]
+	for k in 90:
+		frames.append([600.0, 1])
+	var rj := _drive_hands(j, 0.0, frames, dt)
+	check(not rj["both_off"], "300 deg jumps: never both off")
+	check(j.off_l == 0.0 and j.off_r == 0.0, "300 deg jumps: both on after 1 s")
+
+
+func test_driver_shift_fast() -> void:
+	var dt := 1.0 / 90.0
+	var m := DriverMotion.new()
+	m.update(0.0, 1, dt)
+	var frames := _sweep(0.0, [450.0, -450.0], 900.0, dt)
+	for i in frames.size():
+		frames[i][1] = 1 if i < 9 else (2 if i < 45 else 3)
+	for i in 60:
+		frames.append([-450.0, 3])
+	var r := _drive_hands(m, 0.0, frames, dt)
+	check(not r["both_off"], "shift at 900 deg/s: never both off")
+	check(r["worst_dev"] <= DriverMotion.REGRIP_DEG + 1.0, "shift at 900 deg/s: hands within REGRIP_DEG + 1 (worst %f)" % r["worst_dev"])
+	check(r["off_pop"] <= 1e-6 and r["angle_pop"] <= 1e-6, "shift at 900 deg/s: no pops (off %f, angle %f)" % [r["off_pop"], r["angle_pop"]])
+	check(m.shift_phase() == -1.0 and m.off_l == 0.0 and m.off_r == 0.0, "shift at 900 deg/s: both on at the end")
+
+
+func test_driver_shift_blends() -> void:
+	var dt := 1.0 / 90.0
+	# Gear change while the right hand re-grips: its angle blends, no jump.
+	var m := DriverMotion.new()
+	m.update(0.0, 1, dt)
+	var w := 0.0
+	while m._lift_r < 0.0 and w < 400.0:
+		w += 2.0
+		m.update(w, 1, dt)
+	m.update(w + 2.0, 1, dt)
+	m.update(w + 4.0, 1, dt)
+	check(m.off_r > 0.0, "right hand re-gripping")
+	var r := _drive_hands(m, w + 4.0, _sweep(w + 4.0, [w + 60.0], 180.0, dt, 2), dt)
+	check(r["off_pop"] <= 1e-6 and r["angle_pop"] <= 1e-6, "gear change during a re-grip: no pops (off %f, angle %f)" % [r["off_pop"], r["angle_pop"]])
+	check(not r["both_off"], "gear change during a re-grip: never both off")
+	# A second change late in a shift: off_r does not jump.
+	m = DriverMotion.new()
+	m.update(0.0, 2, dt)
+	var frames := []
+	for i in 30:
+		frames.append([0.0, 3 if i < 28 else 4])
+	for i in 60:
+		frames.append([0.0, 4])
+	r = _drive_hands(m, 0.0, frames, dt)
+	check(r["off_pop"] <= 1e-6, "second change late in a shift: no jump of off_r (%f)" % r["off_pop"])
+	check(m.shift_phase() == -1.0 and m.off_r == 0.0, "second late change ends on the wheel")
+	# A shift starting while the left hand is lifted: no drop of off_l.
+	m = DriverMotion.new()
+	m.update(0.0, 1, dt)
+	w = 0.0
+	while m._lift_l < 0.0 and w < 400.0:
+		w += 2.0
+		m.update(w, 1, dt)
+	m.update(w, 1, dt)
+	m.update(w, 1, dt)
+	check(m.off_l > 0.0, "left hand re-gripping")
+	frames = []
+	for i in 60:
+		frames.append([w, 2])
+	r = _drive_hands(m, w, frames, dt)
+	check(r["off_pop"] <= 1e-6, "shift while the left hand is lifted: no drop (%f)" % r["off_pop"])
+	check(not r["both_off"], "shift while the left hand is lifted: never both off")
+	check(m.shift_phase() == -1.0 and m.off_l == 0.0 and m.off_r == 0.0, "shift while lifted ends with both on")
+
+
+func test_driver_hand_state() -> void:
+	var dt := 1.0 / 90.0
+	var m := DriverMotion.new()
+	m.update(0.0, 1, dt)
+	var ok_bound := true
+	var ok_match := true
+	var frames := _sweep(0.0, [450.0, -450.0], 1800.0, dt)
+	frames.append_array([[-150.0, 1], [150.0, 1], [450.0, 1]])
+	for k in 90:
+		frames.append([450.0, 2 if k > 30 else 1])
+	for f in frames:
+		m.update(f[0], f[1], dt)
+		for h in [[m.dev_l, m.grip_l, DriverMotion.HOME_L], [m.dev_r, m.grip_r, DriverMotion.HOME_R]]:
+			if absf(h[0]) > DriverMotion.REGRIP_DEG + 1e-6:
+				ok_bound = false
+			var want := fposmod(h[2] + h[0], 360.0)
+			if absf(angle_difference(deg_to_rad(want), deg_to_rad(DriverMotion.world_deg(h[1], f[0])))) > 1e-4:
+				ok_match = false
+	check(ok_bound, "dev_l / dev_r stay within REGRIP_DEG (sweeps and 300 deg jumps)")
+	check(ok_match, "dev_l / dev_r match the hands' world angles")
+
+
+func test_driver_lever() -> void:
+	check(DriverMotion.lever_push(0.0) == 0.0 and DriverMotion.lever_push(DriverMotion.SHIFT_REACH) == 0.0, "lever at rest while the hand reaches")
+	check(near(DriverMotion.lever_push(0.5), 1.0) and DriverMotion.lever_push(1.0 - DriverMotion.SHIFT_REACH) == 0.0 and DriverMotion.lever_push(1.0) == 0.0, "lever pushed in the middle, back at rest")
+	check(DriverMotion.lever_push(-1.0) == 0.0, "no shift: lever at rest")
+	# Changes at every point of a shift: the lever never jumps.
+	var dt := 1.0 / 90.0
+	for at in range(1, 33, 3):
+		var m := DriverMotion.new()
+		m.update(0.0, 2, dt)
+		var gear := 3
+		var last := 0.0
+		var worst := 0.0
+		var pushes := 0
+		var pushed := false
+		for i in 120:
+			if i == at:
+				gear = 2
+			m.update(0.0, gear, dt)
+			var lever := DriverMotion.lever_push(m.shift_phase()) * m.shift_dir()
+			worst = maxf(worst, absf(lever - last))
+			if absf(lever) > 0.9 and not pushed:
+				pushes += 1
+			pushed = absf(lever) > 0.9
+			last = lever
+		check(worst <= dt * 20.0, "change at frame %d: lever does not jump (%f)" % [at, worst])
+		check(pushes == 2, "change at frame %d: two pushes (%d)" % [at, pushes])
+		check(m.shift_phase() == -1.0 and m.off_r == 0.0, "change at frame %d: ends on the wheel" % at)
+
+
+func test_driver_feet() -> void:
+	var p := {
+		"gas": [Vector3(0.15, 0.1, 0.3), Vector3(0.15, 0.05, 0.25)],
+		"brake": [Vector3(0.0, 0.1, 0.3), Vector3(0.0, 0.05, 0.25)],
+		"clutch": [Vector3(-0.15, 0.1, 0.3), Vector3(-0.15, 0.05, 0.25)],
+		"left_rest": Vector3(-0.3, 0.05, 0.4),
+	}
+	var m := DriverMotion.new()
+	var dt := 1.0 / 90.0
+	var f := m.update_feet(0.0, 0.0, 0.0, dt, p)
+	check(f["right"].is_equal_approx(p["gas"][0]), "first call: foot on the gas at once")
+	var t := 0.0
+	var last: Vector3 = f["right"]
+	var worst := 0.0
+	var arrived := -1.0
+	while t < 0.4:
+		f = m.update_feet(0.0, 1.0, 0.0, dt, p)
+		t += dt
+		worst = maxf(worst, (f["right"] as Vector3).distance_to(last))
+		last = f["right"]
+		if arrived < 0.0 and last.is_equal_approx(p["brake"][1]):
+			arrived = t
+	check(arrived > 0.06 and arrived < DriverMotion.FOOT_MOVE_TIME + 0.03, "foot moves across in about FOOT_MOVE_TIME (%f s)" % arrived)
+	check(worst < 0.15 * dt / 0.06, "no jump on the way (%f)" % worst)
+	check(f["left"].is_equal_approx(p["left_rest"]), "left foot rests")
+	var s := DriverMotion.foot_targets(0.0, 1.0, 0.0, p)
+	check(s["right"].is_equal_approx(p["brake"][1]), "static foot_targets kept")
