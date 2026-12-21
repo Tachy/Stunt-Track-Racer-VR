@@ -894,6 +894,15 @@ func case_piece_marks() -> void:
 	await _frames(2)
 
 
+## Each miniature's origin projects onto its tile's centre (<= 5 px).
+func _check_spots(h: HeightEditor3D, pal: PiecePalette, tag: String) -> void:
+	for kind in PieceTiles.KINDS:
+		var o: Vector3 = pal.mini_spot(kind).origin
+		var sp: Vector2 = h.view.camera.unproject_position(o)
+		var off := sp.distance_to(pal.tile_rect(kind).get_center())
+		check(off <= 5.0, "%s spot projects on its tile%s (%.1f px off)" % [kind, tag, off])
+
+
 ## The palette bar in the whole editor: loops and corkscrews by click (sizes
 ## from the dropdowns), undo / redo, the normal tile places nothing, the hover
 ## turns a miniature, a closed lap dims the tiles and a click flashes a hint;
@@ -908,6 +917,17 @@ func case_palette() -> void:
 	# a new track: start and start straight
 	_push_click(get_viewport().get_visible_rect().size * 0.5)
 	await _frames(2)
+	# before the start straight: the start point is set, the tiles do not act
+	check(m.has_start and m.start_dir == Vector2.ZERO and m.pieces.is_empty(), "start point only (%d pieces)" % m.pieces.size())
+	te._update()
+	check(pal.modulate.a < 1.0, "before the start straight: the palette is dimmed (%.2f)" % pal.modulate.a)
+	await _frames(2)
+	var no_start := m.pieces.duplicate(true)
+	_push_click(pal.tile_rect("loop_r").get_center())
+	await _frames(2)
+	check(m.pieces == no_start and m.start_dir == Vector2.ZERO, "before the start straight: a click changes nothing")
+	check(te._status.text == Lang.t("TILES NEED AN OPEN END"), "before the start straight: the hint (%s)" % te._status.text)
+	await _wait_double()
 	var ps: Variant = _plan_screen(h, m.start + Vector2(0, -80))
 	if _on_screen(te, ps):
 		_push_click(ps)
@@ -915,11 +935,13 @@ func case_palette() -> void:
 	check(m.start_dir != Vector2.ZERO and m.pieces.size() == 1, "start straight built (%d)" % m.pieces.size())
 	await _wait_double()
 	check(pal.tile_rect("loop_r").has_area(), "tile squares laid out")
-	# the miniatures stand on their tiles (desktop projection)
-	for kind in PieceTiles.KINDS:
-		var o: Vector3 = pal.mini_spot(kind).origin
-		var sp: Vector2 = h.view.camera.unproject_position(o)
-		check(sp.distance_to(pal.tile_rect(kind).get_center()) <= 5.0, "%s spot projects on its tile (%.1f px off)" % [kind, sp.distance_to(pal.tile_rect(kind).get_center())])
+	check(is_equal_approx(pal.modulate.a, 1.0), "open end: the palette is lit (%.2f)" % pal.modulate.a)
+	# the miniatures stand on their tiles (desktop projection), also after zooming
+	_check_spots(h, pal, "")
+	h.zoom(0.6)
+	await _camera_still(h)
+	await _frames(3)
+	_check_spots(h, pal, " (zoomed)")
 	# loop right, default size
 	var n := m.pieces.size()
 	_push_click(pal.tile_rect("loop_r").get_center())
@@ -943,6 +965,7 @@ func case_palette() -> void:
 	var i140: int = PieceTiles.cork_sizes().find(140.0)
 	pal.cork_menu.select(i140)
 	pal.cork_menu.item_selected.emit(i140)
+	var before_cork := m.pieces.duplicate(true)
 	_push_click(pal.tile_rect("cork_r").get_center())
 	await _frames(2)
 	var kp: Dictionary = m.pieces[-1]
@@ -950,7 +973,7 @@ func case_palette() -> void:
 	var with_cork := m.pieces.duplicate(true)
 	_push_key(KEY_Z, false, true)
 	await _frames(2)
-	check(m.pieces.size() < with_cork.size() and m.pieces[-1].get("t", "S") != "K", "Ctrl+Z: the corkscrew is gone")
+	check(m.pieces == before_cork, "Ctrl+Z: the pieces equal the state before the corkscrew")
 	_push_key(KEY_Y, false, true)
 	await _frames(2)
 	check(m.pieces == with_cork, "Ctrl+Y: back")
@@ -971,12 +994,8 @@ func case_palette() -> void:
 	_push_move(Vector2(300, 400))
 	await get_tree().create_timer(4.0).timeout
 	check(absf(angle_difference(mini.body.rotation.y, mini.rest_yaw)) < 0.01, "off: back at rest (%.3f)" % mini.body.rotation.y)
-	# dimming
-	pal.set_acts(false)
-	check(pal.modulate.a < 1.0, "set_acts(false) dims")
-	pal.set_acts(true)
-	check(is_equal_approx(pal.modulate.a, 1.0), "set_acts(true) restores")
 	await _frames(3)
+	DirAccess.make_dir_recursive_absolute("user://screenshots")
 	get_viewport().get_texture().get_image().save_png("user://screenshots/palette_check.png")
 	# close the lap: the tiles do not act, a click flashes the hint
 	while m.pieces.size() > 1:
@@ -995,5 +1014,29 @@ func case_palette() -> void:
 	await _frames(2)
 	check(m.pieces == closed_pieces, "closed: a click changes nothing")
 	check(te._status.text == Lang.t("TILES NEED AN OPEN END"), "closed: the hint (%s)" % te._status.text)
+	check(pal.modulate.a < 1.0, "closed: the palette is dimmed by the editor (%.2f)" % pal.modulate.a)
+	# a gap open: a tile click places at the head end
+	await _settle(h)
+	var pg: Variant = _road_screen(te, 3)
+	check(_on_screen(te, pg), "piece 3 on the screen (%s)" % [pg])
+	if _on_screen(te, pg):
+		_push_click(pg)
+		_push_click(pg, MOUSE_BUTTON_RIGHT)
+		check(m.has_gap(), "a gap opened")
+		await _settle(h)
+		await _wait_double()
+		te._update()
+		check(is_equal_approx(pal.modulate.a, 1.0), "gap open: the palette is lit (%.2f)" % pal.modulate.a)
+		var gap_pieces := m.pieces.duplicate(true)
+		var gap_tail := m.tail.duplicate(true)
+		_push_click(pal.tile_rect("loop_r").get_center())
+		await _frames(2)
+		check(m.pieces.size() > gap_pieces.size() and m.pieces[-1].get("t", "S") == "O" and m.pieces[-1].get("side", 0) == 1,
+			"gap open: the loop is the last head piece (%s)" % [m.pieces[-1]])
+		check(m.tail == gap_tail, "gap open: the tail is unchanged")
+		await _wait_double()
+		_push_key(KEY_Z, false, true)
+		await _frames(2)
+		check(m.pieces == gap_pieces and m.tail == gap_tail, "gap open: one undo step takes the loop back")
 	te.queue_free()
 	await _frames(2)

@@ -59,6 +59,8 @@ var ui_rect := Rect2()
 var _bar: HBoxContainer
 ## The piece palette (loops and corkscrews by click), a direct child at the viewport origin.
 var _palette: PiecePalette
+## The palette's miniatures are scheduled (set once, by the first _open_3d).
+var _palette_setup := false
 var _help: EditorHelp
 
 var _name_edit: LineEdit
@@ -871,7 +873,8 @@ func _open_3d() -> void:
 	_h3d.setup(model, view, track_name)
 	# deferred: the parent may still be setting up its children (VR host)
 	(world_parent if world_parent != null else get_parent()).add_child.call_deferred(_h3d)
-	if _palette != null and _palette.view == null:
+	if _palette != null and not _palette_setup:
+		_palette_setup = true
 		# deferred as well: the palette's miniatures join the same world parent
 		_palette.setup.call_deferred(world_parent if world_parent != null else get_parent(), view)
 	_h3d.dragged.connect(func(): _info.text = _info_text())
@@ -912,7 +915,3 @@ func _close_3d() -> void:
 
 func _exit_tree() -> void:
 	_close_3d()
-	if _palette != null:
-		for mini in _palette.minis.values():
-			if is_instance_valid(mini):
-				mini.queue_free()

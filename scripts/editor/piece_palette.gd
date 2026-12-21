@@ -293,6 +293,12 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 
 
+func _exit_tree() -> void:
+	for mini in minis.values():
+		if is_instance_valid(mini):
+			mini.queue_free()
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_MOUSE_EXIT:
 		_set_hover("")
