@@ -140,7 +140,7 @@ func _fit_window() -> void:
 ## The palette bar at the right edge of the controls.
 func _build_palette() -> void:
 	_palette = PiecePalette.new()
-	add_child(_palette)
+	add_child(_palette)     # last child: on top of the help, a tile click never reaches the field
 	_palette.tile_pressed.connect(_on_tile)
 
 
@@ -551,7 +551,10 @@ func _update() -> void:
 	_nav.size = Vector2(maxf(220.0, us.x * 0.28), maxf(160.0, us.y * 0.34))
 	var help_top := 72.0 + _nav.size.y + 8.0
 	if _help.visible:
-		_help.place(Rect2(o + Vector2(10, help_top), Vector2(us.x - 20.0, us.y - help_top - 44.0)))
+		# desktop: left of the palette bar (else it would lie over the lower tiles and
+		# take their clicks); VR: the bar is outside the controls' rectangle anyway
+		var help_w := us.x - 20.0 - (0.0 if ui_rect.has_area() else PALETTE_W + 10.0)
+		_help.place(Rect2(o + Vector2(10, help_top), Vector2(maxf(0.0, help_w), us.y - help_top - 44.0)))
 	if _h3d == null:
 		return
 	var m: Variant = _h3d.mouse_plan()
@@ -904,14 +907,20 @@ func height_editor() -> HeightEditor3D:
 
 
 ## Whether screen point pos is on a control (VR: the pointer stays on the
-## screen sphere there): the top bar, the navigation window, an open menu or
-## dialog.
+## screen sphere there): the top bar, the navigation window, the piece palette,
+## an open menu or dialog.
 func ui_at(pos: Vector2) -> bool:
 	for w in get_viewport().get_embedded_subwindows():
 		if w.visible and Rect2(Vector2(w.position), Vector2(w.size)).has_point(pos):
 			return true
 	return _bar.get_global_rect().has_point(pos) or _nav.get_global_rect().has_point(pos) \
 			or _palette.covers(pos)
+
+
+## The palette tile at screen point pos ("" if none): in VR the pointer takes
+## the miniature's depth there.
+func palette_tile_at(pos: Vector2) -> String:
+	return _palette.tile_at(pos) if _palette.visible else ""
 
 
 func _close_3d() -> void:

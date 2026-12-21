@@ -942,6 +942,12 @@ func case_palette() -> void:
 	await _camera_still(h)
 	await _frames(3)
 	_check_spots(h, pal, " (zoomed)")
+	# help open: its panel stays left of the bar, a tile click still places the loop
+	_push_key(KEY_H)
+	await _frames(3)
+	te._update()
+	check(te._help.visible, "help is open")
+	check(te._help.get_global_rect().end.x <= pal.tile_rect("loop_r").position.x, "help ends left of the tiles (%s / %s)" % [te._help.get_global_rect(), pal.tile_rect("loop_r")])
 	# loop right, default size
 	var n := m.pieces.size()
 	_push_click(pal.tile_rect("loop_r").get_center())
@@ -950,6 +956,9 @@ func case_palette() -> void:
 		"loop_r: a loop on the right (%s)" % [m.pieces[-1]])
 	var after_loop := m.pieces.size()
 	check(after_loop == n + 1 or after_loop == n + 2, "only the loop (+ maybe a bridge) placed (%d -> %d)" % [n, after_loop])
+	_push_key(KEY_H)
+	await _frames(3)
+	check(not te._help.visible, "help closed again")
 	await _wait_double()
 	# loop radius 20 through the dropdown, loop left
 	var i20: int = PieceTiles.loop_sizes().find(20.0)

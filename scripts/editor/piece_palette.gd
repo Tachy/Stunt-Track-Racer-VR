@@ -116,7 +116,11 @@ func _make(kind: String) -> void:
 	_on_top(mini)
 	var e := mini.extent()
 	var pedestal := PieceMini.BASE * mini.body.scale.x     # the support walls below the deck
-	_fit[kind] = 1.0 / maxf(1.0, e.size.y + pedestal)
+	# seen tilted by TILT (and turning about the vertical): the height on the screen is the
+	# deck's height plus the footprint's diagonal leaning into the depth
+	var diag := Vector2(e.size.x, e.size.z).length()
+	var shown := (e.size.y + pedestal) * cos(TILT) + diag * sin(TILT)
+	_fit[kind] = 1.0 / maxf(1.0, maxf(shown, diag))
 	_lift[kind] = pedestal * 0.5
 	_world.add_child(mini)
 	minis[kind] = mini
@@ -147,6 +151,12 @@ func _on_cork(i: int) -> void:
 	_rebuild(["cork_l", "cork_r"])
 
 
+## The point on the sphere point's ray from the sphere's centre where a
+## miniature stands (MINI_DEPTH_FACTOR of the radius): the pointer over a tile.
+static func mini_point(centre: Vector3, sphere_pt: Vector3) -> Vector3:
+	return centre + (sphere_pt - centre) * MINI_DEPTH_FACTOR
+
+
 ## The side of a square in r: five squares, two dropdowns and the gaps fit.
 func _layout_side(r: Rect2) -> float:
 	return maxf(0.0, minf(r.size.x, (r.size.y - 2.0 * DROP_H - 6.0 * GAP) / 5.0))
@@ -155,6 +165,8 @@ func _layout_side(r: Rect2) -> float:
 ## Lays the tiles out top-down in r (one column; a tile is a square for the
 ## miniature, the loop and the corkscrew pair have a dropdown under them).
 func place_in(r: Rect2) -> void:
+	if r == _rect:
+		return
 	_rect = r
 	position = r.position
 	size = r.size

@@ -106,7 +106,7 @@ static func texts() -> Array:
 
 ## Shows the help at rect's top left, at most rect's size: in
 ## one column, or in two side by side if one is too tall (scrolls if that
-## is too tall as well).
+## is too tall as well, or if two columns are wider than rect).
 func place(rect: Rect2) -> void:
 	var inner := get_theme_stylebox("panel").get_minimum_size()
 	var want := Vector2.ZERO
@@ -116,6 +116,13 @@ func place(rect: Rect2) -> void:
 			_shown = key
 			_build(sections(), cols)
 		want = _list.get_combined_minimum_size() + inner
+		if want.x > rect.size.x:
+			# too wide for rect (a control size never goes below its minimum): one column, scrolled
+			if cols == 2:
+				_shown = "%s 1" % Lang.current
+				_build(sections(), 1)
+				want = _list.get_combined_minimum_size() + inner
+			break
 		if want.y <= rect.size.y:
 			break
 	position = rect.position

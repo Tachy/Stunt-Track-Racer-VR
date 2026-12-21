@@ -12,7 +12,7 @@ extends Node3D
 ## it), and the head moves and turns freely inside it (6DOF).
 ## The piece palette bar sits right of the controls; its miniatures are 3D
 ## meshes in the world (PiecePalette), drawn in the transparent pass after the
-## sphere (render priority 21) and standing a bit in front of it, so they have
+## sphere (render priority 21/22, above its 20) and standing a bit in front of it, so they have
 ## real depth in stereo instead of being flat on the screen.
 ## The pointer is a 3D arrow, not part of the screen: on the sphere it would
 ## sit at another depth than the track behind it and the eyes would not
@@ -20,7 +20,8 @@ extends Node3D
 ## sphere (it stays put for the viewer while the camera moves); along it it
 ## is drawn as far as what it points at (HeightEditor3D.cursor_depth: the
 ## dragged point, a point, the road, the ground, the sky) - on the sphere
-## only over a control, which is nearer (TrackEditor.ui_at). The right
+## only over a control, which is nearer (TrackEditor.ui_at); over a palette
+## tile it is at the miniature's depth (PiecePalette.mini_point). The right
 ## mouse button turns the camera and leaves the pointer where it is.
 
 const DEG_PER_PX := 0.05
@@ -131,6 +132,8 @@ func _process(_dt: float) -> void:
 func _place_pointer() -> void:
 	var h := editor.height_editor()
 	var at := editor.view.sphere_point(cursor)
+	if editor.palette_tile_at(cursor) != "":
+		at = PiecePalette.mini_point(EditorView._xf(dome).origin, at)
 	if h != null and (h.dragging() or not editor.ui_at(cursor)):
 		var r := editor.view.ray(cursor)
 		at = (r[0] as Vector3) + (r[1] as Vector3) * h.cursor_depth

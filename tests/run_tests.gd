@@ -3699,6 +3699,16 @@ func test_piece_palette_layout() -> void:
 	var want := (v.sphere_point(c) - dome.position).normalized()
 	check(near(spot.origin.distance_to(dome.position), 1.9, 0.01), "dome: 1.9 m from the centre (%.3f)" % spot.origin.distance_to(dome.position))
 	check((spot.origin - dome.position).normalized().dot(want) > 0.9999, "dome: along the tile's direction")
+	var sp := v.sphere_point(c)
+	var mp := PiecePalette.mini_point(dome.position, sp)
+	check(near(mp.distance_to(dome.position), 1.9, 0.01) and (mp - dome.position).normalized().dot(want) > 0.9999,
+		"pointer over a tile: the miniature's depth, same direction (%.3f)" % mp.distance_to(dome.position))
+	check(near(spot.origin.distance_to(mp), 0.0, 0.01), "pointer over a tile: at the miniature's origin")
+	for kind in PieceTiles.KINDS:
+		var mn: PieceMini = p.minis[kind]
+		var ex := mn.extent()
+		var tilted: float = (ex.size.y + PieceMini.BASE * mn.body.scale.x) * cos(PiecePalette.TILT) + Vector2(ex.size.x, ex.size.z).length() * sin(PiecePalette.TILT)
+		check(tilted * p._fit[kind] <= 1.001, "%s: fits its square tilted (%.3f)" % [kind, tilted * p._fit[kind]])
 	var old: Node = p.minis["loop_r"]
 	var i := PieceTiles.loop_sizes().find(20.0)
 	p.loop_menu.select(i)

@@ -66,7 +66,7 @@ clou: the pieces in the bar are real spatial models, not pictures.
   like any other placing; if it does not fit nothing special happens (the
   gap stays open, as with a mouse-placed piece).
 - A dropdown starts at the size last used (loop: the model's default
-  radius; corkscrew: 120 m).
+  radius; corkscrew: 100 m (Corkscrew.L_DEFAULT)).
 - A loop or corkscrew tile places at once; the editor stays in (or goes
   back to) the normal mode, so the next click in the field builds on with
   the mouse suggestion. The normal tile's click is therefore needed only to
