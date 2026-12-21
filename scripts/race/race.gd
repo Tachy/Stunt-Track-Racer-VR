@@ -185,7 +185,9 @@ func _ready() -> void:
 	add_child(car)
 	car.boost_units = def["boost"]
 	car.pitch_assist = req.get("pitch_assist", Settings.pitch_assist)
-	car_model = CarModel.new().build(Palette.PLAYER_BODY, true)
+	# the driver's head only where the camera is not in it (debug outside views)
+	var outside := _chase or _overview or _view_portal != "" or _view_cut != "" or _view_wall != ""
+	car_model = CarModel.new().build(Palette.PLAYER_BODY, true, outside)
 	_lit_by_tunnel_lamps(car_model)
 	car.add_child(car_model)
 	dashboard = Dashboard.new()
@@ -318,6 +320,8 @@ func _setup_records() -> void:
 	if rivals.is_empty() and Settings.ghost:
 		_ghost_of = Net.board.ghost_drive(req["track"])
 		_ghost = GhostCar.new(path, Palette.PLAYER_BODY if _ghost_of == null else Palette.LIGHT_BLUE, tuning.suspension_rest)
+		_ghost.max_steer_deg = tuning.max_steer_deg
+		_ghost.wheel_range_deg = Settings.wheel_range_deg
 		add_child(_ghost)
 
 
@@ -1244,7 +1248,7 @@ func _process(delta: float) -> void:
 	var wheel_deg := InputManager.wheel_angle_deg()
 	if autopilot:
 		wheel_deg = float(car.input["steer"]) * Settings.wheel_range_deg * 0.5
-	car_model.set_steering_wheel_deg(wheel_deg)
+	car_model.drive(wheel_deg, car.input["throttle"], car.input["brake"], car.drivetrain.clutch, _driver_gear(car), delta)
 	car_model.set_damage(car.damage.crack, car.damage.holes)
 	car_model.set_boost(car.boosting)
 
@@ -1268,6 +1272,10 @@ func _process(delta: float) -> void:
 	for rv in rivals:
 		rv.model.update_wheels(rv.car.wheel_comp, rv.car.steer_angle, rv.car.wheel_spin, rv.car.tuning.suspension_rest, delta)
 		rv.model.set_boost(rv.car.boosting)
+		var rv_wheel := CarModel.wheel_deg_for(rv.car.steer_angle, rv.car.tuning.max_steer_deg, Settings.wheel_range_deg)
+		# online rivals: the wire carries no clutch and no gear
+		var online := rv.remote != null
+		rv.model.drive(rv_wheel, rv.car.input["throttle"], rv.car.input["brake"], 0.0 if online else rv.car.drivetrain.clutch, 0 if online else _driver_gear(rv.car), delta)
 	if _ghost:
 		_update_ghost(data, delta)
 	dashboard.set_data(data)
@@ -1295,6 +1303,11 @@ func _update_ghost(data: Dictionary, delta: float) -> void:
 	_ghost.show_at(t, XrManager.head_transform().origin, delta)
 	if _ghost.running(t):
 		data["gap"] = ptrack.progress - _lap_from + _lap_from_s - _ghost.distance
+
+
+## The gear the driver's hand shifts to: reverse (-1) counts as a gear.
+static func _driver_gear(c: PlayerCar) -> int:
+	return -1 if c.reverse else c.drivetrain.gear
 
 
 func _update_engine(e: EngineSynth, c: PlayerCar) -> void:

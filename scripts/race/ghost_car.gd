@@ -9,6 +9,10 @@ const FADE_FAR := 8.0       # ... and fully there
 const RESTING := 0.13       # m, suspension compression of the standing car
 
 var drive: LapDrive
+## The driver's steering wheel turns as the own one: front wheels at
+## max_steer_deg turn it half of wheel_range_deg (set by the race).
+var max_steer_deg := 30.0
+var wheel_range_deg := 900.0
 var distance := 0.0         # m along the lap since its start line
 var _path: TrackPath
 var _model: CarModel
@@ -60,7 +64,10 @@ func show_at(t: float, eye: Vector3, dt: float) -> void:
 	for w in 4:
 		_spin[w] += v / float(CarModel.WHEEL_R[w]) * dt
 		_comp[w] = 0.0 if st["airborne"] else RESTING
-	_model.update_wheels(_comp, float(st["steer"]) * deg_to_rad(RemoteDriver.STEER_WIRE_DEG), _spin, _rest, dt)
+	var steer := float(st["steer"]) * deg_to_rad(RemoteDriver.STEER_WIRE_DEG)
+	_model.update_wheels(_comp, steer, _spin, _rest, dt)
+	# the recording has no clutch and no gear: the driver never shifts
+	_model.drive(CarModel.wheel_deg_for(steer, max_steer_deg, wheel_range_deg), float(st["throttle"]), float(st["brake"]), 0.0, 0, dt)
 	_model.set_boost(st["boosting"])
 
 

@@ -104,6 +104,8 @@ var dashboard_anchor: Node3D
 ## {"gas": [rest, pressed], "brake": [...], "clutch": [...], "left_rest": Vector3}.
 var pedals: Dictionary = {}
 var lever_pivot: Node3D
+## The driver in the seat (built with the model).
+var driver: DriverFigure
 var _pedal_nodes: Dictionary = {}
 
 var _links: Array = []          # per wheel: {arms, spring, damper_body, damper_rod, tie_rod, boot}
@@ -126,7 +128,10 @@ static var _unit_rod: ArrayMesh
 static var _unit_damper: ArrayMesh
 
 
-func build(body_color: Color, cockpit: bool) -> CarModel:
+## Builds the car. cockpit: the own car's cockpit view (dashboard anchor,
+## crack holder, a driver without head - the camera sits there). show_head:
+## the driver's head even so (the own car seen from outside).
+func build(body_color: Color, cockpit: bool, show_head := false) -> CarModel:
 	var kit := MeshKit.new()
 	_build_chassis(kit, body_color)
 	_build_engine(kit)
@@ -140,6 +145,7 @@ func build(body_color: Color, cockpit: bool) -> CarModel:
 	_build_steering_wheel()
 	_build_pedals()
 	_build_lever()
+	driver = DriverFigure.new().setup(self, show_head or not cockpit)
 	if cockpit:
 		dashboard_anchor = Node3D.new()
 		dashboard_anchor.name = "DashboardAnchor"
@@ -774,6 +780,19 @@ func set_damage(crack: float, holes: int) -> void:
 				var a1 := TAU * (k + 1) / 6.0
 				hk.tri(c, c + Vector3(cos(a0), sin(a0), 0) * 0.02, c + Vector3(cos(a1), sin(a1), 0) * 0.02, Palette.BLACK)
 		_holes_mi.mesh = hk.build()
+
+
+## One frame of driving: the driver turns the steering wheel to wheel_deg,
+## presses the pedals (0..1) and shifts when gear changes (reverse counts too).
+func drive(wheel_deg: float, throttle: float, brake: float, clutch: float, gear: int, dt: float) -> void:
+	driver.pose(wheel_deg, throttle, brake, clutch, gear, dt)
+
+
+## The steering wheel angle (deg) of a car whose front wheels stand at
+## steer_rad: full lock (max_steer_deg) turns it half of wheel_range_deg,
+## as the own car's wheel at full lock.
+static func wheel_deg_for(steer_rad: float, max_steer_deg: float, wheel_range_deg: float) -> float:
+	return rad_to_deg(steer_rad) / max_steer_deg * wheel_range_deg * 0.5
 
 
 func set_steering_wheel_deg(deg: float) -> void:

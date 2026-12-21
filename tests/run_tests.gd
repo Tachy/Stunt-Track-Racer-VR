@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_lever", "test_driver_feet", "test_cockpit_parts", "test_driver_figure",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_lever", "test_driver_feet", "test_cockpit_parts", "test_driver_figure", "test_driver_in_model",
 	]
 	for t in tests:
 		_current = t
@@ -4344,7 +4344,7 @@ func _figure_problem(fig: DriverFigure, car: CarModel, boxes: Array) -> String:
 
 func test_driver_figure() -> void:
 	var car := CarModel.new().build(Color.RED, false)
-	var fig := DriverFigure.new().setup(car, true)
+	var fig := car.driver
 	check(fig.get_parent() == car, "the figure lives in the car model")
 	check(fig.parts.has("head") and fig.parts.has("torso") and fig.parts.has("hand_l") and fig.parts.has("foot_r") and fig.parts.has("shin_l"), "parts built")
 	var boxes := []
@@ -4386,7 +4386,7 @@ func test_driver_figure() -> void:
 	check(hands_ok, "holding hands within 0.06 m of their rim point")
 	# Hands at home (9 and 3 o'clock, wheel straight): elbows hang below the shoulders.
 	var home := CarModel.new().build(Color.RED, false)
-	var home_fig := DriverFigure.new().setup(home, true)
+	var home_fig := home.driver
 	for f in 30:
 		home_fig.pose(0.0, 0.0, 0.0, 0.0, 1, dt)
 	check(home_fig._elbow[0].y < CarModel.SHOULDER_L.y and home_fig._elbow[1].y < CarModel.SHOULDER_R.y, "elbows below the shoulders with the hands at home")
@@ -4434,8 +4434,31 @@ func test_driver_figure() -> void:
 	for b in boxes:
 		b[1].free()
 	car.free()
-	var bare := CarModel.new().build(Color.RED, false)
-	var fig2 := DriverFigure.new().setup(bare, false)
+	var bare := CarModel.new().build(Color.RED, true)
+	var fig2 := bare.driver
 	check(not fig2.parts.has("head"), "without head: no head part")
 	bare.free()
 
+
+func test_driver_in_model() -> void:
+	# Every model but the own cockpit view has a driver with head.
+	var other := CarModel.new().build(Color.RED, false)
+	check(other.driver != null and other.driver.get_parent() == other, "a rival model has a driver")
+	check(other.driver.parts.has("head"), "a rival's driver has a head")
+	var own := CarModel.new().build(Color.RED, true)
+	check(own.driver != null and not own.driver.parts.has("head"), "the own cockpit driver has no head")
+	var outside := CarModel.new().build(Color.RED, true, true)
+	check(outside.driver.parts.has("head") and outside.dashboard_anchor != null, "own car seen from outside: cockpit parts and a head")
+	outside.free()
+	# drive(): wheel turned, pedals pressed, a gear change starts a shift.
+	var dt := 1.0 / 60.0
+	own.drive(90.0, 1.0, 0.0, 0.0, 0, dt)
+	check(absf(own.steering_rot.rotation.z + deg_to_rad(90.0)) < 1e-4, "drive turns the steering wheel")
+	check(own.driver.motion.shift_phase() < 0.0, "no shift without a gear change")
+	own.drive(90.0, 1.0, 0.0, 0.0, 1, dt)
+	check(own.driver.motion.shift_phase() >= 0.0 and own.driver.motion.shift_dir() == 1, "a gear change starts an up-shift")
+	# Rivals and the ghost: their wheel turns over the player's range.
+	check(absf(CarModel.wheel_deg_for(deg_to_rad(15.0), 30.0, 900.0) - 225.0) < 1e-3, "half lock = a quarter of the range")
+	check(absf(CarModel.wheel_deg_for(-deg_to_rad(30.0), 30.0, 900.0) + 450.0) < 1e-3, "full lock left = half the range")
+	own.free()
+	other.free()
