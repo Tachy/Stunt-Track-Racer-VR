@@ -1559,19 +1559,30 @@ func test_editor_history() -> void:
 	check(not m.redo(), "nothing left to redo")
 	# height edits and plan edits in one history (a fresh lap: the stretch to move must fit)
 	m = _editor_oval()
+	var s0 := JSON.stringify(m.to_dict("x"))
 	m.add_point(m.piece_x(2) + 5.0, 20.0)
-	var hs := m.heights.size()
+	var s1 := JSON.stringify(m.to_dict("x"))
+	check(s1 != s0, "the height point changed the state")
 	check(m.move_block(3, 3, Vector2(60, 0)), "moved")
-	check(m.undo() and m.heights.size() == hs, "undo: the move")
-	check(m.undo() and m.heights.size() == hs - 1, "undo: the height point")
+	var s2 := JSON.stringify(m.to_dict("x"))
+	check(s2 != s1, "the move changed the state")
+	check(m.undo() and JSON.stringify(m.to_dict("x")) == s1, "undo: the move")
+	check(m.undo() and JSON.stringify(m.to_dict("x")) == s0, "undo: the height point")
 	# a new edit drops the redo list
 	m.add_point(m.piece_x(2) + 5.0, 20.0)
 	check(not m.redo(), "redo cleared by a new edit")
+	check(JSON.stringify(m.to_dict("x")) == s1, "the same edit gives the same state")
 	# a drag: one record(), many moves without, one undo
 	m.record()
+	var x0 := float(m.points()[1][0])
+	var h0 := float(m.points()[1][1])
 	for k in 5:
 		m.move_point(1, float(m.points()[1][0]) + 1.0, 15.0, false)
-	check(m.undo() and m.heights.size() == hs, "a whole drag is one step")
+	check(not near(float(m.points()[1][0]), x0) or not near(float(m.points()[1][1]), h0), "the drag moved the point")
+	check(m.undo(), "undo the drag")
+	check(near(float(m.points()[1][0]), x0) and near(float(m.points()[1][1]), h0) and JSON.stringify(m.to_dict("x")) == s1,
+		"a whole drag is one step")
+	check(m.undo() and JSON.stringify(m.to_dict("x")) == s0, "the next undo reverts the edit before the drag")
 
 
 func test_editor_cut() -> void:
