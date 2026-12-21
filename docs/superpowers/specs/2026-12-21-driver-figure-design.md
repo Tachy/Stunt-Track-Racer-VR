@@ -109,3 +109,8 @@ pedals - in the game's boxy style.
   carries down past the bottom) may open into a thumb grip and let the rim
   slide through it instead of turning all the way down with the wheel; it
   closes into the standard grip again as the wheel comes back.
+  Reference (user's photo of a real wheel turned about 135 deg): the lower
+  hand comes up from below with the forearm and the wrist in a straight
+  line; the thumb lies over the rim's front face, hooked at the spoke root;
+  the fingers hang loosely round the rim's underside / back, not closed.
+  The rim can slide through this hand.
