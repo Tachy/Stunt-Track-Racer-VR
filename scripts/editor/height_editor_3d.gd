@@ -552,7 +552,7 @@ func select_piece(k: int, move_camera := false) -> void:
 	loop = -1
 	if move_camera and path != null and k >= 0 and k < path.pieces.size():
 		var pc: Dictionary = path.pieces[k]
-		_pivot = path.center[(int(pc["i0"]) + int(pc["i1"])) / 2]
+		_pivot = _to_view(path.center[(int(pc["i0"]) + int(pc["i1"])) / 2])
 		_retarget()
 	_line_dirty = true
 	_static_dirty = true
@@ -792,7 +792,13 @@ func _auto_dist() -> float:
 ## What the camera shows without a focus: the built road, else the open parts
 ## (path coordinates).
 func _bounds() -> AABB:
-	return path.bounds() if path != null else _open_bounds()
+	return _content.transform * path.bounds() if path != null and _content else _open_bounds()
+
+
+## A point of the shown road (built in an older frame, maybe) in the current
+## model frame, which the camera lives in.
+func _to_view(v: Vector3) -> Vector3:
+	return _content.transform * v if _content else v
 
 
 ## Plan bounds of the model's pieces (head and tail) in path coordinates at

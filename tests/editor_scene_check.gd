@@ -6,7 +6,7 @@ extends Node3D
 ##     res://tests/editor_scene_check.tscn -- --no-xr [--case=<name>]
 ## Without --case every case runs.
 
-const CASES := ["new_track", "gap_cut", "loaded_gap"]
+const CASES := ["new_track", "gap_cut", "loaded_gap", "frame_with_road"]
 
 var _fails: Array = []
 
@@ -28,6 +28,8 @@ func _ready() -> void:
 				await case_gap_cut()
 			"loaded_gap":
 				await case_loaded_gap()
+			"frame_with_road":
+				await case_frame_with_road()
 		if _fails.is_empty():
 			print("OK ", c)
 		else:
@@ -182,5 +184,24 @@ func case_loaded_gap() -> void:
 		check(n == want, "head, tail and anchor drawn (%d / %d corners)" % [n, want])
 	await _frames(30)
 	XrManager.save_screenshot("user://screenshots/editor_loaded_gap.png")
+	h.queue_free()
+	await _frames(2)
+
+
+## A closed lap is shown; the frame changes (the lap is reversed) while the
+## old road is still shown: the camera target moves along with the road
+## (the picture does not jump), it is not taken from the old-frame bounds.
+func case_frame_with_road() -> void:
+	var m := _example()
+	var h: HeightEditor3D = await _editor(m)
+	await _settle(h)
+	check(h.path != null, "road shown")
+	var old_key := m.frame_key()
+	var old_centre: Vector3 = h._content.transform * h.path.bounds().get_center()
+	check(m.reverse(), "lap reversed")
+	check(m.frame_key() != old_key, "the frame changed")
+	h.changed()       # the old road is still shown (the rebuild runs on the worker)
+	var want: Vector3 = HeightEditor3D._reframe(old_key, m.frame_key()) * old_centre
+	check(h._target_c.distance_to(want) < 0.01, "target moved with the road (%s / %s)" % [h._target_c, want])
 	h.queue_free()
 	await _frames(2)
