@@ -45,7 +45,7 @@ const PEDAL_X := {"clutch": -0.12, "brake": 0.0, "gas": 0.12}
 const PEDAL_HINGE := Vector3(0.0, -0.06, 0.44)
 const PEDAL_ARM := 0.2
 const PEDAL_REST_DEG := -20.0
-const PEDAL_PRESSED_DEG := -38.0
+const PEDAL_PRESSED_DEG := -35.0
 ## Where the left foot rests beside the clutch.
 const LEFT_REST := Vector3(-0.25, -0.04, 0.5)
 ## Gear lever: pivot on the floor right of the seat, length, largest swing (deg).
@@ -212,7 +212,7 @@ func _build_engine(kit: MeshKit) -> void:
 	kit.cylinder(Vector3(0, -0.05, z0 - 0.56), Vector3.BACK, 0.09, 0.06, 10, Palette.BLACK)
 
 
-func _build_cabin(kit: MeshKit, body_color: Color, cockpit: bool) -> void:
+func _build_cabin(kit: MeshKit, body_color: Color, _cockpit: bool) -> void:
 	var dark := Palette.INTERIOR
 	# tub
 	kit.box(Vector3(0, -0.14, 0.95), Vector3(1.04, 0.08, 1.5), dark)
@@ -242,9 +242,6 @@ func _build_cabin(kit: MeshKit, body_color: Color, cockpit: bool) -> void:
 	kit.box(Vector3(0, HEADER_Y, HEADER_Z), Vector3(HEADER_HALF * 2.0 + t, 0.11, 0.05), Palette.CAGE)
 	kit.bar(Vector3(-HEADER_HALF, HEADER_Y, 1.4), Vector3(HEADER_HALF, HEADER_Y, 1.4), t, Palette.CAGE)
 	kit.bar(Vector3(-HEADER_HALF, HEADER_Y, 1.4), Vector3(0.4, 0.45, 1.68), t * 0.8, Palette.CAGE)
-	if not cockpit:
-		kit.box(Vector3(0, 0.96, 1.0), Vector3(0.3, 0.3, 0.32), Palette.WHITE)
-		kit.box(Vector3(0, 0.96, 0.85), Vector3(0.26, 0.1, 0.04), Palette.BLACK)
 
 
 # --- boost flames ---------------------------------------------------------------------
@@ -676,9 +673,15 @@ func _pedal_point(key: String, value: float) -> Vector3:
 
 ## Turns the pedal pads by the pedal values (0..1).
 func set_pedals(throttle: float, brake: float, clutch: float) -> void:
-	var values := {"gas": throttle, "brake": brake, "clutch": clutch}
-	for k in _pedal_nodes:
-		(_pedal_nodes[k] as Node3D).rotation.x = deg_to_rad(lerpf(PEDAL_REST_DEG, PEDAL_PRESSED_DEG, clampf(values[k], 0.0, 1.0)))
+	_set_pedal("gas", throttle)
+	_set_pedal("brake", brake)
+	_set_pedal("clutch", clutch)
+
+
+func _set_pedal(key: String, value: float) -> void:
+	var node: Node3D = _pedal_nodes.get(key)
+	if node:
+		node.rotation.x = deg_to_rad(lerpf(PEDAL_REST_DEG, PEDAL_PRESSED_DEG, clampf(value, 0.0, 1.0)))
 
 
 ## The gear lever right of the seat: a stick with a knob that swings about x.

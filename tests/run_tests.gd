@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_lever", "test_driver_feet", "test_cockpit_parts",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_lever", "test_driver_feet", "test_cockpit_parts", "test_driver_figure",
 	]
 	for t in tests:
 		_current = t
@@ -4257,5 +4257,178 @@ func test_cockpit_parts() -> void:
 		check(hip.distance_to(car.pedals["left_rest"]) < leg, "left rest within leg reach")
 	car.set_pedals(1.0, 0.0, 0.0)
 	check(car.pedals["gas"][1].y < car.pedals["gas"][0].y, "pedals after set_pedals")
+	# A fully pressed pad stays clear of the firewall (back face z 0.28).
+	car.set_pedals(1.0, 1.0, 1.0)
+	for k in ["gas", "brake", "clutch"]:
+		var pad := (car.get_node("Pedal_" + k) as Node3D).transform * Transform3D(Basis.IDENTITY, Vector3(0, CarModel.PEDAL_ARM, 0))
+		var min_z := INF
+		for i in 8:
+			var c := Vector3(0.045 if i & 1 else -0.045, 0.06 if i & 2 else -0.06, 0.01 if i & 4 else -0.01)
+			min_z = minf(min_z, (pad * c).z)
+		check(min_z > 0.28, "%s pad pressed clears the firewall (z %f)" % [k, min_z])
 	car.free()
+
+
+## A box in car space for the driver figure's clearance checks.
+func _box_mi(center: Vector3, size: Vector3, basis := Basis.IDENTITY) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.transform = Transform3D(basis, center)
+	return mi
+
+
+## The cockpit parts the driver must not pierce, as boxes in car space:
+## seat cushion and back first (the brief's seat), then tub floor, firewall,
+## cowl, side walls, steering column, lever stick and knob, pedal pads. The
+## moving ones (lever, pads) follow the model's nodes (call again per pose).
+func _cockpit_boxes(car: CarModel, boxes: Array) -> Array:
+	if boxes.is_empty():
+		boxes.append(["seat", _box_mi(Vector3(0, -0.02, 0.98), Vector3(0.5, 0.16, 0.5))])
+		boxes.append(["seat back", _box_mi(Vector3(0, 0.36, 1.26), Vector3(0.5, 0.66, 0.1), Basis(Vector3.RIGHT, deg_to_rad(-12.0)))])
+		boxes.append(["tub", _box_mi(Vector3(0, -0.14, 0.95), Vector3(1.04, 0.08, 1.5))])
+		boxes.append(["firewall", _box_mi(Vector3(0, 0.14, 0.24), Vector3(1.12, 0.54, 0.08))])
+		boxes.append(["cowl", _box_mi(Vector3(0, 0.43, 0.33), Vector3(1.12, 0.06, 0.2))])
+		boxes.append(["wall left", _box_mi(Vector3(-0.52, 0.12, 0.98), Vector3(0.08, 0.56, 1.46))])
+		boxes.append(["wall right", _box_mi(Vector3(0.52, 0.12, 0.98), Vector3(0.08, 0.56, 1.46))])
+		boxes.append(["column", _box_mi(car.steering_pivot.transform * Vector3(0, 0, -0.175), Vector3(0.04, 0.04, 0.25), car.steering_pivot.transform.basis)])
+		boxes.append(["lever", _box_mi(Vector3.ZERO, Vector3(0.02, CarModel.LEVER_LEN, 0.02))])
+		boxes.append(["knob", _box_mi(Vector3.ZERO, Vector3(0.05, 0.05, 0.05))])
+		for k in ["gas", "brake", "clutch"]:
+			boxes.append(["pad " + k, _box_mi(Vector3.ZERO, Vector3(0.09, 0.12, 0.02))])
+	var lever := car.lever_pivot.transform
+	(boxes[8][1] as MeshInstance3D).transform = lever * Transform3D(Basis.IDENTITY, Vector3(0, CarModel.LEVER_LEN * 0.5, 0))
+	(boxes[9][1] as MeshInstance3D).transform = lever * Transform3D(Basis.IDENTITY, Vector3(0, CarModel.LEVER_LEN, 0))
+	var i := 10
+	for k in ["gas", "brake", "clutch"]:
+		(boxes[i][1] as MeshInstance3D).transform = (car.get_node("Pedal_" + k) as Node3D).transform * Transform3D(Basis.IDENTITY, Vector3(0, CarModel.PEDAL_ARM, 0))
+		i += 1
+	return boxes
+
+
+## First clearance problem of the posed figure ("" if none): two figure boxes
+## overlapping, a box in a cockpit box, or a box nearer than the rim's tube
+## radius (0.016 m) to the rim, or 0.01 m to a spoke.
+func _figure_problem(fig: DriverFigure, car: CarModel, boxes: Array) -> String:
+	var names: Array = fig.parts.keys()
+	for i in names.size():
+		var a: MeshInstance3D = fig.parts[names[i]]
+		for j in range(i + 1, names.size()):
+			if DriverFigure.boxes_overlap(a, fig.parts[names[j]]):
+				return "%s overlaps %s" % [names[i], names[j]]
+		for b in _cockpit_boxes(car, boxes):
+			if DriverFigure.boxes_overlap(a, b[1]):
+				return "%s overlaps %s" % [names[i], b[0]]
+	var wheel := car.steering_pivot.transform * car.steering_rot.transform
+	var pts := PackedVector3Array()
+	for k in 120:
+		var t := TAU * k / 120.0
+		pts.append(wheel * (Vector3(cos(t), sin(t), 0.0) * CarModel.WHEEL_RIM_R))
+	var spoke := PackedVector3Array()
+	for t in [0.0, PI, PI * 1.5]:
+		for k in 12:
+			spoke.append(wheel * (Vector3(cos(t), sin(t), 0.0) * lerpf(0.04, CarModel.WHEEL_RIM_R - 0.012, k / 11.0)))
+	for n in names:
+		var mi: MeshInstance3D = fig.parts[n]
+		if (mi.transform * mi.get_aabb().get_center()).distance_to(CarModel.WHEEL_CENTER) > 0.4:
+			continue
+		for p in pts:
+			if DriverFigure.box_distance(mi, p) < 0.016:
+				return "%s touches the rim" % n
+		for p in spoke:
+			if DriverFigure.box_distance(mi, p) < 0.01:
+				return "%s touches a spoke" % n
+	return ""
+
+
+func test_driver_figure() -> void:
+	var car := CarModel.new().build(Color.RED, false)
+	var fig := DriverFigure.new().setup(car, true)
+	check(fig.get_parent() == car, "the figure lives in the car model")
+	check(fig.parts.has("head") and fig.parts.has("torso") and fig.parts.has("hand_l") and fig.parts.has("foot_r") and fig.parts.has("shin_l"), "parts built")
+	var boxes := []
+	var dt := 1.0 / 60.0
+	var problem := ""
+	var hands_ok := true
+	var feet_ok := true
+	var combos := [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0], [1.0, 1.0, 0.0], [1.0, 1.0, 1.0]]
+	var wd := -450.0
+	var ci := 0
+	# Sweep the wheel both ways in 30 deg steps; each step over a few frames
+	# (re-grips run), pedals changing on the way.
+	for sweep in [[-450.0, 450.0], [450.0, -450.0]]:
+		var step := 30.0 * signf(sweep[1] - sweep[0])
+		var target: float = sweep[0]
+		while problem == "" and absf(target - sweep[1]) > 1.0:
+			target += step
+			var c: Array = combos[ci % combos.size()]
+			ci += 1
+			for f in 10:
+				wd = move_toward(wd, target, 6.0)
+				fig.pose(wd, c[0], c[1], c[2], 1, dt)
+				if problem == "":
+					problem = _figure_problem(fig, car, boxes)
+					if problem != "":
+						problem += " (wheel %.0f, pedals %s)" % [wd, c]
+			for h in [["hand_l", fig.motion.grip_l, fig.motion.off_l], ["hand_r", fig.motion.grip_r, fig.motion.off_r]]:
+				if h[2] == 0.0:
+					var hc: Vector3 = fig.parts[h[0]].transform * fig.parts[h[0]].get_aabb().get_center()
+					if hc.distance_to(car.wheel_rim_point(h[1], wd)) > 0.06:
+						hands_ok = false
+			var feet := [["foot_r", "gas", c[0] if c[0] >= c[1] else 0.0], ["foot_r", "brake", c[1] if c[1] > c[0] else 0.0], ["foot_l", "clutch", c[2]]]
+			for ft in feet:
+				if ft[2] == 1.0:
+					var fc: Vector3 = fig.parts[ft[0]].transform * fig.parts[ft[0]].get_aabb().get_center()
+					if fc.distance_to(car.pedals[ft[1]][1]) > 0.05:
+						feet_ok = false
+	check(problem == "", "no box overlaps another, the cockpit, the rim or a spoke while steering: " + problem)
+	check(hands_ok, "holding hands within 0.06 m of their rim point")
+	check(feet_ok, "feet on their pressed pedal (within 0.05 m)")
+	# Shifts up and down at a few wheel angles, checked every frame.
+	var gear := 1
+	for at in [0.0, 80.0, -170.0, 300.0]:
+		for dir in [1, -1]:
+			gear += dir
+			for f in 30:
+				fig.pose(at, 0.5, 0.0, 1.0 if f < 15 else 0.0, gear, dt)
+				if problem == "":
+					problem = _figure_problem(fig, car, boxes)
+					if problem != "":
+						problem += " (shift at %.0f, phase %.2f)" % [at, fig.motion.shift_phase()]
+	check(problem == "", "no overlaps through gear shifts: " + problem)
+	# Half-pressed clutch (left foot on its way) and the right foot moving across.
+	for c in [[0.0, 0.0, 0.05], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]:
+		for f in 12:
+			fig.pose(0.0, c[0], c[1], c[2], gear, dt)
+			if problem == "":
+				problem = _figure_problem(fig, car, boxes)
+	check(problem == "", "no overlaps while the feet move: " + problem)
+	# Random driving: fast and slow steering, pedal values in between, gear
+	# changes at any moment (re-grips and shifts overlapping).
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var vel := 0.0
+	var ped := [0.0, 0.0, 0.0]
+	wd = 0.0
+	for f in 900:
+		if f % 40 == 0:
+			vel = rng.randf_range(-900.0, 900.0) * (1.0 if rng.randf() < 0.5 else 0.3)
+			ped = [rng.randf() if rng.randf() < 0.5 else float(rng.randi() % 2), rng.randf() if rng.randf() < 0.3 else 0.0, rng.randf() if rng.randf() < 0.3 else float(rng.randi() % 2)]
+		if rng.randf() < 0.02:
+			gear = clampi(gear + (1 if rng.randf() < 0.5 else -1), 0, 6)
+		wd = clampf(wd + vel / 90.0, -450.0, 450.0)
+		fig.pose(wd, ped[0], ped[1], ped[2], gear, 1.0 / 90.0)
+		if problem == "":
+			problem = _figure_problem(fig, car, boxes)
+			if problem != "":
+				problem += " (random frame %d)" % f
+	check(problem == "", "no overlaps while driving at random: " + problem)
+	for b in boxes:
+		b[1].free()
+	car.free()
+	var bare := CarModel.new().build(Color.RED, false)
+	var fig2 := DriverFigure.new().setup(bare, false)
+	check(not fig2.parts.has("head"), "without head: no head part")
+	bare.free()
 
