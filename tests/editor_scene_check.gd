@@ -6,7 +6,7 @@ extends Node3D
 ##     res://tests/editor_scene_check.tscn -- --no-xr [--case=<name>]
 ## Without --case every case runs.
 
-const CASES := ["new_track", "gap_cut", "loaded_gap", "frame_with_road", "edit_flow", "new_track_build", "move_flow", "official_roundtrip"]
+const CASES := ["new_track", "gap_cut", "loaded_gap", "frame_with_road", "edit_flow", "new_track_build", "move_flow", "official_roundtrip", "drag_history", "open_lap_marks"]
 
 var _fails: Array = []
 
@@ -38,6 +38,10 @@ func _ready() -> void:
 				await case_move_flow()
 			"official_roundtrip":
 				await case_official_roundtrip()
+			"drag_history":
+				await case_drag_history()
+			"open_lap_marks":
+				await case_open_lap_marks()
 		if _fails.is_empty():
 			print("OK ", c)
 		else:
@@ -275,7 +279,9 @@ func case_loaded_gap() -> void:
 	if gp != null and gp.mesh != null:
 		var n := (gp.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
 		var want := (head[0] as PackedVector3Array).size() + (tail[0] as PackedVector3Array).size() + 6
-		check(n == want, "head, tail and anchor drawn (%d / %d corners)" % [n, want])
+		for c in m.crossings():      # (and a ring at each crossing of the layout)
+			want += (GapPreview.ring(m, c, m.base, GapPreview.NO_FIT)[0] as PackedVector3Array).size()
+		check(n == want, "head, tail, anchor and crossing rings drawn (%d / %d corners, %d crossings)" % [n, want, m.crossings().size()])
 	await _frames(30)
 	XrManager.save_screenshot("user://screenshots/editor_loaded_gap.png")
 	h.queue_free()
@@ -592,3 +598,112 @@ func case_official_roundtrip() -> void:
 					_fails.append("%s gained key %s" % [id, k])
 	if FileAccess.file_exists(tmp):
 		DirAccess.remove_absolute(tmp)
+
+
+## The whole editor on a closed lap: a click on a height point without
+## moving it adds no undo step and keeps what could be redone; Ctrl+Z in the
+## middle of dragging a point takes the drag back and ends it (the mouse
+## moves on without effect), Ctrl+Y brings it again.
+func case_drag_history() -> void:
+	var m := _example()
+	var te: TrackEditor = await _track_editor(m)
+	var h := te.height_editor()
+	await _settle(h)
+	var i := 1
+	h.select_point(i, true)
+	await _camera_still(h)
+	h.select_point(-1)
+	var sp: Variant = h.view.to_screen(h.point_pos(i))
+	check(_on_screen(te, sp) and h._point_at(sp) == i, "point %d on the screen (%s)" % [i, sp])
+	if not (_on_screen(te, sp) and h._point_at(sp) == i):
+		te.queue_free()
+		return
+	# something to redo
+	check(m.toggle_corner(i), "a kink set")
+	_push_key(KEY_Z, false, true)
+	var hist := m._history.size()
+	check(m._redo_list.size() == 1, "Ctrl+Z: one redo")
+	# a click on the point: selected, no undo step, the redo stays
+	_push_click(sp)
+	check(h.point == i, "the click selects the point (%d)" % h.point)
+	check(m._history.size() == hist and m._redo_list.size() == 1, "no undo step, redo kept (%d / %d)" % [m._history.size(), m._redo_list.size()])
+	_push_key(KEY_Y, false, true)
+	check(m._redo_list.is_empty() and m._history.size() == hist + 1, "Ctrl+Y still redoes the kink")
+	# a drag, Ctrl+Z in the middle
+	var q0: Array = m.points()[i].duplicate()
+	_push_move(sp)
+	_push_button(sp, true)
+	_push_move(sp + Vector2(0, -20))
+	_push_move(sp + Vector2(0, -40))
+	check(m.points()[i] != q0, "dragging moves the point (%s -> %s)" % [q0, m.points()[i]])
+	var moved: Array = m.points()[i].duplicate()
+	_push_key(KEY_Z, false, true)
+	check(h._drag < 0 and not h.dragging(), "Ctrl+Z ends the drag")
+	check(m.points()[i] == q0, "and takes it back (%s)" % [m.points()[i]])
+	_push_move(sp + Vector2(0, -80))
+	_push_button(sp + Vector2(0, -80), false)
+	check(m.points()[i] == q0, "the mouse moving on changes nothing (%s)" % [m.points()[i]])
+	_push_key(KEY_Y, false, true)
+	check(m.points()[i] == moved, "Ctrl+Y: the drag again (%s / %s)" % [m.points()[i], moved])
+	te.queue_free()
+	await _frames(2)
+
+
+## The whole editor on an open lap: the crossings of the layout are marked
+## (rings in the 3D view, circles in the plan), the plan colours the marked
+## pieces and the selected one, Del with nothing marked asks for a piece,
+## the zoom stops where the placing plane is still reached and the VR
+## pointer depth is the placing plane's beside the road.
+func case_open_lap_marks() -> void:
+	# a figure eight, open (crosses itself once)
+	var m := TrackEditorModel.new()
+	m.set_start(Vector2(0, 0))
+	m.place_first(Vector2(0, -200))
+	for p in [TrackEditorModel.curve("L", 90, 55), TrackEditorModel.curve("L", 90, 55), TrackEditorModel.curve("L", 90, 55),
+			TrackEditorModel.straight(220)]:
+		m.place(m.group_for(p))
+	check(m.crossings().size() >= 1, "the layout crosses itself")
+	var te: TrackEditor = await _track_editor(m)
+	var h := te.height_editor()
+	await _settle(h)
+	te._update()
+	var gp := h._open
+	var rings := 0
+	for c in m.crossings():
+		rings += (GapPreview.ring(m, c, h.place_y(), GapPreview.NO_FIT)[0] as PackedVector3Array).size()
+	var parts := 0
+	for g in [m.pieces]:
+		parts += (GapPreview.ribbon(m, m.start, m.start_dir, g, h.place_y(), GapPreview.PLACED)[0] as PackedVector3Array).size()
+	var n := (gp.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() if gp.mesh != null else 0
+	check(rings > 0 and n >= parts + rings, "the crossing rings are drawn in 3D (%d corners, rings %d)" % [n, rings])
+	# the plan: marked pieces red
+	h.mark_range(Vector2i(1, 2))
+	check(te._nav.open_color(1) == HeightEditor3D.PIECE_ON and te._nav.open_color(2) == HeightEditor3D.PIECE_ON
+		and te._nav.open_color(0) == GapPreview.PLACED, "plan: the marked pieces red")
+	h.mark_range(Vector2i(-1, -1))
+	# Del with nothing marked: the lap is open - pieces only
+	_push_key(KEY_DELETE)
+	check(te._status.text == Lang.t("SELECT A PIECE FIRST"), "Del, nothing marked: '%s'" % te._status.text)
+	# zoom out as far as it goes: the plane under the screen centre is reached
+	for k in 60:
+		h.zoom(1.15)
+	h._retarget()
+	await _camera_still(h)
+	check(h._zoom_dist <= HeightEditor3D.OPEN_MAX_DIST, "zoom stops at %.0f m (%.0f)" % [HeightEditor3D.OPEN_MAX_DIST, h._zoom_dist])
+	var centre := get_viewport().get_visible_rect().size * 0.5
+	check(h.view.plane_hit(centre, h.place_y()) != null, "the placing plane is reached under the centre")
+	# VR pointer depth beside the road: on the placing plane
+	h.track_cursor = true
+	var off := centre + Vector2(37, 23)
+	_push_move(off)
+	var hit: Variant = h.view.plane_hit(off, h.place_y())
+	var from: Vector3 = h.view.ray(off)[0]
+	check(hit != null and absf(h.cursor_depth - from.distance_to(hit)) < 0.5,
+		"pointer depth on the placing plane (%.1f / %s)" % [h.cursor_depth, from.distance_to(hit) if hit != null else -1.0])
+	h.track_cursor = false
+	# the plan of the PlanNav: a crossing circle (drawn without errors)
+	te._nav.queue_redraw()
+	await _frames(5)
+	XrManager.save_screenshot("user://screenshots/editor_open_lap_marks.png")
+	te.queue_free()
+	await _frames(2)

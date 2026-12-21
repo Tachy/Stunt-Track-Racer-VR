@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_league_pits_vertical",
 	]
 	for t in tests:
 		_current = t
@@ -2011,6 +2011,18 @@ func test_gap_preview() -> void:
 	for v in vs:
 		far = maxf(far, Vector2(v.x, v.z).distance_to(m.plan_to_path(e[0])))
 	check(far > 39.0 and far < 41.0 + TrackPath.ROAD_WIDTH, "40 m long (%f)" % far)
+	# a crossing mark: a flat ring around the plan point, above the ribbons
+	var c := Vector2(30, -60)
+	var ring := GapPreview.ring(m, c, 6.0, GapPreview.NO_FIT)
+	var rv: PackedVector3Array = ring[0]
+	check(rv.size() > 0 and rv.size() % 3 == 0 and (ring[1] as PackedColorArray).size() == rv.size(), "ring: triangles")
+	var cp := m.plan_to_path(c)
+	ok = true
+	for v in rv:
+		var rd := Vector2(v.x, v.z).distance_to(cp)
+		ok = ok and v.y > 6.0 + GapPreview.LIFT and v.y < 6.0 + GapPreview.LIFT + 0.1 \
+			and rd > GapPreview.RING_RADIUS - GapPreview.RING_WIDTH - 0.01 and rd < GapPreview.RING_RADIUS + 0.01
+	check(ok, "ring: around the crossing, just above the ribbons")
 
 
 func test_editor_plane_hit() -> void:
@@ -2399,6 +2411,113 @@ func test_editor_widen_gap() -> void:
 	var size := m.pieces.size()
 	m.delete(2, 2)
 	check(m.undo() and m.pieces.size() == size, "undo widen")
+
+
+## Widening the gap on the tail side: the tail's profile points and waves
+## inside the removed piece go, the others move back by its length - and
+## land there after the gap is closed again.
+func test_editor_widen_tail_heights() -> void:
+	var m := _editor_oval()
+	m.delete(3, 3)
+	var plen := TrackEditorModel.profile_len(m.tail[0])
+	check(near(plen, 250.0), "the removed piece is the 250 m straight (%f)" % plen)
+	# (through the save format: tail-relative x exactly before / at / after it)
+	var d := m.to_dict("t")
+	d["tail_heights"] = [[100.0, 9.0, false, 0], [250.0, 11.0, false, 0], [270.0, 13.0, false, 0]]
+	d["tail_waves"] = [[120.0, 1, 1.0], [260.0, -1, 1.5]]
+	m = TrackEditorModel.from_dict(d)
+	check(m.delete(m.pieces.size(), m.pieces.size()), "widened on the tail side")
+	var head_n := m.pieces.size()
+	var g := m.closing_group()
+	m.place(g, true)
+	check(m.closed and _closes(m), "closed again")
+	var x_join := m.piece_x(head_n + g.size())
+	var by_h := {}
+	for q in m.heights:
+		by_h[float(q[1])] = float(q[0])
+	check(not by_h.has(9.0), "a point inside the removed piece is gone")
+	check(by_h.has(11.0) and near(by_h[11.0], x_join, 0.01), "a point at its end lands at the join (%s, %f)" % [by_h.get(11.0), x_join])
+	check(by_h.has(13.0) and near(by_h[13.0], x_join + 20.0, 0.01), "a point after it moves back by its length (%s)" % [by_h.get(13.0)])
+	check(m.waves.size() == 1 and near(float(m.waves[0][0]), x_join + 10.0, 0.01) and int(m.waves[0][1]) == -1,
+		"the wave inside is gone, the one after moved back (%s)" % [m.waves])
+
+
+## A drag (point, wave, hold) is one undo step only if it changed something;
+## a press without a change keeps the redo list. A key mid-drag (undo, an
+## edit) takes the drag's change first.
+func test_editor_drag_history() -> void:
+	var m := TrackEditorModel.from_dict(_editor_oval().to_dict("t"))     # no history
+	var i := m.add_point(100.0, 9.0)
+	check(i > 0 and m.undo(), "a point added and undone: one redo")
+	m.begin_drag()
+	m.end_drag()
+	check(not m.undo(), "a press without a change: no undo step")
+	check(m.redo() and m.points()[i][0] == 100.0, "and the redo list is still there")
+	m.begin_drag()
+	m.move_point(i, 110.0, 9.0, false)
+	m.move_point(i, 120.0, 9.0, false)
+	m.end_drag()
+	check(m.undo() and m.points()[i][0] == 100.0, "a drag that moved: one undo step")
+	check(m.undo() and m.points().size() == 2, "then the point added before")
+	check(not m.undo(), "nothing more")
+	# undo in the middle of a drag: the drag so far goes back, it can be redone
+	m.redo()
+	m.begin_drag()
+	m.move_point(i, 130.0, 9.0, false)
+	check(m.undo() and m.points()[i][0] == 100.0, "undo mid-drag takes the drag back")
+	m.end_drag()
+	check(m.redo() and m.points()[i][0] == 130.0, "redo brings it again, no extra step")
+	# another edit in the middle of a drag: the drag is its own step before it
+	m.begin_drag()
+	m.move_point(i, 140.0, 9.0, false)
+	m.add_point(300.0, 5.0)
+	m.end_drag()
+	check(m.undo() and m.points().size() == 3 and m.points()[i][0] == 140.0, "undo: the edit first")
+	check(m.undo() and m.points()[i][0] == 130.0, "then the drag")
+
+
+## RoadMap: the shown road (built for a closed lap) against the model after
+## deleting - which pieces are gone, lap <-> road index, the frame change.
+func test_road_map() -> void:
+	var m := _editor_oval()
+	var built := m.to_dict("t")
+	var n := m.pieces.size()
+	m.delete(3, 3)
+	check(RoadMap.gone(built, m) == PackedInt32Array([3]), "delete(3, 3): piece 3 gone (%s)" % RoadMap.gone(built, m))
+	check(RoadMap.prefix(built, m) == 3 and RoadMap.tail_on_road(built, m), "head 3 on the road, tail on it")
+	var ok := true
+	for k in m.pieces.size() + m.tail.size():
+		var r := RoadMap.road_index(built, m, k)
+		ok = ok and r == (k if k < 3 else k + 1) and RoadMap.lap_index(built, m, r) == k
+	check(ok, "lap <-> road index round trip (head and tail)")
+	check(RoadMap.lap_index(built, m, 3) == -1, "the gone piece has no lap index")
+	# widened on both sides
+	m.delete(2, 2)
+	m.delete(m.pieces.size(), m.pieces.size())
+	check(RoadMap.gone(built, m) == PackedInt32Array([2, 3, 4]), "widened: 2..4 gone (%s)" % RoadMap.gone(built, m))
+	check(RoadMap.road_index(built, m, 2) == 5 and RoadMap.lap_index(built, m, n - 1) == m.pieces.size() + m.tail.size() - 1,
+		"the tail after the widening")
+	# a piece drawn into the gap is not on the road
+	m.place(m.group_for(TrackEditorModel.straight(20)))
+	check(RoadMap.road_index(built, m, 2) == -1 and RoadMap.road_index(built, m, 3) == 5, "a new piece: not on the road")
+	# reframe: identity, and a frame turned by 90 deg and moved
+	var key := Vector3(10, 20, 0.3)
+	check(RoadMap.reframe(key, key) == Transform3D.IDENTITY, "the same frame: identity")
+	var a := TrackEditorModel.new()
+	a.set_start(Vector2.ZERO)
+	a.place_first(Vector2(0, -100))
+	var b := TrackEditorModel.new()
+	b.set_start(Vector2(10, 20))
+	b.place_first(Vector2(110, 20))
+	check(near(b.frame_key().z, PI * 0.5), "b turned by 90 deg")
+	var t := RoadMap.reframe(a.frame_key(), b.frame_key())
+	ok = true
+	for w in [Vector2(30, -40), Vector2(-5, 7), Vector2(200, 0)]:
+		var pa := a.plan_to_path(w)
+		var pb := b.plan_to_path(w)
+		ok = ok and (t * Vector3(pa.x, 7.0, pa.y)).is_equal_approx(Vector3(pb.x, 7.0, pb.y))
+	check(ok, "a plan point keeps its place across the frames")
+	check((t * Vector3(1, 0, 0) - t * Vector3.ZERO).is_equal_approx(Vector3(0, 0, -1)), "90 deg: +x turns to -z")
 
 
 func _editor_oval() -> TrackEditorModel:
