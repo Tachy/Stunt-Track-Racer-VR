@@ -147,13 +147,7 @@ func compute(dt: float, other: CarTracker, traffic: Array[CarTracker] = [], has_
 	# pure pursuit cuts corners: pull back towards the chosen lane, and damp
 	# the drift across the road
 	var lat_now := tracker.lateral()
-	# sideways drift from the velocity (not from differencing lateral(), which
-	# jumps whenever the nearest sample changes, e.g. in the shifted loops),
-	# minus the sideways run of the path itself
-	var rf := path.right_flat[tracker.idx]
-	var pf := path.forward[tracker.idx]
-	var vel := car.linear_velocity
-	var lat_rate := vel.dot(rf) - vel.dot(pf) * pf.dot(rf)
+	var lat_rate := side_drift(path, s, car.linear_velocity)
 	wheel_angle += LANE_GAIN * (lat - lat_now) - LANE_DAMP * lat_rate
 	var steer := clampf(wheel_angle / deg_to_rad(car.tuning.max_steer_deg), -1.0, 1.0)
 
@@ -169,6 +163,17 @@ func compute(dt: float, other: CarTracker, traffic: Array[CarTracker] = [], has_
 	var brk := clampf((-err - 1.0) * 0.25, 0.0, 1.0)
 	return {"steer": steer, "throttle": throttle, "brake": brk,
 		"boost": (run_up_boost or hurry or plan.free_boost(tracker.idx, v, err, car.boost_units, laps_left)) and car.boost_units > 0, "direct": true}
+
+
+## Sideways drift (m/s, + = right) of a car at s: from its velocity (not from
+## differencing lateral(), which jumps whenever the nearest sample changes,
+## e.g. in the shifted loops), minus the sideways run of the path itself.
+## The path's direction between the samples: the nearest sample's would jump
+## every metre of a curve and shake the steering wheel.
+static func side_drift(p: TrackPath, at: float, vel: Vector3) -> float:
+	var rf := p.dir_at_s(p.right_flat, at)
+	var pf := p.dir_at_s(p.forward, at)
+	return vel.dot(rf) - vel.dot(pf) * pf.dot(rf)
 
 
 ## Whether the foot of a steep ramp comes next: too fast into it and the nose
