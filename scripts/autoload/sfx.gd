@@ -11,6 +11,9 @@ const VEHICLE_BUS := "Vehicles"
 const VEHICLE_SOUNDS := ["thump", "bump", "crash", "scrape", "wreck"]
 ## Reverb wet level at full tunnel echo.
 const TUNNEL_WET := 0.5
+## Time for the audio thread to let go of stopped sounds: several of its
+## blocks (about 23 ms each without a sound card, shorter with one).
+const SILENCE_MS := 100
 
 var _streams := {}
 var _players: Array[AudioStreamPlayer] = []
@@ -66,11 +69,19 @@ func _notification(what: int) -> void:
 ## Stops every sound before the game quits: at quit Godot frees the players
 ## while the audio thread may still be mixing their generator streams
 ## (engine, tyres, wind, crane) - quitting mid-race crashed about one time
-## in eight. Stopped a frame before, nothing is left to mix.
+## in four. The players only mark their streams as stopped, the audio thread
+## lets go of them with its next blocks: it gets the time for that here.
 func silence() -> void:
 	var root := get_tree().root
 	for p in root.find_children("*", "AudioStreamPlayer", true, false) + root.find_children("*", "AudioStreamPlayer3D", true, false):
 		p.stop()
+	OS.delay_msec(SILENCE_MS)
+
+
+## The way to quit the game from anywhere.
+func quit(exit_code := 0) -> void:
+	silence()
+	get_tree().quit(exit_code)
 
 
 # --- tunnel echo ---------------------------------------------------------------------

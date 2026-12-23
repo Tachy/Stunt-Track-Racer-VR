@@ -274,7 +274,7 @@ func _screen_main(sc: PixelScreen) -> void:
 		{"label": Lang.t("CALIBRATE WHEEL"), "do": func(): open("calibrate")},
 		{"label": Lang.t("SETTINGS"), "do": func(): open("settings")},
 		{"label": Lang.t("CREDITS"), "do": func(): open("credits")},
-		{"label": Lang.t("QUIT"), "do": func(): get_tree().quit()},
+		{"label": Lang.t("QUIT"), "do": func(): Sfx.quit()},
 	]
 	if XrManager.xr_active:
 		items = items.filter(func(it): return not it.get("desktop", false))
@@ -456,8 +456,8 @@ func _screen_update(sc: PixelScreen) -> void:
 	items = [
 		{"label": Lang.t("OPEN THE DOWNLOAD PAGE AND QUIT"), "do": func():
 			OS.shell_open(UpdateCheck.URL)
-			get_tree().quit()},
-		{"label": Lang.t("QUIT"), "do": func(): get_tree().quit()},
+			Sfx.quit()},
+		{"label": Lang.t("QUIT"), "do": func(): Sfx.quit()},
 	]
 
 
@@ -1224,7 +1224,7 @@ func _on_back() -> void:
 		"board_ask":
 			open(_board_next)
 		"update":
-			get_tree().quit()
+			Sfx.quit()
 		"online_setup":
 			open("online")
 		"online":
