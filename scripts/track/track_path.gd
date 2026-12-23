@@ -999,6 +999,16 @@ func center_at_s(s: float) -> Vector3:
 	return center[i].lerp(center[j], t)
 
 
+## A per-sample direction (forward, right_flat ...) at s, turning evenly from
+## sample to sample.
+func dir_at_s(dirs: PackedVector3Array, s: float) -> Vector3:
+	var i := index_at_s(s)
+	var j := (i + 1) % n
+	var s1 := s_arr[j] if j > 0 else total_length
+	var t := clampf((wrap_s(s) - s_arr[i]) / maxf(s1 - s_arr[i], 1e-4), 0.0, 1.0)
+	return dirs[i].lerp(dirs[j], t).normalized()
+
+
 func frame_at_s(s: float) -> Transform3D:
 	var i := index_at_s(s)
 	var b := Basis(right[i], up[i], -forward[i]).orthonormalized()

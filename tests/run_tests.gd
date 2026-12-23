@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_grip_range", "test_driver_grip_hysteresis", "test_driver_shift_after_flick", "test_driver_grip_fuzz", "test_driver_lever", "test_driver_feet", "test_cockpit_parts", "test_closed_footwell", "test_driver_figure", "test_driver_figure_grip_range", "test_driver_wrist_line", "test_driver_in_model", "test_driver_clear_of_dashboard", "test_ghost_driver_hidden",
+		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_ai_side_drift", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_grip_range", "test_driver_grip_hysteresis", "test_driver_shift_after_flick", "test_driver_grip_fuzz", "test_driver_lever", "test_driver_feet", "test_cockpit_parts", "test_closed_footwell", "test_driver_figure", "test_driver_figure_grip_range", "test_driver_wrist_line", "test_driver_in_model", "test_driver_clear_of_dashboard", "test_ghost_driver_hidden",
 	]
 	for t in tests:
 		_current = t
@@ -461,6 +461,30 @@ func test_ai_profile() -> void:
 
 ## The computer drivers' boost: the jumps of all laps come first, what is left
 ## goes to the start, to each lap alike and there to the best places.
+## A car that follows a curve exactly does not drift: no saw-tooth from sample
+## to sample (it made the computer drivers' steering wheels shake).
+func test_ai_side_drift() -> void:
+	const V := 25.0
+	const SPAN := 20
+	var path := TrackPath.new(TrackLibrary.get_def("big_dipper"))
+	var curves := 0
+	var worst := 0.0
+	for i in range(0, path.n - SPAN - 1, SPAN):
+		var a := path.forward[i]
+		var b := path.forward[i + SPAN]
+		var mid := path.forward[i + SPAN / 2]
+		# a steady flat curve: its direction turns evenly
+		if path.loop_mask[i] == 1 or a.angle_to(b) < 0.2 or a.slerp(b, 0.5).angle_to(mid) > 0.002 or absf(a.y) > 0.01 or absf(b.y) > 0.01:
+			continue
+		curves += 1
+		for k in SPAN * 5:
+			var t := float(k) / (SPAN * 5)
+			var s := lerpf(path.s_arr[i], path.s_arr[i + SPAN], t)
+			worst = maxf(worst, absf(AiDriver.side_drift(path, s, a.slerp(b, t) * V)))
+	check(curves > 3, "steady curves found (%d)" % curves)
+	check(worst < 0.06, "no drift on the line of a curve (%.3f m/s)" % worst)
+
+
 func test_boost_plan() -> void:
 	for id in TrackLibrary.ORDER:
 		var def := TrackLibrary.get_def(id)
