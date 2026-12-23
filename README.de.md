@@ -2,7 +2,9 @@
 
 ### [👉 Download Latest Windows Build](https://github.com/Tachy/Stunt-Track-Racer-VR/releases/latest)
 
-![Stunt Track Racer VR - Cockpit, Menü, Kran, Tunnel und Strecken-Editor](docs/images/stunt_track_racer_vr_800.gif)
+![Stunt Track Racer VR - Rennen im Feld, Kranstart, Looping, Tunnel und Strecken-Editor](docs/images/stunt_track_racer_vr_800.gif)
+
+[▶ Video ansehen (36 s, mit Ton)](https://vimeo.com/1257669938)
 
 [English](README.md) · **Deutsch**
 
