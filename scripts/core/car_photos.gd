@@ -43,4 +43,4 @@ func _ready() -> void:
 		var path := "user://screenshots/car_%s.png" % s[0]
 		get_viewport().get_texture().get_image().save_png(path)
 		print("[Photo] ", ProjectSettings.globalize_path(path))
-	get_tree().quit()
+	Sfx.quit()

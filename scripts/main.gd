@@ -168,7 +168,7 @@ func _start_online() -> void:
 		Net.welcomed.connect(func(): Net.join(NetCodec.JOIN_QUICK, "", track, not _args.has("no-pitch-assist")), CONNECT_ONE_SHOT)
 	if not Net.connect_to(_args["online"], nm, Settings.player_color):
 		push_error("[Main] cannot connect to %s" % _args["online"])
-		get_tree().quit(1)
+		Sfx.quit(1)
 
 
 func _report_and_quit() -> void:
@@ -181,8 +181,7 @@ func _report_and_quit() -> void:
 		for rv in r.rivals if not r.opp else []:
 			print("[Main]   %s: %s laps=%d progress=%.0f crack=%.2f best=%s" % [rv.shown_name(), rv.state, rv.tracker.laps_done(), rv.tracker.progress, rv.car.damage.crack, Dashboard.fmt_time(rv.tracker.best_lap)])
 		print("[Main] wheel check: rolled on radius %.1f m vs driven on ground %.1f m (%.2f %%)" % [r.car.rolled_distance, r._ground_dist, 100.0 * (r.car.rolled_distance - r._ground_dist) / maxf(r._ground_dist, 1.0)])
-	Sfx.silence()
-	get_tree().quit()
+	Sfx.quit()
 
 
 ## Slowest average speed (m/s) of a medal run.
@@ -193,7 +192,7 @@ func _end_medal_run(best: float) -> void:
 	var r: Race = current
 	LapRecords.save_gold(r.def, maxf(best, 0.0))
 	print("[Medal] %s %.3f" % [_args["medal-run"], maxf(best, 0.0)])
-	get_tree().quit()
+	Sfx.quit()
 
 
 func _swap(node: Node) -> void:
