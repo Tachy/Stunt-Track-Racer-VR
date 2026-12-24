@@ -48,7 +48,7 @@ Hat der Hoster eine eigene Firewall im Kundenmenü (Hetzner, AWS, Oracle …), d
 ```bash
 systemctl status stunt-racer
 sudo ss -ulpn | grep 27015          # lauscht er auf dem Port?
-journalctl -u stunt-racer -f        # Live-Log: hello "JOHAN" from …, Rennen, Ergebnis
+journalctl -u stunt-racer -f        # Live-Log: hello "NAME" from …, Beitritte zu Räumen, Rennen, Ergebnis
 ```
 
 ## 6. Im Spiel verbinden

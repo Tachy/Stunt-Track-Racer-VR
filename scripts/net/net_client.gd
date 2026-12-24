@@ -7,6 +7,7 @@ signal welcomed
 signal room_changed                       # room
 signal room_closed                        # the host gave up, or we were too slow
 signal lobby_changed                      # players_online / offers
+signal players_changed                    # players
 signal matched(info: Dictionary)          # {slot, host, track, pitch_assist, cars}
                                           # (a shared track: track = TrackLibrary.SHARED_ID)
 signal start_at(server_s: float)          # drop time on the server clock
@@ -39,6 +40,10 @@ var states_received := 0
 ## [{id, name, color, track, players, size, fill}], oldest first.
 var players_online := 0
 var offers: Array = []
+## PLAYERS (while list_players is on): the others online, the first 20
+## [{name, color, doing, track, offer}] of players_count.
+var players: Array = []
+var players_count := 0
 
 var board: Leaderboard
 
@@ -56,6 +61,8 @@ var _last_rx := 0
 var _clock: Array = []    # [{rtt, offset}] newest last
 var _offset_ms := 0.0     # server_ms - local ms
 var _watching := false
+var _listing := false
+var _doing := [NetCodec.Doing.UNKNOWN, ""]     # what we are doing, track
 var _lookup := IP.RESOLVER_INVALID_ID     # host name being looked up
 var _lookup_port := 0
 var _wants_room := false  # else a ROOM or MATCH is from one we have left
@@ -116,8 +123,11 @@ func _open(ip: String, port: int) -> bool:
 	status = "connecting"
 	_hello_t = HELLO_RESEND
 	_last_rx = local_ms()
+	_event(NetCodec.EV_DOING, NetCodec.ev_doing(_doing[0], _doing[1]))
 	if _watching:
 		_event(NetCodec.EV_WATCH, NetCodec.ev_watch(true))
+	if _listing:
+		_event(NetCodec.EV_ASK_PLAYERS, NetCodec.ev_watch(true))
 	print("[Net] connecting to %s:%d as %s" % [ip, port, _player_name])
 	return true
 
@@ -159,6 +169,8 @@ func disconnect_from() -> void:
 	_clock.clear()
 	players_online = 0
 	offers = []
+	players = []
+	players_count = 0
 	_reset_race()
 
 
@@ -193,6 +205,32 @@ func watch(on: bool) -> void:
 		players_online = 0
 		offers = []
 	_event(NetCodec.EV_WATCH, NetCodec.ev_watch(on))
+
+
+## Players online without us (known while watching).
+func others_online() -> int:
+	return maxi(players_online - 1, 0)
+
+
+## Receive the list of who is online (kept across reconnects).
+func list_players(on: bool) -> void:
+	if on == _listing:
+		return
+	_listing = on
+	players = []
+	players_count = 0
+	_event(NetCodec.EV_ASK_PLAYERS, NetCodec.ev_watch(on))
+
+
+## Tells the server what the player is doing (NetCodec.Doing), for the list
+## of who is online. Of an own track only that it is one, not its name.
+func set_doing(doing: int, track := "") -> void:
+	if TrackLibrary.is_custom(track):
+		track = TrackLibrary.CUSTOM_PREFIX
+	if _doing == [doing, track]:
+		return
+	_doing = [doing, track]
+	_event(NetCodec.EV_DOING, NetCodec.ev_doing(doing, track))
 
 
 ## Puts an open race on the track into the LOBBY list (replaces one of our own).
@@ -445,6 +483,10 @@ func _handle_event(e: Dictionary) -> void:
 			players_online = e["online"]
 			offers = e["offers"]
 			lobby_changed.emit()
+		NetCodec.EV_PLAYERS:
+			players = e["players"]
+			players_count = e["online"]
+			players_changed.emit()
 		NetCodec.EV_START:
 			start_at.emit(e["drop_ms"] / 1000.0)
 		NetCodec.EV_OPP:

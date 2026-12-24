@@ -35,13 +35,16 @@ var _bind := {}                 # assigning paddles / clutch: {step, queue, hold
 var _time := 0.0
 # online screen: the open races of the others (a window of OFFER_ROWS rows),
 # then our own offer
-const OFFER_ROWS := 4
+const OFFER_ROWS := 3
+const INFO_X := 430.0
+const PLAYER_ROWS := 9        # players screen: the same with who is online
 var _online_track := 0
 var _online_msg := ""
 static var _board_asked := false    # the question about the leaderboards, this start
 var _board_next := "main"
 var _delete_sure := false        # DELETE MY LAPS was pressed once
 var _offer_top := 0              # first open race shown
+var _player_top := 0             # first player shown
 # text entry ("edit" screen): {title, value, chars, max, done: Callable}
 var _edit := {}
 const NAME_CHARS := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -_"
@@ -92,6 +95,7 @@ func _ready() -> void:
 	InputManager.device_changed.connect(_refresh)
 	Net.welcomed.connect(_on_net_change)
 	Net.lobby_changed.connect(_on_net_change)
+	Net.players_changed.connect(_on_net_change)
 	Net.matched.connect(_on_net_matched)
 	Net.board.list_changed.connect(_on_net_change)
 	Net.board.drive_loaded.connect(_on_board_drive)
@@ -112,6 +116,8 @@ func _exit_tree() -> void:
 	InputManager.device_changed.disconnect(_refresh)
 	Net.welcomed.disconnect(_on_net_change)
 	Net.lobby_changed.disconnect(_on_net_change)
+	Net.players_changed.disconnect(_on_net_change)
+	Net.list_players(false)
 	Net.matched.disconnect(_on_net_matched)
 	Net.board.list_changed.disconnect(_on_net_change)
 	Net.board.drive_loaded.disconnect(_on_board_drive)
@@ -133,7 +139,7 @@ func _process(delta: float) -> void:
 		_refresh()
 	elif screen_name == "gears" and Engine.get_process_frames() % 3 == 0:
 		_refresh()   # clutch travel
-	elif screen_name in ["online", "online_setup", "edit", "practice"] and Engine.get_process_frames() % 30 == 0:
+	elif screen_name in ["main", "online", "players", "online_setup", "edit", "practice"] and Engine.get_process_frames() % 30 == 0:
 		_refresh()   # connection state, ping
 
 
@@ -145,6 +151,10 @@ func open(s: String) -> void:
 	if UpdateCheck.needed != "":
 		s = "update"         # nothing else any more
 		Net.leave()
+	# the first start: which name do the others see?
+	elif s == "main" and not Settings.name_asked:
+		_edit = {"title": Lang.t("WHAT IS YOUR NAME?"), "value": "", "chars": NAME_CHARS, "max": 16, "done": _set_name, "back": "main", "first": true}
+		s = "edit"
 	# before the first best lap goes online the player is asked, once a start
 	elif s in ["main", "practice"] and Settings.leaderboard == Settings.Board.ASK and not _board_asked and Leaderboard.has_laps():
 		_board_asked = true
@@ -166,6 +176,11 @@ func open(s: String) -> void:
 		_online_msg = ""
 		_online_connect()
 		Net.board.ask_list(_practice_ids()[_practice_track])
+	Net.list_players(s == "players")
+	if s == "players":
+		_player_top = 0
+		_online_connect()
+		Net.watch(true)
 	if s == "online":
 		_online_msg = ""
 		_online_connect()
@@ -198,6 +213,8 @@ func _refresh() -> void:
 			_screen_result(sc)
 		"online":
 			_screen_online(sc)
+		"players":
+			_screen_players(sc)
 		"online_setup":
 			_screen_online_setup(sc)
 		"board":
@@ -252,6 +269,10 @@ func _draw_items(sc: PixelScreen) -> void:
 			sc.rect(Rect2(68, y0 + i * 50 + 4, 16, 20), it["color"])
 		var label := ("> " if active else "  ") + str(it["label"])
 		var scale := minf(4.0, (PX.x - 160) / maxf(PixelFont.text_width(label, 1.0), 1.0))
+		if it.has("info"):       # a second column
+			scale = 3.0
+			var info_scale := minf(2.6, (PX.x - 80 - INFO_X) / maxf(PixelFont.text_width(it["info"], 1.0), 1.0))
+			sc.text(INFO_X, y0 + i * 50 + (4.0 - info_scale) * 3.5, it["info"], it.get("text_color", col), info_scale)
 		sc.text(90, y0 + i * 50 + (4.0 - scale) * 3.5, label, it.get("text_color", col), scale)
 
 
@@ -266,9 +287,11 @@ func _screen_main(sc: PixelScreen) -> void:
 	else:
 		sc.text_centered(220, Lang.t("DESKTOP MODE"), Palette.YELLOW, 3.0)
 	sc.text_right(PX.x - 16, 14, "V" + GameVersion.VERSION, Palette.LIGHT_BLUE, 2.0)     # top right: the help line is at the bottom
+	if Net.others_online() > 0:
+		sc.text_centered(256, PlayerName.others_text(Net.others_online()), Palette.LIGHT_BLUE if Net.offers.is_empty() else Palette.YELLOW, 3.0)
 	items = [
 		{"label": Lang.t("LEAGUE"), "do": func(): open("league")},
-		{"label": Lang.t("PRACTICE"), "do": func(): open("practice")},
+		{"label": Lang.t("SINGLEPLAYER"), "do": func(): open("practice")},
 		{"label": Lang.t("MULTIPLAYER"), "do": func(): open("online")},
 		{"label": Lang.t("TRACK EDITOR"), "do": func(): open_editor.emit()},
 		{"label": Lang.t("CALIBRATE WHEEL"), "do": func(): open("calibrate")},
@@ -360,7 +383,7 @@ func _screen_league(sc: PixelScreen) -> void:
 
 
 func _screen_practice(sc: PixelScreen) -> void:
-	sc.text_centered(90, Lang.t("PRACTICE"), Palette.LIGHT_BLUE, 4.0)
+	sc.text_centered(90, Lang.t("SINGLEPLAYER"), Palette.LIGHT_BLUE, 4.0)
 	var id: String = _practice_ids()[_practice_track]
 	sc.text_centered(160, "DIVISION %d" % TrackLibrary.division_of(id), Palette.WHITE, 3.0)
 	_best_lines(sc, id)
@@ -470,7 +493,7 @@ func _screen_board_ask(sc: PixelScreen) -> void:
 		sc.text_centered(y, t, Palette.WHITE, 3.0)
 		y += 40.0
 	items = [
-		{"label": Lang.t("NAME: %s") % Settings.player_name, "do": _act_edit_name.bind("board_ask")},
+		{"label": Lang.t("NAME: %s") % Settings.shown_name(), "do": _act_edit_name.bind("board_ask")},
 		{"label": Lang.t("YES, SHOW THEM"), "do": _act_board_answer.bind(Settings.Board.ON)},
 		{"label": Lang.t("NO"), "do": _act_board_answer.bind(Settings.Board.OFF)},
 	]
@@ -630,8 +653,6 @@ func _screen_online(sc: PixelScreen) -> void:
 	sc.text_centered(90, Lang.t("MULTIPLAYER"), Palette.LIGHT_BLUE, 4.0)
 	_online_status(sc)
 	var id: String = _online_ids()[_online_track]
-	if Net.is_online():
-		sc.text_centered(185, Lang.t("%d PLAYERS ONLINE") % Net.players_online, Palette.LIGHT_BLUE, 2.6)
 	if _online_msg != "":
 		sc.text_centered(220, _online_msg, Palette.RED, 2.6)
 	if not Net.room.is_empty():
@@ -658,6 +679,7 @@ func _screen_online(sc: PixelScreen) -> void:
 	if Settings.online_cars > 2:
 		items.append({"label": Lang.t("FREE PLACES: ") + (Lang.t("COMPUTER DRIVERS") if Settings.online_fill else Lang.t("EMPTY")), "side": _side_online_fill})
 	items.append({"label": Lang.t("OFFER A RACE"), "do": _act_offer})
+	items.append({"label": Lang.t("WHO IS ONLINE (%d)") % Net.others_online(), "do": func(): open("players")})
 	items.append({"label": Lang.t("SETTINGS"), "do": func(): open("online_setup")})
 	items.append({"label": Lang.t("BACK"), "do": _act_online_back})
 	# heading of the list, right above the items
@@ -670,6 +692,58 @@ func _screen_online(sc: PixelScreen) -> void:
 		if offers.size() > OFFER_ROWS:
 			head += "  %d-%d / %d" % [_offer_top + 1, mini(offers.size(), _offer_top + OFFER_ROWS), offers.size()]
 		sc.text(90, y0 - 44, head, Palette.LIGHT_BLUE, 2.6)
+
+
+## Who is online and what they are doing. OK on an open race joins it.
+func _screen_players(sc: PixelScreen) -> void:
+	sc.text_centered(90, Lang.t("WHO IS ONLINE"), Palette.LIGHT_BLUE, 4.0)
+	_online_status(sc)
+	sc.text_centered(185, Lang.t("YOU: %s") % Settings.shown_name(), Palette.WHITE, 2.6)
+	var list := Net.players
+	_player_top = clampi(_player_top, 0, maxi(list.size() - PLAYER_ROWS, 0))
+	for k in range(_player_top, mini(list.size(), _player_top + PLAYER_ROWS)):
+		var p: Dictionary = list[k]
+		var who := str(p["name"]).left(16) if p["name"] != "" else Lang.t("ANONYMOUS")
+		var row := {"label": who, "info": doing_text(p["doing"], p["track"]), "color": p["color"], "do": _act_player.bind(p)}
+		if p["offer"] != 0:
+			row["text_color"] = Palette.YELLOW
+		items.append(row)
+	items.append({"label": Lang.t("BACK"), "do": func(): open("online")})
+	if Net.is_online() and list.is_empty():
+		sc.text_centered(400, Lang.t("NOBODY ELSE IS ONLINE"), Palette.ROAD_DARK, 3.0)
+	elif Net.players_count > PLAYER_ROWS:
+		sc.text_centered(215, "%d-%d / %d" % [_player_top + 1, mini(list.size(), _player_top + PLAYER_ROWS), Net.players_count], Palette.LIGHT_BLUE, 2.6)
+
+
+static func doing_text(doing: int, track: String) -> String:
+	var where := ""
+	if track != "":
+		where = ": " + (Lang.t("OWN TRACK") if TrackLibrary.is_custom(track) else offer_track_name(track))
+	match doing:
+		NetCodec.Doing.MENU:
+			return Lang.t("IN THE MENU")
+		NetCodec.Doing.SINGLEPLAYER:
+			return Lang.t("SINGLEPLAYER") + where
+		NetCodec.Doing.LEAGUE:
+			return Lang.t("LEAGUE") + where
+		NetCodec.Doing.EDITOR:
+			return Lang.t("TRACK EDITOR")
+		NetCodec.Doing.OFFER:
+			return Lang.t("OFFERS A RACE") + where
+		NetCodec.Doing.WAITING:
+			return Lang.t("WAITS FOR A RACE") + where
+		NetCodec.Doing.RACE:
+			return Lang.t("ONLINE RACE") + where
+	return ""
+
+
+## The open race of p: into its room, on the online screen.
+func _act_player(p: Dictionary) -> void:
+	for o in Net.offers:
+		if p["offer"] != 0 and o["id"] == p["offer"]:
+			open("online")
+			_act_take(o)
+			return
 
 
 ## The room we wait in: who is there; its host starts the race (one of two
@@ -727,7 +801,7 @@ func _screen_online_setup(sc: PixelScreen) -> void:
 		sc.text_centered(190, _online_msg, Palette.YELLOW, 3.0)
 	var server := Settings.server_address if Settings.server_address != "" else "-"
 	items = [
-		{"label": Lang.t("NAME: %s") % Settings.player_name, "do": _act_edit_name},
+		{"label": Lang.t("NAME: %s") % Settings.shown_name(), "do": _act_edit_name},
 		{"label": Lang.t("CAR COLOUR: ") + _color_name(), "side": _side_color},
 		{"label": Lang.t("SERVER: %s") % server, "do": _act_edit_server},
 		{"label": Lang.t("ONLINE NOTICES: ") + (Lang.t("ON") if Settings.online_notices else Lang.t("OFF")), "side": _side_notices},
@@ -737,9 +811,15 @@ func _screen_online_setup(sc: PixelScreen) -> void:
 	]
 
 
-## Wheel / arrows on the online screen: past the last (first) visible open
-## race the list scrolls instead of the cursor moving on.
+## Wheel / arrows on the online and the players screen: past the last (first)
+## visible line the list scrolls instead of the cursor moving on.
 func _online_scroll(dir: int) -> bool:
+	if screen_name == "players":
+		var rows := mini(Net.players.size() - _player_top, PLAYER_ROWS)
+		if dir > 0 and sel == rows - 1 and _player_top + rows < Net.players.size() or dir < 0 and sel == 0 and _player_top > 0:
+			_player_top += dir
+			return true
+		return false
 	if not Net.room.is_empty():
 		return false
 	var shown := mini(Net.offers.size() - _offer_top, OFFER_ROWS)
@@ -1153,7 +1233,7 @@ func _held(cond: bool, dt: float) -> bool:
 func _on_nav(dir: int) -> void:
 	if items.is_empty():
 		return
-	if not (screen_name == "online" and _online_scroll(dir)):
+	if not (screen_name in ["online", "players"] and _online_scroll(dir)):
 		sel = wrapi(sel + dir, 0, items.size())
 	Sfx.play("beep", -16.0, 1.5)
 	_refresh()
@@ -1218,14 +1298,14 @@ func _on_back() -> void:
 		"result":
 			_on_accept()
 		"edit":
-			open(_edit["back"])
+			_act_edit_cancel()
 		"board":
 			_act_board_back()
 		"board_ask":
 			open(_board_next)
 		"update":
 			Sfx.quit()
-		"online_setup":
+		"online_setup", "players":
 			open("online")
 		"online":
 			if not Net.room.is_empty():
@@ -1255,7 +1335,7 @@ func _practice_ids() -> Array:
 func _online_connect() -> void:
 	if Net.status != "offline" or Settings.server_address == "":
 		return
-	if not Net.connect_to(Settings.server_address, Settings.player_name, Settings.player_color):
+	if not Net.connect_to(Settings.server_address, Settings.shown_name(), Settings.player_color):
 		_online_msg = Lang.t("SERVER NOT FOUND")
 
 
@@ -1297,8 +1377,13 @@ func _act_online_back() -> void:
 
 
 func _act_edit_name(back := "online_setup") -> void:
-	_open_edit(Lang.t("YOUR NAME"), Settings.player_name, NAME_CHARS, 16, func(v: String):
-		Settings.player_name = v.strip_edges().to_upper() if v.strip_edges() != "" else Settings.player_name, back)
+	_open_edit(Lang.t("YOUR NAME"), Settings.player_name, NAME_CHARS, 16, _set_name, back)
+
+
+## Empty: anonymous.
+func _set_name(v: String) -> void:
+	Settings.player_name = v.strip_edges().to_upper()
+	Settings.name_asked = true
 
 
 func _act_edit_server() -> void:
@@ -1323,8 +1408,21 @@ func _screen_edit(sc: PixelScreen) -> void:
 		{"label": Lang.t("LETTER: ") + (v.right(1) if v != "" else "-"), "side": _side_edit_char, "do": _act_edit_add},
 		{"label": Lang.t("DELETE LETTER"), "do": _act_edit_delete},
 		{"label": Lang.t("OK"), "do": _act_edit_ok},
-		{"label": Lang.t("CANCEL"), "do": func(): open(_edit["back"])},
+		{"label": Lang.t("CANCEL"), "do": _act_edit_cancel},
 	]
+	if _edit.has("first"):
+		sc.text_centered(320, Lang.t("THE OTHER PLAYERS SEE IT WHEN YOU ARE ONLINE."), Palette.WHITE, 2.6)
+		sc.text_centered(350, Lang.t("YOU CAN CHANGE IT: MULTIPLAYER - SETTINGS."), Palette.WHITE, 2.6)
+		items[3]["label"] = Lang.t("STAY ANONYMOUS (%s)") % PlayerName.shown("", Settings.guest_number)
+
+
+## At the first start: no name, and not asked again.
+func _act_edit_cancel() -> void:
+	if _edit.has("first"):
+		_edit["value"] = ""
+		_act_edit_ok()
+	else:
+		open(_edit["back"])
 
 
 func _side_edit_char(d: int) -> void:
@@ -1432,7 +1530,7 @@ static func offer_track_name(id: String) -> String:
 
 
 func _on_net_change() -> void:
-	if screen_name in ["online", "online_setup", "board"]:
+	if screen_name in ["main", "online", "players", "online_setup", "board"]:
 		_refresh()
 
 
@@ -1461,7 +1559,7 @@ func _on_net_failed(code: int) -> void:
 
 func _on_net_lost(reason: String) -> void:
 	_online_msg = Lang.t("SERVER NOT FOUND") if reason == "unresolved" else Lang.t("CONNECTION LOST")
-	if screen_name in ["online", "board"]:
+	if screen_name in ["online", "players", "board"]:
 		_refresh()
 
 

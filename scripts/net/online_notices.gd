@@ -52,7 +52,7 @@ func _ready() -> void:
 
 func _in_online_menu() -> bool:
 	var m := _main.get("current") as Menu
-	return m != null and m.screen_name in ["online", "online_setup", "edit", "board"]
+	return m != null and m.screen_name in ["online", "players", "online_setup", "edit", "board"]
 
 
 func _in_online_race() -> bool:
@@ -75,7 +75,7 @@ func _process(delta: float) -> void:
 	if Net.status == "offline":
 		if _retry_in <= 0.0 and not _in_online_menu() and Settings.server_address != _bad_server:
 			_retry_in = RETRY
-			Net.connect_to(Settings.server_address, Settings.player_name, Settings.player_color)
+			Net.connect_to(Settings.server_address, Settings.shown_name(), Settings.player_color)
 	elif not Net.is_watching():
 		Net.watch(true)
 	if _show_left <= 0.0:
@@ -98,7 +98,7 @@ func _on_failed(code: int) -> void:
 
 func _show(n: Dictionary) -> void:
 	var head := Lang.t("A PLAYER CAME ONLINE")
-	var line := Lang.t("%d PLAYERS ONLINE") % int(n.get("count", 0))
+	var line := PlayerName.others_text(int(n.get("count", 0)) - 1)     # without us
 	if n["kind"] == "offer":
 		head = Lang.t("%s OFFERS A RACE") % str(n["name"]).left(16)
 		line = Menu.offer_track_name(n["track"]).left(40)

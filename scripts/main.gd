@@ -147,7 +147,7 @@ func _is_players_game() -> bool:
 
 ## Command line: connect, quick match, race (testing without the menu).
 func _start_online() -> void:
-	var nm: String = _args.get("name", Settings.player_name)
+	var nm: String = _args.get("name", Settings.shown_name())
 	Net.matched.connect(func(info: Dictionary):
 		Net.watch(false)
 		_start_race(GameState.online_request(info)))
@@ -199,7 +199,24 @@ func _swap(node: Node) -> void:
 	if current:
 		current.queue_free()
 	current = node
+	_tell_doing()
 	add_child(node)
+
+
+## For the list of who is online (an online race the server knows itself).
+func _tell_doing() -> void:
+	if current is Race:
+		var req: Dictionary = GameState.request
+		if req.has("from_editor"):
+			Net.set_doing(NetCodec.Doing.EDITOR)
+		elif req.has("online"):
+			Net.set_doing(NetCodec.Doing.MENU)
+		else:
+			Net.set_doing(NetCodec.Doing.LEAGUE if req.get("league", false) else NetCodec.Doing.SINGLEPLAYER, req["track"])
+	elif current is TrackEditor or current is VrEditorHost:
+		Net.set_doing(NetCodec.Doing.EDITOR)
+	else:
+		Net.set_doing(NetCodec.Doing.MENU)
 
 
 func show_menu(screen: String) -> void:

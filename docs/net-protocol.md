@@ -80,6 +80,15 @@ every 100 ms.
 | 24 | DRIVE | both | u16 part, u16 parts, u16 n (≤ 1000), n bytes: part of a packed drive; S→C 0 of 0 parts: it is gone |
 | 25 | ASK_DRIVE | C→S | list, u32 entry id |
 | 26 | FORGET | C→S | 16 bytes player key: remove all laps of this player |
+| 27 | DOING | C→S | u8 what the player is doing (below), str track: after signing in and whenever it changes |
+| 28 | ASK_PLAYERS | C→S | u8 on: 1 = send me PLAYERS now and whenever it changes, 0 = stop |
+| 29 | PLAYERS | S→C | u16 others online, u8 n (≤ 20), n × {str name, u8 r, g, b, u8 doing, str track, u16 offer id (0: none to join)} |
+
+`doing`: 0 unknown, 1 menu, 2 singleplayer, 3 league, 4 track editor; the
+server fills in 5 offers a race, 6 waits in a room, 7 online race. The track
+of an editor track is sent as `custom/`, without its name. A game that has
+never sent DOING (before this event existed, its name may be the Windows user
+name nobody chose) is listed with an empty name unless it is in a room.
 
 `list` = str track, u8 super, 16 bytes layout hash of the track
 (`LapRecords.track_hash`).

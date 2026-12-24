@@ -48,7 +48,7 @@ If the hoster has its own firewall in the customer panel (Hetzner, AWS, Oracle �
 ```bash
 systemctl status stunt-racer
 sudo ss -ulpn | grep 27015          # listening on the port?
-journalctl -u stunt-racer -f        # live log: hello "NAME" from …, races, results
+journalctl -u stunt-racer -f        # live log: hello "NAME" from …, who joins and leaves rooms, races, results
 ```
 
 ## 6. Connect from the game

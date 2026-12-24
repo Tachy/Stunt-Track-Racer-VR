@@ -30,7 +30,11 @@ var seat_height := 0.0
 ## left empty): the game's own server.
 const DEFAULT_SERVER := "217.160.63.61"
 var server_address := DEFAULT_SERVER
-var player_name := OS.get_environment("USERNAME").to_upper().left(16) if OS.get_environment("USERNAME") != "" else "PLAYER"
+## "" = none chosen: others see an anonymous one (shown_name). The player is
+## asked at the first start (name_asked).
+var player_name := ""
+var guest_number := 0
+var name_asked := false
 var player_color := Palette.PLAYER_BODY
 ## Stay signed in to the race server and tell when somebody comes online or
 ## offers a race (OnlineNotices); off: signed in only in the MULTIPLAYER menu.
@@ -52,7 +56,14 @@ var has_recenter := false
 
 func _ready() -> void:
 	load_settings()
+	if guest_number <= 0:
+		guest_number = randi_range(1, 9999)
 	Lang.current = language
+
+
+## The name others see.
+func shown_name() -> String:
+	return PlayerName.shown(player_name, guest_number)
 
 
 func load_settings() -> void:
@@ -77,6 +88,10 @@ func load_settings() -> void:
 	if str(server_address).strip_edges() == "":
 		server_address = DEFAULT_SERVER
 	player_name = cfg.get_value("online", "player_name", player_name)
+	guest_number = cfg.get_value("online", "guest_number", guest_number)
+	name_asked = cfg.get_value("online", "name_asked", PlayerName.was_chosen(player_name, OS.get_environment("USERNAME")))
+	if not name_asked:
+		player_name = ""
 	player_color = cfg.get_value("online", "player_color", player_color)
 	ghost = cfg.get_value("game", "ghost", ghost)
 	opponents = clampi(cfg.get_value("game", "opponents", opponents), 0, Rival.MOST)
@@ -105,6 +120,8 @@ func save_settings() -> void:
 	cfg.set_value("game", "language", language)
 	cfg.set_value("online", "server", server_address)
 	cfg.set_value("online", "player_name", player_name)
+	cfg.set_value("online", "guest_number", guest_number)
+	cfg.set_value("online", "name_asked", name_asked)
 	cfg.set_value("online", "player_color", player_color)
 	cfg.set_value("online", "notices", online_notices)
 	cfg.set_value("online", "leaderboard", leaderboard)
