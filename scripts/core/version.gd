@@ -3,7 +3,7 @@ class_name GameVersion
 ## comment below must stay on the line); tools/build.ps1 stamps it into the
 ## exported exe. The race server tells which version is needed (UpdateCheck).
 
-const VERSION := "0.6.0" # x-release-please-version
+const VERSION := "0.7.0" # x-release-please-version
 
 
 ## Is version a ("1.2.3", what follows is ignored) older than b? Not if one

@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.7.0](https://github.com/Tachy/Stunt-Track-Racer-VR/compare/v0.6.0...v0.7.0) (2026-12-24)
+
+
+### Features
+
+* show who is online, ask for the player name, rename practice to Singleplayer ([8468936](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/84689362f1a1b275acb29c89dd067bff00e6ab10))
+* show who is online, ask for the player name, rename practice to Singleplayer ([6a2acb1](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/6a2acb1d83113da69fa02045f53a3fe459c5dc7d))
+
+
+### Bug Fixes
+
+* computer drivers steer smoothly through curves ([71c1162](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/71c1162ae345d9d2dd73f60310f90756241fb53b))
+* computer drivers steer smoothly through curves ([5a1e4ac](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/5a1e4ac1fe53af6e8f54baff8a859d732f8a6c0f))
+* no crash when the game quits while sounds are playing ([2ae3eaf](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/2ae3eaf923aa5c09bbe575e13752b42358809a44))
+* no crash when the game quits while sounds are playing ([676aad3](https://github.com/Tachy/Stunt-Track-Racer-VR/commit/676aad331481bb3da5be785613c5626ea3875179))
+
 ## [0.6.0](https://github.com/Tachy/Stunt-Track-Racer-VR/compare/v0.5.1...v0.6.0) (2026-12-21)
 
 
