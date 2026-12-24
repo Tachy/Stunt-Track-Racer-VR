@@ -30,6 +30,13 @@ func goldenOffers() []Offer {
 	}
 }
 
+func goldenPlayers() []OnlinePlayer {
+	return []OnlinePlayer{
+		{Name: "Jöhn", Color: [3]byte{255, 128, 0}, Doing: DoingOffer, Track: "big_dipper", OfferID: 513},
+		{Color: [3]byte{34, 102, 221}},
+	}
+}
+
 func goldenCars() []Car {
 	return []Car{
 		{Driver: 4},
@@ -93,6 +100,10 @@ func goldenPackets() map[string][]byte {
 			EncodeEvent(Event{ID: 14, Kind: EvAskDrive, Track: "camel_back", Super: true, Hash: goldenBytes(16), EntryID: 0xDEADBEEF})),
 		"forget": Packet(Header{Type: PktEvent, Seq: 25, Ack: 5, Token: 42},
 			EncodeEvent(Event{ID: 15, Kind: EvForget, Key: goldenBytes(160)})),
+		"doing": Packet(Header{Type: PktEvent, Seq: 26, Ack: 5, Token: 42},
+			EncodeEvent(Event{ID: 16, Kind: EvDoing, Doing: DoingSingleplayer, Track: "camel_back"})),
+		"players": Packet(Header{Type: PktEvent, Seq: 27, Ack: 5, Token: 42},
+			EncodeEvent(Event{ID: 17, Kind: EvPlayers, Online: 300, Players: goldenPlayers()})),
 	}
 }
 
@@ -204,6 +215,9 @@ func TestEventRoundTrip(t *testing.T) {
 		{ID: 24, Kind: EvForget, Key: goldenBytes(2)},
 		{ID: 17, Kind: EvLap, Slot: 5, Laps: 1, Ms: 30000},
 		{ID: 6, Kind: EvWatch, On: true},
+		{ID: 25, Kind: EvDoing, Doing: DoingLeague, Track: "big_dipper"},
+		{ID: 26, Kind: EvAskPlayers, On: true},
+		{ID: 27, Kind: EvPlayers, Online: 2, Players: goldenPlayers()},
 		{ID: 7, Kind: EvLobby, Online: 3, Offers: goldenOffers()},
 		{ID: 8, Kind: EvOffer, Track: "little_ramp", Rules: RuleNoPitchAssist, Size: 5},
 		{ID: 9, Kind: EvTake, OfferID: 65535},

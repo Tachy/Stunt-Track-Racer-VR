@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_ai_side_drift", "test_quit_through_sfx", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_grip_range", "test_driver_grip_hysteresis", "test_driver_shift_after_flick", "test_driver_grip_fuzz", "test_driver_lever", "test_driver_feet", "test_cockpit_parts", "test_closed_footwell", "test_driver_figure", "test_driver_figure_grip_range", "test_driver_wrist_line", "test_driver_in_model", "test_driver_clear_of_dashboard", "test_ghost_driver_hidden",
+		"test_lobby_notices", "test_player_name", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_ai_side_drift", "test_quit_through_sfx", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_grip_range", "test_driver_grip_hysteresis", "test_driver_shift_after_flick", "test_driver_grip_fuzz", "test_driver_lever", "test_driver_feet", "test_cockpit_parts", "test_closed_footwell", "test_driver_figure", "test_driver_figure_grip_range", "test_driver_wrist_line", "test_driver_in_model", "test_driver_clear_of_dashboard", "test_ghost_driver_hidden",
 	]
 	for t in tests:
 		_current = t
@@ -959,9 +959,9 @@ func test_translations() -> void:
 	check(count > 60, "UI texts found (%d)" % count)
 	check(missing.is_empty(), "German translation for every UI text, missing: %s" % [missing])
 	Lang.current = "de"
-	check(Lang.t("PRACTICE") == "ÜBUNGSFAHRT", "German lookup")
+	check(Lang.t("LEAGUE") == "LIGA", "German lookup")
 	Lang.current = "en"
-	check(Lang.t("PRACTICE") == "PRACTICE", "English default")
+	check(Lang.t("LEAGUE") == "LEAGUE", "English default")
 
 
 # --- online protocol -----------------------------------------------------------------
@@ -1073,6 +1073,16 @@ func test_lobby_notices() -> void:
 	check(_notices(n) == [], "signed in anew: neither players nor known races are news")
 
 
+func test_player_name() -> void:
+	check(PlayerName.shown("ANN", 7) == "ANN", "a chosen name")
+	check(PlayerName.shown("", 7) == "PLAYER 0007", "none chosen: anonymous")
+	check(not PlayerName.was_chosen("JOHN DOE", "John Doe"), "the Windows name was not chosen")
+	check(not PlayerName.was_chosen("A VERY LONG WIND", "A very long Windows name"), "nor a cut one")
+	check(not PlayerName.was_chosen("PLAYER", "") and not PlayerName.was_chosen("", ""), "nor the default")
+	check(PlayerName.was_chosen("ANN", "John Doe"), "another name was")
+	check(PlayerName.others_text(1) == "1 OTHER PLAYER ONLINE" and PlayerName.others_text(3) == "3 OTHER PLAYERS ONLINE", "others in words")
+
+
 func test_net_golden() -> void:
 	# the same messages as server/protocol_test.go: byte-identical encoding
 	var st := {
@@ -1131,6 +1141,14 @@ func test_net_golden() -> void:
 				and offers[0]["players"] == 3 and offers[0]["size"] == 9 and offers[0]["fill"], "lobby offer 1")
 		check(offers[1]["id"] == 7 and offers[1]["name"] == "Jöhn" and offers[1]["track"] == "big_dipper" and offers[1]["super"], "lobby offer 2")
 		check((offers[1]["color"] as Color).is_equal_approx(Color8(255, 128, 0)), "lobby colour")
+	var pd := NetCodec.packet(NetCodec.EVENT, 26, 5, 42, NetCodec.encode_event(16, NetCodec.EV_DOING, NetCodec.ev_doing(NetCodec.Doing.SINGLEPLAYER, "camel_back")))
+	check(pd.hex_encode() == _golden("doing"), "doing packet matches Go: %s" % pd.hex_encode())
+	e = NetCodec.decode_event(NetCodec.parse(_golden("players").hex_decode())["body"])
+	var pl: Array = e.get("players", [])
+	check(e["online"] == 300 and pl.size() == 2, "players event")
+	if pl.size() == 2:
+		check(pl[0]["name"] == "Jöhn" and pl[0]["doing"] == NetCodec.Doing.OFFER and pl[0]["track"] == "big_dipper" and pl[0]["offer"] == 513, "player 1")
+		check(pl[1]["name"] == "" and pl[1]["doing"] == NetCodec.Doing.UNKNOWN and pl[1]["offer"] == 0, "player 2: an older game")
 
 
 func _bytes_from(v: int) -> PackedByteArray:

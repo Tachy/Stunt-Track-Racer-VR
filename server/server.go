@@ -6,6 +6,7 @@ package main
 // goroutine owns all of it (see main.go), so nothing is locked.
 
 import (
+	"bytes"
 	"log"
 	"math/rand"
 	"sort"
@@ -58,6 +59,12 @@ type Session struct {
 	inAck     uint16 // last reliable event id handled in order
 
 	watching bool // gets the LOBBY list
+
+	told    bool // has sent DOING; before that others do not see the name
+	doing   byte
+	track   string
+	listing bool   // gets the PLAYERS list
+	listed  []byte // the last one sent
 
 	// upload: the TRACK parts received so far, of uploadParts; the next
 	// OFFER / JOIN (create) takes them along
@@ -140,6 +147,7 @@ type Server struct {
 	nextOffer  uint16
 	lobbyDirty bool
 	lobbySent  time.Time
+	listSent   time.Time
 	send       func(addr string, data []byte)
 	Verbose    bool
 	MinGame    string // oldest game version that may be played ("": any)
@@ -395,6 +403,15 @@ func (sv *Server) event(s *Session, e Event, now time.Time) {
 		if e.On {
 			sv.sendLobby(s, now)
 		}
+	case EvDoing:
+		s.told = true
+		s.doing, s.track = e.Doing, e.Track
+		if e.Doing > DoingEditor { // the others are not for the game to tell
+			s.doing, s.track = DoingUnknown, ""
+		}
+	case EvAskPlayers:
+		s.listing, s.listed = e.On, nil
+		sv.sendPlayers(s, now)
 	case EvOffer:
 		if r != nil && r.Started {
 			return
@@ -457,10 +474,12 @@ func (sv *Server) join(s *Session, e Event, now time.Time) {
 	case JoinCode:
 		r = sv.rooms[e.Code]
 		if r == nil {
+			sv.logf("room %q: %q refused (no such room)", e.Code, s.Name)
 			sv.queue(s, Event{Kind: EvError, ErrNo: ErrRoomNotFound}, now)
 			return
 		}
 		if r.Started || r.full() {
+			sv.logf("room %s: %q refused (full or started)", r.Code, s.Name)
 			sv.queue(s, Event{Kind: EvError, ErrNo: ErrRoomFull}, now)
 			return
 		}
@@ -489,6 +508,7 @@ func (sv *Server) open(s *Session, track string, rules byte, size int, fill bool
 // enter puts s into the waiting room r. A race of two starts right away.
 func (sv *Server) enter(s *Session, r *Room, now time.Time) {
 	sv.attach(s, r)
+	sv.logf("room %s: %q joined (%d of %d)", r.Code, s.Name, len(r.Players), r.Size)
 	if r.OfferID != 0 {
 		sv.lobbyDirty = true
 	}
@@ -631,10 +651,12 @@ func (sv *Server) take(s *Session, id uint16, now time.Time) {
 	}
 	r := sv.findOffer(id)
 	if r == nil || r == s.room {
+		sv.logf("offer %d: %q refused (gone or its own)", id, s.Name)
 		sv.queue(s, Event{Kind: EvError, ErrNo: ErrOfferGone}, now)
 		return
 	}
 	if r.full() {
+		sv.logf("room %s: %q refused (full)", r.Code, s.Name)
 		sv.queue(s, Event{Kind: EvError, ErrNo: ErrRoomFull}, now)
 		return
 	}
@@ -660,6 +682,65 @@ func (sv *Server) sendLobby(s *Session, now time.Time) {
 	sv.queue(s, Event{Kind: EvLobby, Online: uint16(len(sv.sessions)), Offers: sv.openOffers(s)}, now)
 }
 
+// playersFor lists the others who are online: open races first, then by name.
+func (sv *Server) playersFor(s *Session) []OnlinePlayer {
+	var others []*Session
+	for _, o := range sv.sessions {
+		if o != s {
+			others = append(others, o)
+		}
+	}
+	sort.Slice(others, func(i, j int) bool { return others[i].Token < others[j].Token })
+	var list []OnlinePlayer
+	for _, o := range others {
+		p := OnlinePlayer{Color: o.Color, Doing: o.doing, Track: o.track}
+		if r := o.room; r != nil {
+			p.Track = r.Track
+			switch {
+			case r.Started:
+				p.Doing = DoingRace
+			case r.Host == o && r.OfferID != 0:
+				p.Doing = DoingOffer
+				if !r.full() && s.room != r {
+					p.OfferID = r.OfferID
+				}
+			default:
+				p.Doing = DoingWaiting
+			}
+		}
+		// the name of an older game may be one its player never chose; who
+		// is in a room shows it there anyway
+		if o.told || o.room != nil {
+			p.Name = o.Name
+		}
+		list = append(list, p)
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		a, b := list[i], list[j]
+		if (a.OfferID != 0) != (b.OfferID != 0) {
+			return a.OfferID != 0
+		}
+		if (a.Name != "") != (b.Name != "") {
+			return a.Name != ""
+		}
+		return a.Name < b.Name
+	})
+	return list
+}
+
+// sendPlayers sends the PLAYERS list if s wants it and it has changed.
+func (sv *Server) sendPlayers(s *Session, now time.Time) {
+	if !s.listing {
+		return
+	}
+	list := sv.playersFor(s)
+	e := Event{Kind: EvPlayers, Online: uint16(len(list)), Players: list}
+	if enc := EncodeEvent(e); !bytes.Equal(enc, s.listed) {
+		s.listed = enc
+		sv.queue(s, e, now)
+	}
+}
+
 func (sv *Server) attach(s *Session, r *Room) {
 	s.room = r
 	s.slot = -1
@@ -680,6 +761,7 @@ func (sv *Server) leave(s *Session, now time.Time) {
 			break
 		}
 	}
+	sv.logf("room %s: %q left (%d of %d)", r.Code, s.Name, len(r.Players), r.Size)
 	if r.OfferID != 0 && !r.Started {
 		sv.lobbyDirty = true
 	}
@@ -688,6 +770,7 @@ func (sv *Server) leave(s *Session, now time.Time) {
 		// the host gave up its offer: the others are told
 		for _, p := range r.Players {
 			p.room = nil
+			sv.logf("room %s: %q sent out (the host gave up)", r.Code, p.Name)
 			sv.queue(p, Event{Kind: EvError, ErrNo: ErrRoomClosed}, now)
 		}
 		r.Players = nil
@@ -961,6 +1044,12 @@ func (sv *Server) Tick(now time.Time) {
 		sv.checkStart(r, now)
 		if !r.idleAt.IsZero() {
 			sv.checkResult(r, now)
+		}
+	}
+	if now.Sub(sv.listSent) >= LobbyInterval {
+		sv.listSent = now
+		for _, s := range sv.sessions {
+			sv.sendPlayers(s, now)
 		}
 	}
 	if sv.lobbyDirty && now.Sub(sv.lobbySent) >= LobbyInterval {

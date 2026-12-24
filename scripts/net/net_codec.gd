@@ -64,6 +64,13 @@ const EV_PLACE := 23
 const EV_DRIVE := 24
 const EV_ASK_DRIVE := 25
 const EV_FORGET := 26
+# who is online
+const EV_DOING := 27
+const EV_ASK_PLAYERS := 28
+const EV_PLAYERS := 29
+## What a player is doing: the game tells the first ones, the server knows
+## the last three itself.
+enum Doing { UNKNOWN, MENU, SINGLEPLAYER, LEAGUE, EDITOR, OFFER, WAITING, RACE }
 
 ## What becomes of a lap (EV_PLACE).
 const PLACE_SEND := 0      # it would get onto the list: the drive, please
@@ -348,6 +355,13 @@ static func _put_rules(d: Dictionary, r: int) -> Dictionary:
 	return d
 
 
+static func ev_doing(doing: int, track: String) -> PackedByteArray:
+	var b := StreamPeerBuffer.new()
+	b.put_u8(doing)
+	put_str(b, track)
+	return b.data_array
+
+
 static func ev_watch(on: bool) -> PackedByteArray:
 	return PackedByteArray([1 if on else 0])
 
@@ -530,6 +544,16 @@ static func decode_event(b: StreamPeerBuffer) -> Dictionary:
 				o["fill"] = b.get_u8() != 0
 				offers.append(o)
 			e["offers"] = offers
+		EV_PLAYERS:
+			# the others online: [{name, color, doing, track, offer}]; name "":
+			# an older game; offer: id of its open race, 0: none
+			e["online"] = b.get_u16()
+			var players := []
+			for i in b.get_u8():
+				if b.get_available_bytes() < 8:
+					break
+				players.append({"name": get_str(b), "color": get_color(b), "doing": b.get_u8(), "track": get_str(b), "offer": b.get_u16()})
+			e["players"] = players
 		EV_BOARD:
 			# the first lines of a list; place, time: the player's own (0: none)
 			e["track"] = get_str(b)

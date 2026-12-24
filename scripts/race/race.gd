@@ -1257,6 +1257,9 @@ func _process(delta: float) -> void:
 		"status": _status_lines(),
 		"gear": "R" if car.reverse else str(car.drivetrain.gear + 1), "rpm": car.drivetrain.rpm,
 	}
+	if not online:
+		data["others"] = Net.others_online()
+		data["race_offered"] = not Net.offers.is_empty()
 	if opp:
 		data["gap"] = ptrack.progress - opp.tracker.progress
 	elif not rivals.is_empty():

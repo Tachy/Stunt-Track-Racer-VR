@@ -77,6 +77,23 @@ const (
 	EvDrive    = 24
 	EvAskDrive = 25
 	EvForget   = 26
+	// who is online
+	EvDoing      = 27
+	EvAskPlayers = 28
+	EvPlayers    = 29
+)
+
+// What a player is doing: told by the game (DOING), the last three known
+// to the server.
+const (
+	DoingUnknown      = 0
+	DoingMenu         = 1
+	DoingSingleplayer = 2
+	DoingLeague       = 3
+	DoingEditor       = 4
+	DoingOffer        = 5 // waits in a room it has opened
+	DoingWaiting      = 6 // waits in the room of another player
+	DoingRace         = 7 // online race
 )
 
 const (
@@ -112,6 +129,18 @@ const (
 const MaxDriveParts = 256
 
 var errShort = errors.New("short packet")
+
+// MaxPlayers in one PLAYERS event (it has to fit into one packet).
+const MaxPlayers = 20
+
+// OnlinePlayer is a line of the list of who is online.
+type OnlinePlayer struct {
+	Name    string // "": the game has not told what it is doing (an older version)
+	Color   [3]byte
+	Doing   byte
+	Track   string
+	OfferID uint16 // its open race with a free place, 0: none
+}
 
 type Header struct {
 	Type  byte
@@ -450,8 +479,10 @@ type BoardLine struct {
 
 // Event is one reliable message: id, kind and its fields (only those of the kind).
 type Event struct {
-	ID   uint16
-	Kind byte
+	Doing   byte           // DOING
+	Players []OnlinePlayer // PLAYERS
+	ID      uint16
+	Kind    byte
 	// JOIN
 	Mode  byte
 	Code  string
@@ -653,6 +684,22 @@ func EncodeEvent(e Event) []byte {
 		w.U32(e.EntryID)
 	case EvForget:
 		w.B = append(w.B, e.Key...)
+	case EvDoing:
+		w.U8(e.Doing)
+		w.Str(e.Track)
+	case EvAskPlayers:
+		w.U8(b2u(e.On))
+	case EvPlayers:
+		w.U16(e.Online)
+		n := min(len(e.Players), MaxPlayers)
+		w.U8(byte(n))
+		for _, p := range e.Players[:n] {
+			w.Str(p.Name)
+			w.Color(p.Color)
+			w.U8(p.Doing)
+			w.Str(p.Track)
+			w.U16(p.OfferID)
+		}
 	}
 	return w.B
 }
@@ -766,6 +813,17 @@ func DecodeEvent(p []byte) (Event, error) {
 		e.EntryID = r.U32()
 	case EvForget:
 		e.Key = r.Bytes(KeySize)
+	case EvDoing:
+		e.Doing = r.U8()
+		e.Track = r.Str()
+	case EvAskPlayers:
+		e.On = r.U8() != 0
+	case EvPlayers:
+		e.Online = r.U16()
+		n := int(r.U8())
+		for i := 0; i < n && r.Err == nil; i++ {
+			e.Players = append(e.Players, OnlinePlayer{Name: r.Str(), Color: r.Color(), Doing: r.U8(), Track: r.Str(), OfferID: r.U16()})
+		}
 	}
 	return e, r.Err
 }

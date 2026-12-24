@@ -47,6 +47,17 @@ func _process(delta: float) -> void:
 	_redraw()
 
 
+## Between the lap times: how many others are online - a figure and the
+## number, yellow while one of them offers a race.
+func _draw_others(sc: PixelScreen, n: int, race_offered: bool) -> void:
+	var col := Palette.YELLOW if race_offered else Palette.LIGHT_BLUE
+	var num := str(mini(n, 99))
+	var x := (PX.x - 24.0 - PixelFont.text_width(num, 3.0)) * 0.5
+	sc.rect(Rect2(x + 5, 58, 8, 8), col)
+	sc.rect(Rect2(x, 68, 18, 12), col)
+	sc.text(x + 24, 59, num, col, 3.0)
+
+
 func _redraw() -> void:
 	var sc := screen
 	sc.clear()
@@ -85,6 +96,8 @@ func _redraw() -> void:
 	else:
 		sc.text(16, 56, Lang.t("TIME ") + fmt_time(d.get("lap_time", 0.0)), Palette.WHITE, s)
 		sc.text_right(624, 56, Lang.t("BEST ") + fmt_time(d.get("best", -1.0)), Palette.WHITE, s)
+		if d.get("others", 0) > 0:
+			_draw_others(sc, d["others"], d.get("race_offered", false))
 
 	# row 3: frame rate / latency, speed bar, speed (the middle is where the
 	# steering wheel's top marker sits in the driver's view)

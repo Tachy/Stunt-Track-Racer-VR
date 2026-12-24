@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"log"
+	"strings"
 	"testing"
 	"time"
 )
@@ -235,6 +237,46 @@ func TestJoinErrors(t *testing.T) {
 	if e := c.last(EvError); e == nil || e.ErrNo != ErrRoomFull {
 		t.Fatalf("full: %+v", c.events)
 	}
+}
+
+// The log tells who joined which room, who left it and who was refused.
+func TestJoinsLogged(t *testing.T) {
+	var out bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(&out)
+	defer log.SetOutput(old)
+	h := newHarness(t)
+	h.sv.Verbose = true
+	a := h.client("1.1.1.1:5000", "Ann")
+	b := h.client("2.2.2.2:6000", "Bob")
+	c := h.client("3.3.3.3:7000", "Cat")
+	d := h.client("4.4.4.4:8000", "Dan")
+	expect := func(line string) {
+		t.Helper()
+		if !strings.Contains(out.String(), line+"\n") {
+			t.Fatalf("%q is not in the log:\n%s", line, out.String())
+		}
+		out.Reset()
+	}
+	h.event(c, Event{Kind: EvJoin, Mode: JoinCode, Code: "ZZZZ"})
+	expect(`room "ZZZZ": "Cat" refused (no such room)`)
+	h.event(c, Event{Kind: EvTake, OfferID: 99})
+	expect(`offer 99: "Cat" refused (gone or its own)`)
+
+	h.event(a, Event{Kind: EvOffer, Track: "camel_back", Size: 3})
+	r := h.sv.byAddr[a.addr].room
+	h.event(b, Event{Kind: EvTake, OfferID: r.OfferID})
+	expect("room " + r.Code + `: "Bob" joined (2 of 3)`)
+	h.event(c, Event{Kind: EvJoin, Mode: JoinCode, Code: r.Code})
+	expect("room " + r.Code + `: "Cat" joined (3 of 3)`)
+	h.event(d, Event{Kind: EvTake, OfferID: r.OfferID})
+	expect("room " + r.Code + `: "Dan" refused (full)`)
+	h.event(d, Event{Kind: EvJoin, Mode: JoinCode, Code: r.Code})
+	expect("room " + r.Code + `: "Dan" refused (full or started)`)
+	h.event(c, Event{Kind: EvLeave})
+	expect("room " + r.Code + `: "Cat" left (2 of 3)`)
+	h.event(a, Event{Kind: EvLeave})
+	expect("room " + r.Code + `: "Bob" sent out (the host gave up)`)
 }
 
 func lobbyTick(h *harness) {
@@ -624,5 +666,58 @@ func TestAskVersion(t *testing.T) {
 	}
 	if len(sv.sessions) != 0 {
 		t.Fatal("a session was opened")
+	}
+}
+
+func TestPlayersList(t *testing.T) {
+	h := newHarness(t)
+	a := h.client("1.1.1.1:5000", "Ann")
+	b := h.client("2.2.2.2:6000", "Bob")
+	h.client("3.3.3.3:7000", "WINDOWS NAME") // an older game: never says what it does
+	h.event(b, Event{Kind: EvDoing, Doing: DoingSingleplayer, Track: "big_dipper"})
+	if a.last(EvPlayers) != nil {
+		t.Fatal("list sent without being asked for")
+	}
+	h.event(a, Event{Kind: EvAskPlayers, On: true})
+	l := a.last(EvPlayers)
+	if l == nil || l.Online != 2 || len(l.Players) != 2 {
+		t.Fatalf("list: %+v", l)
+	}
+	if p := l.Players[0]; p.Name != "Bob" || p.Doing != DoingSingleplayer || p.Track != "big_dipper" || p.OfferID != 0 {
+		t.Fatalf("Bob: %+v", p)
+	}
+	if p := l.Players[1]; p.Name != "" || p.Doing != DoingUnknown {
+		t.Fatalf("older game shown: %+v", p)
+	}
+	// only sent when something has changed
+	n := len(a.events)
+	lobbyTick(h)
+	if len(a.events) != n {
+		t.Fatalf("unchanged list sent again: %+v", a.events[n:])
+	}
+	// an open race, with the way in
+	h.event(b, Event{Kind: EvOffer, Track: "camel_back", Size: 2})
+	lobbyTick(h)
+	p := a.last(EvPlayers).Players[0]
+	if p.Doing != DoingOffer || p.Track != "camel_back" || p.OfferID == 0 {
+		t.Fatalf("offer: %+v", p)
+	}
+	h.event(a, Event{Kind: EvTake, OfferID: p.OfferID})
+	lobbyTick(h)
+	if p := a.last(EvPlayers).Players[0]; p.Doing != DoingRace || p.OfferID != 0 {
+		t.Fatalf("race: %+v", p)
+	}
+	h.event(b, Event{Kind: EvLeave})
+	h.event(b, Event{Kind: EvDoing, Doing: DoingRace, Track: "x"}) // not for the game to tell
+	lobbyTick(h)
+	if p := a.last(EvPlayers).Players[0]; p.Doing != DoingUnknown || p.Track != "" {
+		t.Fatalf("made up: %+v", p)
+	}
+	h.event(a, Event{Kind: EvAskPlayers})
+	n = len(a.events)
+	h.send(b, PktBye, nil)
+	lobbyTick(h)
+	if len(a.events) != n {
+		t.Fatalf("still sent: %+v", a.events[n:])
 	}
 }
