@@ -23,6 +23,12 @@ repository itself is the nightly state: there are no other builds.
   Its title is `chore(main): release X.Y.Z`; X.Y.Z is the version.
 - No release PR: nothing to release (no new feat:/fix: commits since the
   last release). Say so and stop - no build.
+- Check that the PR holds only new changes: `git fetch --tags`, then
+  `git log <latest release tag>..origin/main --oneline` must list at least
+  one feat:/fix: commit, and the PR's new `CHANGELOG.md` section
+  (`gh pr diff <number>`) must name only commits from that list. If not
+  (release-please missed the last release and collected old history again):
+  say so and stop - no build.
 
 ## 2. Build on the release PR's state
 
@@ -44,7 +50,11 @@ repository itself is the nightly state: there are no other builds.
 
 ## 3. Publish
 
-- Merge the release PR: `gh pr merge <number> --squash`. Its merge commit:
+- Merge the release PR: `gh pr merge <number> --squash --body "[skip ci]"`.
+  The `[skip ci]` keeps the release-please workflow from running on this
+  push: it would race with the release created in the next step, not find it
+  and open a bogus release PR with the whole history (happened after 0.7.0).
+  The next push to main runs it as usual. The merge commit:
   `gh pr view <number> --json mergeCommit -q .mergeCommit.oid`.
 - Create tag and release with all files in one step (gh uploads the files
   to a draft and publishes it only then, so the release never shows up
