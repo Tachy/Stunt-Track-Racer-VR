@@ -15,7 +15,7 @@ func _init() -> void:
 		"test_league_roundtrip", "test_input_norm", "test_ffb_model", "test_ai_profile", "test_boost_plan", "test_bridge_plan", "test_front_suspension",
 		"test_custom1_layout", "test_loop_geometry", "test_tilt_rule", "test_tumble_view", "test_shifted_loop_view", "test_crane_chains",
 		"test_no_unintended_crossings", "test_legacy_save_ids", "test_translations",
-		"test_lobby_notices", "test_player_name", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_ai_side_drift", "test_quit_through_sfx", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_grip_range", "test_driver_grip_hysteresis", "test_driver_shift_after_flick", "test_driver_grip_fuzz", "test_driver_lever", "test_driver_feet", "test_cockpit_parts", "test_closed_footwell", "test_driver_figure", "test_driver_figure_grip_range", "test_driver_wrist_line", "test_driver_in_model", "test_driver_clear_of_dashboard", "test_ghost_driver_hidden",
+		"test_lobby_notices", "test_player_name", "test_lap_records", "test_before_the_line", "test_start_grid", "test_standings", "test_traffic", "test_ai_side_drift", "test_quit_through_sfx", "test_draw_drivers", "test_lap_drive", "test_medal_times", "test_net_golden", "test_board_tracks", "test_version_needed", "test_net_roundtrip", "test_title_music", "test_doppler_source", "test_doppler_listener", "test_sound_travel_time", "test_tunnel_track", "test_tunnel_mesh_and_ground", "test_stunts_below_ground", "test_editor_basics", "test_editor_grid_lines", "test_editor_step_piece", "test_editor_closing", "test_editor_crossings", "test_editor_cut", "test_editor_widen_gap", "test_editor_widen_tail_heights", "test_editor_drag_history", "test_road_map", "test_editor_history", "test_editor_move", "test_editor_move_start", "test_editor_nudge", "test_editor_reverse", "test_track_waves", "test_editor_move_points", "test_height_ribbon", "test_editor_view_dome", "test_editor_plane_hit", "test_gap_mask", "test_gap_preview", "test_wall_on_sample", "test_wall_mesh_upright", "test_official_in_editor", "test_loop_radius", "test_corkscrew", "test_corkscrews_in_a_row", "test_slab_meets_walls", "test_corkscrew_flat_across", "test_corkscrew_editor", "test_editor_heights", "test_editor_crossing_heights", "test_custom_track_delete", "test_track_share", "test_editor_deep_tunnel", "test_road_stripes", "test_steep_road_black", "test_crane_before_black_walls", "test_jump_align", "test_parachute", "test_road_on_ground", "test_bank_hold", "test_crane_motor_sound", "test_engine_start_stop", "test_v8_firing", "test_v8_pipe", "test_v8_load", "test_v8_loops", "test_v8_clean", "test_drivetrain", "test_manual_gears", "test_clutch", "test_wind_noise", "test_speed_signs", "test_tyre_squeal", "test_wall_point_roles", "test_piece_tiles", "test_palette_bridge", "test_piece_mini", "test_open_path_ends", "test_piece_palette_layout", "test_league_pits_vertical", "test_driver_ik", "test_driver_grip", "test_driver_shift", "test_driver_pedals", "test_driver_fast_wheel", "test_driver_shift_fast", "test_driver_shift_blends", "test_driver_hand_state", "test_driver_grip_range", "test_driver_grip_hysteresis", "test_driver_shift_after_flick", "test_driver_grip_fuzz", "test_driver_lever", "test_driver_feet", "test_cockpit_parts", "test_closed_footwell", "test_driver_figure", "test_driver_figure_grip_range", "test_driver_wrist_line", "test_driver_in_model", "test_driver_clear_of_dashboard", "test_ghost_driver_hidden",
 	]
 	for t in tests:
 		_current = t
@@ -1549,6 +1549,45 @@ func test_editor_basics() -> void:
 	check(m.group_for(TrackEditorModel.curve("L", 90, 55)).size() == 1, "curve right after a loop")
 	var lg := m.loop_group(-1)
 	check(lg.size() == 2 and lg[0]["l"] == TrackEditorModel.LOOP_GAP and lg[1]["t"] == "O", "a straight before a loop to the other side")
+
+
+## After diagonal pieces the end lies off the ground grid: a straight along
+## one of its axes ends exactly on a grid line near the mouse, else it is
+## 5 m steps long.
+func test_editor_grid_lines() -> void:
+	var line := TrackEditorModel.GRID_LINES
+	for turn in ["R", "L"]:
+		for first in [Vector2(0, -1), Vector2(0, 1), Vector2(1, 0), Vector2(-1, 0)]:
+			var m := TrackEditorModel.new()
+			m.set_start(Vector2(5, 10))
+			m.place_first(m.start + first * 50.0)
+			m.place([TrackEditorModel.curve(turn, 45, 55)])
+			var e: Array = m.end_pose()
+			# diagonal: never drawn to the grid lines
+			for l in [48.0, 50.0, 53.0, 71.0]:
+				var diag := m.candidate(e[0] + e[1] * l)
+				check(diag.size() == 1 and near(diag[0]["l"], TrackEditorModel.snap(l)), "diagonal %.0f m: 5 m steps (%s)" % [l, diag])
+			m.place([TrackEditorModel.straight(35.0)])
+			m.place([TrackEditorModel.curve(turn, 45, 55)])
+			e = m.end_pose()
+			var pos: Vector2 = e[0]
+			var dir: Vector2 = e[1]
+			var at := pos.dot(dir.abs().round())
+			var s := signf(dir.x + dir.y)
+			# the first grid line at least 30 m ahead
+			var to := (ceilf((at * s + 30.0) / line) * line - at * s)
+			check(absf(to / 5.0 - roundf(to / 5.0)) > 0.01, "the end is off the grid (%.3f)" % to)
+			for off in [-2.4, 0.0, 2.4]:
+				var c := m.candidate(pos + dir * (to + off))
+				check(c.size() == 1 and c[0]["t"] == "S", "straight on (%s)" % [c])
+				var end: Vector2 = TrackEditorModel.advance(pos, dir, c[0])[0]
+				var v := end.dot(dir.abs().round())
+				check(absf(v - roundf(v / line) * line) < 0.01, "mouse %.1f m off the line: ends on it (%.3f)" % [off, v])
+			for off in [-12.0, 12.0]:
+				var c := m.candidate(pos + dir * (to + off))
+				check(c.size() == 1 and near(c[0]["l"], TrackEditorModel.snap(to + off)), "away from the lines: 5 m steps (%s)" % [c])
+			# a line nearer than the shortest straight is not offered
+			check(near(TrackEditorModel.straight_length(dir * -6.0, dir, 7.0), TrackEditorModel.MIN_STRAIGHT), "never shorter than the shortest straight")
 
 
 func test_editor_step_piece() -> void:
