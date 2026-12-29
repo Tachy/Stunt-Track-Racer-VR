@@ -13,6 +13,10 @@ const RADII := [40, 55, 75, 100]
 ## other way (negative), as in the league tracks.
 const BANK_BY_RADIUS := {40: 36.0, 55: 30.0, 75: 24.0, 100: 18.0}
 const GRID := 5.0
+## The lines of the ground grid; straights along its axes end exactly on one
+## when the mouse is within GRID_PULL of it.
+const GRID_LINES := 50.0
+const GRID_PULL := 2.5
 const MIN_STRAIGHT := 10.0
 ## Run-out straight for a full change of banking (+36 -> -36 deg); smaller
 ## changes get a share of it (at least MIN_STRAIGHT).
@@ -174,6 +178,21 @@ static func snap(l: float) -> float:
 	return maxf(MIN_STRAIGHT, roundf(l / GRID) * GRID)
 
 
+## Length of a straight from pos along dir with the mouse `along` ahead: in
+## GRID steps; along an axis of the ground grid up to a grid line near the
+## mouse (after diagonal pieces pos lies off the grid, and with GRID steps
+## alone every further end would too).
+static func straight_length(pos: Vector2, dir: Vector2, along: float) -> float:
+	var x_axis := absf(dir.x) > absf(dir.y)
+	if absf(dir.y if x_axis else dir.x) < 0.001:
+		var from := pos.x if x_axis else pos.y
+		var s := signf(dir.x if x_axis else dir.y)
+		var l := (roundf((from + s * along) / GRID_LINES) * GRID_LINES - from) * s
+		if absf(l - along) <= GRID_PULL and l >= MIN_STRAIGHT:
+			return l
+	return snap(along)
+
+
 ## Length of the run-out straight needed between `last` and `next` (0 = none):
 ## between curves banked differently. Loops and corkscrews join anything
 ## directly (but see LOOP_GAP).
@@ -262,7 +281,7 @@ func first_straight_for(mouse: Vector2) -> Array:
 	if d.length() < 1.0:
 		return []
 	var dir := Vector2(signf(d.x), 0.0) if absf(d.x) >= absf(d.y) else Vector2(0.0, signf(d.y))
-	return [dir, snap(absf(d.dot(dir)))]
+	return [dir, straight_length(start, dir, absf(d.dot(dir)))]
 
 
 ## Best group of pieces for the mouse point: [] if nothing fits. stick: the
@@ -309,7 +328,7 @@ func candidate(mouse: Vector2, stick := RADIUS_STICK) -> Array:
 	# distance counts
 	var along := (mouse - pos).dot(dir)
 	if along > 0.0 and absf(dir.cross(mouse - pos)) <= best_dist:
-		return [straight(snap(along))]
+		return [straight(straight_length(pos, dir, along))]
 	return best
 
 

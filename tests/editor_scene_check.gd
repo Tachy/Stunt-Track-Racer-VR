@@ -6,7 +6,7 @@ extends Node3D
 ##     res://tests/editor_scene_check.tscn -- --no-xr [--case=<name>]
 ## Without --case every case runs.
 
-const CASES := ["new_track", "gap_cut", "loaded_gap", "frame_with_road", "edit_flow", "new_track_build", "move_flow", "official_roundtrip", "drag_history", "open_lap_marks", "click_focus", "piece_marks", "palette", "open_road"]
+const CASES := ["new_track", "gap_cut", "loaded_gap", "frame_with_road", "edit_flow", "new_track_build", "move_flow", "official_roundtrip", "drag_history", "open_lap_marks", "click_focus", "piece_marks", "palette", "open_road", "grid_stays"]
 
 var _fails: Array = []
 
@@ -50,6 +50,8 @@ func _ready() -> void:
 				await case_palette()
 			"open_road":
 				await case_open_road()
+			"grid_stays":
+				await case_grid_stays()
 		if _fails.is_empty():
 			print("OK ", c)
 		else:
@@ -284,6 +286,35 @@ func case_gap_cut() -> void:
 	check(h.point == -1, "gap open: the click takes no point (%d)" % h.point)
 	h.queue_free()
 	await _frames(2)
+
+
+## The ground grid shows with a built road too, stays when the lap is opened
+## and reaches open parts far from the road.
+func case_grid_stays() -> void:
+	var m := _example()
+	var h: HeightEditor3D = await _editor(m)
+	await _settle(h)
+	check(h.path != null and _grid_shown(h), "closed lap: the grid shows")
+	check(m.delete(3, 3), "piece 3 deleted")
+	h.changed()
+	await _settle(h)
+	check(_grid_shown(h), "gap open: the grid shows")
+	m.place([TrackEditorModel.straight(4000.0)])
+	h.changed()
+	await _frames(3)
+	check(_grid_shown(h), "an open part far away: the grid shows")
+	var e: Vector2 = m.end_pose()[0]
+	var grid := h.get_node_or_null("Grid") as MeshInstance3D
+	if grid:
+		var at := grid.transform.affine_inverse() * Vector3(m.plan_to_path(e).x, 0.05, m.plan_to_path(e).y)
+		check(grid.mesh.get_aabb().grow(0.1).has_point(at), "the grid reaches the far end")
+	h.queue_free()
+	await _frames(2)
+
+
+func _grid_shown(h: HeightEditor3D) -> bool:
+	var grids := h.find_children("Grid", "MeshInstance3D", true, false)
+	return grids.size() == 1 and (grids[0] as MeshInstance3D).is_visible_in_tree()
 
 
 ## A track saved with a gap and loaded again: nothing closed built, the head
