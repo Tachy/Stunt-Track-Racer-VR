@@ -42,7 +42,8 @@ extends Node3D
 ## An open track (a new one, or a gap after deleting): no rebuild - the road
 ## built last stays with the deleted pieces cut out (GapMask), the open parts
 ## are flat ribbons (GapPreview); the height tools do nothing then. Nothing
-## closed built yet: no road, a ground grid; the camera starts straight down.
+## closed built yet: no road; the camera starts straight down. The ground grid
+## always shows.
 
 ## A point moved while dragging (the line follows, the road a bit later).
 signal dragged
@@ -95,8 +96,8 @@ const PITCH_MIN := -0.6                 # below the (see-through) ground
 const PITCH_TOP := 1.5700               # straight down (the plan view)
 const PITCH_MAX := PITCH_TOP
 const EMPTY_AREA := 400.0               # nothing placed yet: this much around the start (m)
-const GRID_STEP := 50.0                 # ground grid without a road (plan metres)
-const GRID_REACH := 1500.0
+const GRID_STEP := 50.0                 # ground grid (plan metres)
+const GRID_REACH := 1500.0              # from its centre, at least
 const GRID_MARGIN := 200.0              # the grid is laid anew this near its edge
 const GRID_COLOR := Color(1, 1, 1, 0.22)
 ## Farthest camera with the lap open: the placing plane in the middle of the
@@ -195,8 +196,10 @@ var _shown_plan: Array = []
 var _shown_gone: Variant = null
 ## model.frame_key() the camera and the shown world are placed for.
 var _frame := Vector3.ZERO
-## Plan point the ground grid (nothing closed built) is laid around.
+## The ground grid, the plan point it is laid around and how far it reaches.
+var _grid: MeshInstance3D
 var _grid_center := Vector2.ZERO
+var _grid_reach := GRID_REACH
 # the open parts: flat ribbons, and what was asked to be shown last
 var _open: GapPreview
 var _preview: Array = []
@@ -266,20 +269,23 @@ func setup(m: TrackEditorModel, v: EditorView, track_name: String) -> void:
 		top_view()
 
 
-## The see-through ground and grid (nothing closed built) reach the open
-## parts: laid anew around them once they come within GRID_MARGIN of the edge.
+## The ground grid reaches the road and the open parts: laid anew around them
+## once they come within GRID_MARGIN of its edge (without a road the ground too).
 func _ground_covers() -> bool:
-	if path != null:
-		return true
-	var b := _open_bounds()
+	var b := _grid_bounds()
 	var c := model.plan_to_path(_grid_center)
 	for k in 8:
 		var v := b.get_endpoint(k)
 		# (the grid is square in the plan, the bounds in path coordinates: the
 		# circle inside the square)
-		if Vector2(v.x - c.x, v.z - c.y).length() > GRID_REACH - GRID_MARGIN:
+		if Vector2(v.x - c.x, v.z - c.y).length() > _grid_reach - GRID_MARGIN:
 			return false
 	return true
+
+
+## What the grid has to reach (path coordinates).
+func _grid_bounds() -> AABB:
+	return _bounds() if model.closed else _bounds().merge(_open_bounds())
 
 
 static func _overlay_material(xray: bool) -> StandardMaterial3D:
@@ -362,6 +368,7 @@ func _take(out: Dictionary) -> void:
 	_content.transform = RoadMap.reframe(out["frame"], model.frame_key())
 	add_child(_content)
 	path = out["path"]
+	_lay_grid()
 	_road_boxes = out["boxes"]
 	_shown_gone = out.get("gone", null)
 	if out.has("for"):
@@ -379,24 +386,38 @@ func _take(out: Dictionary) -> void:
 	show_open(_preview, _preview_closes, _preview_dir)
 
 
-## Nothing closed built yet: the see-through ground with a grid at y = 0,
-## around the open parts.
+## Nothing closed built yet: the see-through ground at y = 0, around the open
+## parts.
 func _take_empty() -> void:
 	var node := Node3D.new()
 	node.name = "Track3D"
 	var b := _open_bounds()
 	EnvironmentBuilder.build(node, 0, b, [], TrackNode.SEE_THROUGH_ALPHA)
-	_grid_center = (model.path_to_plan(b.get_center()) / GRID_STEP).round() * GRID_STEP
-	node.add_child(_grid())
 	var no_boxes: Array[AABB] = []
 	_take({"node": node, "path": null, "boxes": no_boxes, "frame": model.frame_key()})
 
 
+## Lays the ground grid around the road and the open parts, unless the one
+## there still reaches them.
+func _lay_grid() -> void:
+	if _grid and _ground_covers():
+		return
+	if _grid:
+		remove_child(_grid)
+		_grid.queue_free()
+	var b := _grid_bounds()
+	_grid_center = (model.path_to_plan(b.get_center()) / GRID_STEP).round() * GRID_STEP
+	var half := Vector2(b.size.x, b.size.z).length() * 0.5
+	_grid_reach = maxf(GRID_REACH, ceilf((half + 2.0 * GRID_MARGIN) / GRID_STEP) * GRID_STEP)
+	_grid = _grid_mesh()
+	add_child(_grid)
+
+
 ## Grid lines on the ground every GRID_STEP plan metres around _grid_center.
-func _grid() -> MeshInstance3D:
+func _grid_mesh() -> MeshInstance3D:
 	var verts := PackedVector3Array()
 	var c := _grid_center
-	var k := GRID_REACH
+	var k := _grid_reach
 	var t := -k
 	while t <= k:
 		for ab in [[Vector2(t, -k), Vector2(t, k)], [Vector2(-k, t), Vector2(k, t)]]:
@@ -437,6 +458,8 @@ func _follow_frame() -> void:
 	_yaw = atan2(d.x, d.z)
 	if _content:
 		_content.transform = t * _content.transform
+	if _grid:
+		_grid.transform = t * _grid.transform
 	_static_dirty = true       # (drawn through _content's transform)
 	_line_dirty = true
 	show_open(_preview, _preview_closes, _preview_dir)
@@ -684,7 +707,10 @@ func changed() -> void:
 	end_drags()
 	_follow_frame()
 	if not _ground_covers():
-		_take_empty()      # a new track grew towards the edge of the ground
+		if path == null:
+			_take_empty()      # a new track grew towards the edge of the ground
+		else:
+			_lay_grid()
 	rebuild(true)
 	_line_dirty = true
 	_static_dirty = true
